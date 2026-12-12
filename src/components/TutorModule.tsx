@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { CAMPUS_IL_UNITS, CORE_AND_DEEPENING_COURSES, CurriculumUnit } from "@/lib/curriculum";
+import type { PlayerStageEntry } from "@/types/app";
 import PuterConnectBanner from "./PuterConnectBanner";
 
 interface TutorModuleProps {
@@ -27,6 +28,7 @@ interface TutorModuleProps {
   onQuestionSaved: () => Promise<void>;
   player?: string;
   units?: CurriculumUnit[];
+  playerStage?: PlayerStageEntry | null;
 }
 
 interface ChatMessage {
@@ -46,14 +48,18 @@ export default function TutorModule({
   onQuestionSaved,
   player = "דוד מזרחי",
   units = CAMPUS_IL_UNITS,
+  playerStage = null,
 }: TutorModuleProps) {
   const [tutorMode, setTutorMode] = useState<TutorMode>("biology");
   const [mode, setMode] = useState<"full" | "socratic">("full");
+  const stageWelcomeHint = playerStage?.stageText
+    ? `\n📍 אני רואה שהשלב השמור שלך כרגע הוא: **${playerStage.stageText}** — תמיד אפשר לבקש ממני הסבר, סיכום מהיר או שאלת תרגול לשלב הזה!`
+    : "";
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
       role: "assistant",
-      text: "שלום! אני העוזר החכם הכל-יכול של מפקדת הביולוגיה PRO v3.2.\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ וניקוד 15/20 = 32)\n🛠️ עזרה טכנית ידידותית (הפעלה ב-Windows, גיבוי וסנכרון ענן)",
+      text: `שלום! אני העוזר החכם הכל-יכול של מפקדת הביולוגיה PRO v3.3.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ וניקוד 15/20 = 32)\n🛠️ עזרה טכנית ידידותית (הפעלה ב-Windows, גיבוי וסנכרון ענן)`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -66,10 +72,14 @@ export default function TutorModule({
     image: string | null;
   } | null>(null);
 
-  // Save-to-database state per message
-  const [saveTargetUnit, setSaveTargetUnit] = useState<number>(4);
+  // Save-to-database state per message (defaults to student's saved stage unit)
+  const [saveTargetUnit, setSaveTargetUnit] = useState<number>(playerStage?.unitId || 4);
   const [savingMsgId, setSavingMsgId] = useState<string | null>(null);
   const [activeSavePicker, setActiveSavePicker] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (playerStage?.unitId) setSaveTargetUnit(playerStage.unitId);
+  }, [playerStage?.unitId]);
 
   // Optional Bagrut exam context
   const [examsList, setExamsList] = useState<{ id: string; title: string }[]>([]);
@@ -184,6 +194,7 @@ export default function TutorModule({
           action: "tutor_chat",
           tutorMode,
           playerName: player,
+          playerStageText: playerStage?.stageText || undefined,
           mode,
           quickAction: quickAction || "",
           message: textToSend,
@@ -354,6 +365,28 @@ export default function TutorModule({
             <span>🛠️ עזרה טכנית באתר ובמחשב</span>
           </button>
         </div>
+
+        {playerStage?.stageText && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 text-xs">
+            <span className="font-bold text-slate-800 dark:text-slate-100">
+              📍 השלב השמור שלך: <strong className="text-brand">{playerStage.stageText}</strong>
+            </span>
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => {
+                setTutorMode("biology");
+                void sendMessage(
+                  undefined,
+                  `אני נמצא כרגע בשלב ${playerStage.stageText}. תוכל לתת לי סיכום קצר ומדויק לבגרות של השלב הזה + שאלת תרגול אחת לבדוק שהבנתי?`
+                );
+              }}
+              className="btn-brand rounded-lg px-3 py-1 text-[11px] font-extrabold disabled:opacity-50 cursor-pointer"
+            >
+              🎯 הסבר ותרגל את שלב {playerStage.stageText}
+            </button>
+          </div>
+        )}
       </div>
 
       {!aiConfigured && (

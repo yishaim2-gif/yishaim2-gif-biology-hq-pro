@@ -245,6 +245,14 @@ ${diffInstruction}
       const totalSubs = orderedUnits.reduce((acc, u) => acc + u.subchapters.length, 0);
       const targetPlayer = activePlayer || dbNow.settings.default_player || "דוד מזרחי";
       const doneSubs = dbNow.subchapterProgress.filter((s) => s.playerName === targetPlayer && s.completed).length;
+      const savedStageEntry = dbNow.playerStages?.[targetPlayer];
+      const clientStageText = typeof body.playerStageText === "string" ? body.playerStageText.trim() : "";
+      const effectiveStageText = savedStageEntry?.stageText || clientStageText;
+      const matchedStageSub = savedStageEntry?.subchapterId
+        ? orderedUnits
+            .flatMap((u) => u.subchapters.map((s) => ({ unitTitle: u.title, ...s })))
+            .find((s) => s.id === savedStageEntry.subchapterId)
+        : undefined;
       const recentLogs = (dbNow.studyLogs || [])
         .filter((l) => l.playerName === targetPlayer)
         .slice(0, 3)
@@ -255,8 +263,9 @@ ${diffInstruction}
         .join(", ");
 
       const liveContextBlock = `\n\n[מצב חי במערכת עבור ${targetPlayer}]
+${effectiveStageText ? `• השלב האישי השמור שבו התלמיד עומד כרגע: ${effectiveStageText}${matchedStageSub ? ` (${matchedStageSub.title} — ${matchedStageSub.unitTitle})` : ""}` : ""}
 • סדר קורסים נוכחי: ${orderedCourses.map((c) => c.shortTitle).join(" ← ")}
-• קורס פעיל כרגע: ${orderedCourses.find((c) => c.id === dbNow.curriculumConfig?.activeCourseId)?.title || "התא"}
+• קורס פעיל כרגע: ${orderedCourses.find((c) => c.id === (savedStageEntry?.courseId || dbNow.curriculumConfig?.activeCourseId))?.title || "התא"}
 • נושא העמקה נבחר (פרק ד׳): ${dbNow.curriculumConfig?.selectedDeepening || "gene_regulation"}
 • מועד יעד לבגרות: ${dbNow.curriculumConfig?.targetBagrutYear || "תשפ״ח"} (${dbNow.curriculumConfig?.targetBagrutDateIso || "2028-06-15"})
 • התקדמות תתי-פרקים: ${doneSubs} מתוך ${totalSubs}

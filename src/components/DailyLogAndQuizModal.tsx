@@ -59,10 +59,14 @@ export default function DailyLogAndQuizModal({
 
   const [view, setView] = useState<"form" | "quiz" | "history">("form");
   const [courseId, setCourseId] = useState<CourseId>(
-    initialLog?.courseId || data.curriculumConfig?.activeCourseId || "cell"
+    initialLog?.courseId || data.playerStage?.courseId || data.curriculumConfig?.activeCourseId || "cell"
   );
-  const [selectedUnits, setSelectedUnits] = useState<number[]>(initialLog?.unitIds || []);
-  const [selectedSubs, setSelectedSubs] = useState<string[]>(initialLog?.subchapterIds || []);
+  const [selectedUnits, setSelectedUnits] = useState<number[]>(
+    initialLog?.unitIds || (data.playerStage?.unitId ? [data.playerStage.unitId] : [])
+  );
+  const [selectedSubs, setSelectedSubs] = useState<string[]>(
+    initialLog?.subchapterIds || (data.playerStage?.subchapterId ? [data.playerStage.subchapterId] : [])
+  );
   const [minutesStudied, setMinutesStudied] = useState<number>(initialLog?.minutesStudied || defaultMinutes);
   const [summaryText, setSummaryText] = useState<string>(initialLog?.summaryText || "");
   const [confidence, setConfidence] = useState<1 | 2 | 3 | 4 | 5>(initialLog?.confidence || 3);
@@ -107,7 +111,7 @@ export default function DailyLogAndQuizModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  // Load draft when opening fresh
+  // Load draft (or fall back to the student's permanently saved stage) when opening fresh
   useEffect(() => {
     if (!open) return;
     if (initialLog) {
@@ -125,6 +129,7 @@ export default function DailyLogAndQuizModal({
     setActiveLogId(null);
     setMinutesStudied(defaultMinutes);
     setView("form");
+    let loadedDraft = false;
     try {
       const saved = localStorage.getItem(draftKey);
       if (saved) {
@@ -134,11 +139,24 @@ export default function DailyLogAndQuizModal({
         if (Array.isArray(parsed.subchapterIds)) setSelectedSubs(parsed.subchapterIds);
         if (typeof parsed.summaryText === "string") setSummaryText(parsed.summaryText);
         if (typeof parsed.confidence === "number") setConfidence(parsed.confidence);
+        loadedDraft =
+          (Array.isArray(parsed.unitIds) && parsed.unitIds.length > 0) ||
+          (Array.isArray(parsed.subchapterIds) && parsed.subchapterIds.length > 0) ||
+          Boolean(parsed.summaryText && String(parsed.summaryText).trim());
       }
     } catch {
       // ignore draft read
     }
-  }, [open, initialLog, draftKey, defaultMinutes]);
+
+    if (!loadedDraft && data.playerStage) {
+      if (data.playerStage.courseId) setCourseId(data.playerStage.courseId);
+      if (data.playerStage.unitId) setSelectedUnits([data.playerStage.unitId]);
+      if (data.playerStage.subchapterId) setSelectedSubs([data.playerStage.subchapterId]);
+      else if (data.playerStage.stageText && !data.playerStage.unitId) {
+        setSummaryText((prev) => prev || `למדתי בשלב: ${data.playerStage!.stageText}`);
+      }
+    }
+  }, [open, initialLog, draftKey, defaultMinutes, data.playerStage]);
 
   // Auto-save form draft to localStorage
   useEffect(() => {

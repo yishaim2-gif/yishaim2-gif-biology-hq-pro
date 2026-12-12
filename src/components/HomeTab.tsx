@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -51,6 +51,7 @@ interface HomeTabProps {
   onStartSprint: () => void;
   onNavigateTab: (tab: "summaries" | "tutor" | "practice") => void;
   onDataChanged: () => Promise<void>;
+  onStageUpdated?: (stage: PlayerStageEntry) => void;
 }
 
 interface AiScheduleItem {
@@ -73,6 +74,7 @@ export default function HomeTab({
   onStartSprint,
   onNavigateTab,
   onDataChanged,
+  onStageUpdated,
 }: HomeTabProps) {
   const { toast, confirm } = useUiFeedback();
   const [subView, setSubView] = useState<"curriculum" | "schedule">("curriculum");
@@ -90,8 +92,13 @@ export default function HomeTab({
   const [stageDraft, setStageDraft] = useState(data.playerStage?.stageText || "");
   const [stageSyncSubs, setStageSyncSubs] = useState(true);
   const [savingStage, setSavingStage] = useState(false);
+  const lastAppliedStageKeyRef = useRef<string>("");
 
   useEffect(() => {
+    const stageKey = `${player}|${data.playerStage?.stageText || ""}|${data.playerStage?.updatedAt || ""}`;
+    if (lastAppliedStageKeyRef.current === stageKey) return;
+    lastAppliedStageKeyRef.current = stageKey;
+
     setStageDraft(data.playerStage?.stageText || "");
     if (data.playerStage?.unitId) {
       setExpandedUnit(data.playerStage.unitId);
@@ -127,6 +134,7 @@ export default function HomeTab({
       if (!res.ok) throw new Error(json.error || "שגיאה בשמירת השלב.");
       const savedStage: PlayerStageEntry | undefined = json.stage;
       if (savedStage) {
+        onStageUpdated?.(savedStage);
         try {
           localStorage.setItem(`biohq_player_stage_${player}`, JSON.stringify(savedStage));
         } catch {
@@ -1161,7 +1169,7 @@ export default function HomeTab({
                   type="button"
                   onClick={() =>
                     printScheduleHtml(
-                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.2",
+                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.3",
                       data.schedule.map((m) => ({
                         month: `${m.hebrewMonth} (${m.gregorianHint})`,
                         goal: m.goal,

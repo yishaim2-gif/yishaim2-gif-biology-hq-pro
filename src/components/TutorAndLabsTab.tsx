@@ -7,6 +7,7 @@ import VirtualLabsModule from "./VirtualLabsModule";
 import SplitViewModule from "./SplitViewModule";
 
 import type { CurriculumUnit } from "@/lib/curriculum";
+import type { PlayerStageEntry } from "@/types/app";
 
 interface TutorAndLabsTabProps {
   aiConfigured: boolean;
@@ -14,6 +15,7 @@ interface TutorAndLabsTabProps {
   onQuestionSaved: () => Promise<void>;
   player?: string;
   units?: CurriculumUnit[];
+  playerStage?: PlayerStageEntry | null;
 }
 
 export default function TutorAndLabsTab({
@@ -22,6 +24,7 @@ export default function TutorAndLabsTab({
   onQuestionSaved,
   player,
   units,
+  playerStage,
 }: TutorAndLabsTabProps) {
   const [view, setView] = useState<"tutor" | "labs" | "split">("tutor");
 
@@ -78,6 +81,7 @@ export default function TutorAndLabsTab({
           onQuestionSaved={onQuestionSaved}
           player={player}
           units={units}
+          playerStage={playerStage}
         />
       )}
       {view === "labs" && labsEnabled && <VirtualLabsModule />}

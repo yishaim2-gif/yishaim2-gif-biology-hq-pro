@@ -222,5 +222,7 @@ export interface LeaderboardData {
     completedUnits: number;
     masteryPct?: number;
     bestStreak?: number;
+    stageText?: string;
   }>;
+  totalUnits?: number;
 }

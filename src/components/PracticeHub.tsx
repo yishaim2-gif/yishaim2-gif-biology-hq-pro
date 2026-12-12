@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BrainCircuit,
   RotateCcw,
@@ -19,6 +19,7 @@ import {
   Upload,
   Copy,
   Clock,
+  MapPin,
 } from "lucide-react";
 import { BootstrapData, ErrorReasonKey, QuizQuestion } from "@/types/app";
 import { QuestionSkill, SKILL_LABELS } from "@/lib/curriculum";
@@ -84,11 +85,22 @@ export default function PracticeHub({
   const [bagrutSub, setBagrutSub] = useState<"exams" | "open" | "research">("exams");
   const [wrongSub, setWrongSub] = useState<"wrong" | "flashcards">("wrong");
 
-  // Smart Practice filters
-  const [filterUnit, setFilterUnit] = useState<number>(4);
-  const [filterSub, setFilterSub] = useState<string>("");
+  // Smart Practice filters (initialized from the student's permanently saved stage)
+  const [filterUnit, setFilterUnit] = useState<number>(data.playerStage?.unitId || 4);
+  const [filterSub, setFilterSub] = useState<string>(data.playerStage?.subchapterId || "");
   const [filterSkill, setFilterSkill] = useState<string>("");
   const [summaryOnly, setSummaryOnly] = useState(false);
+  const lastStageSyncRef = useRef<string>("");
+
+  useEffect(() => {
+    const key = `${player}|${data.playerStage?.stageText || ""}|${data.playerStage?.updatedAt || ""}`;
+    if (lastStageSyncRef.current === key) return;
+    lastStageSyncRef.current = key;
+    if (data.playerStage?.unitId) {
+      setFilterUnit(data.playerStage.unitId);
+      setFilterSub(data.playerStage.subchapterId || "");
+    }
+  }, [player, data.playerStage]);
 
   // Quiz runner state
   const [running, setRunning] = useState(false);
@@ -447,12 +459,64 @@ export default function PracticeHub({
         : []),
     ];
 
+    const matchedStageUnit = data.playerStage?.unitId
+      ? data.units.find((u) => u.id === data.playerStage?.unitId)
+      : undefined;
+    const matchedStageSub =
+      matchedStageUnit && data.playerStage?.subchapterId
+        ? (matchedStageUnit.subchapters || []).find((s) => s.id === data.playerStage?.subchapterId)
+        : undefined;
+
     return (
       <div className="space-y-5">
         <div>
           <h1 className="text-2xl font-black text-slate-900 dark:text-white">תרגול, בגרויות ומתכונות</h1>
           <p className="mt-1 text-sm text-slate-500">בחר את סוג התרגול שמתאים לך עכשיו — הכול במקום אחד פשוט ונקי.</p>
         </div>
+
+        {data.playerStage && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/40 bg-brand-soft px-4 py-3.5 shadow-2xs">
+            <div className="flex items-start gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl btn-brand">
+                <MapPin className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="text-xs font-black text-brand">
+                  השלב האישי השמור שלך: {data.playerStage.stageText}
+                </div>
+                <div className="mt-0.5 text-xs text-slate-700 dark:text-slate-200">
+                  {matchedStageSub
+                    ? `תת-פרק ${matchedStageSub.id} — ${matchedStageSub.title} (${matchedStageUnit?.shortTitle || ""})`
+                    : matchedStageUnit
+                      ? `יחידה ${matchedStageUnit.id} — ${matchedStageUnit.title}`
+                      : "התרגול והכרטיסיות שלך מוכנים להמשך מהנקודה שבחרת."}
+                </div>
+              </div>
+            </div>
+            {matchedStageUnit && (
+              <button
+                type="button"
+                disabled={loadingQuiz}
+                onClick={() => {
+                  setFilterUnit(matchedStageUnit.id);
+                  setFilterSub(matchedStageSub?.id || "");
+                  void startQuizRun({
+                    mode: "single",
+                    unitId: matchedStageUnit.id,
+                    subchapterId: matchedStageSub?.id,
+                    title: matchedStageSub
+                      ? `תרגול השלב שלי: ${matchedStageSub.id}`
+                      : `תרגול יחידה ${matchedStageUnit.id}`,
+                  });
+                }}
+                className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-xs disabled:opacity-50 cursor-pointer"
+              >
+                {loadingQuiz ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BrainCircuit className="h-3.5 w-3.5" />}
+                <span>תרגל עכשיו את {matchedStageSub ? matchedStageSub.id : `יחידה ${matchedStageUnit.id}`}</span>
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="grid gap-4 md:grid-cols-2">
           {cards.map((c) => {
@@ -1003,7 +1067,14 @@ export default function PracticeHub({
               </button>
             </div>
           ) : (
-            <FlashcardsModule player={player} courses={data.courses} units={data.units} />
+            <FlashcardsModule
+              player={player}
+              courses={data.courses}
+              units={data.units}
+              defaultCourseId={data.playerStage?.courseId}
+              defaultUnitId={data.playerStage?.unitId}
+              stageLabel={data.playerStage?.stageText}
+            />
           )}
         </div>
       )}
@@ -1035,7 +1106,13 @@ export default function PracticeHub({
           </div>
 
           {bagrutSub === "exams" && <ExamsModule player={player} aiConfigured={data.aiConfigured} />}
-          {bagrutSub === "open" && <OpenGraderModule aiConfigured={data.aiConfigured} />}
+          {bagrutSub === "open" && (
+            <OpenGraderModule
+              aiConfigured={data.aiConfigured}
+              defaultUnitId={data.playerStage?.unitId}
+              stageLabel={data.playerStage?.stageText}
+            />
+          )}
           {bagrutSub === "research" && (
             <TrainingModule data={data} player={player} onDataChanged={() => void onDataChanged()} />
           )}

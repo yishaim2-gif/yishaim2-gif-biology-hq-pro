@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Sparkles,
   ClipboardCheck,
@@ -21,6 +21,8 @@ import BioText from "./BioText";
 
 interface OpenGraderModuleProps {
   aiConfigured: boolean;
+  defaultUnitId?: number;
+  stageLabel?: string;
 }
 
 interface XRayStep {
@@ -47,8 +49,8 @@ interface EvaluationResult {
 const SAMPLE_OPEN_QUESTION =
   "בניסוי מעבדה הוסיפו תמצית כבד (המכילה את האנזים קטלאז) לשתי מבחנות עם מי חמצן (H₂O₂). מבחנה א׳ הודגרה ב-37°C, ומבחנה ב׳ הורתחה מראש ב-95°C למשך 10 דקות ואז קוררה ל-37°C לפני הוספת מי החמצן. במבחנה א׳ נצפתה פליטה מהירה של בועות חמצן, ואילו במבחנה ב׳ כמעט לא נוצרו בועות. הסבר תוצאות אלו ברמה המולקולרית.";
 
-export default function OpenGraderModule({ aiConfigured }: OpenGraderModuleProps) {
-  const [unitId, setUnitId] = useState<number>(4);
+export default function OpenGraderModule({ aiConfigured, defaultUnitId, stageLabel }: OpenGraderModuleProps) {
+  const [unitId, setUnitId] = useState<number>(defaultUnitId || 4);
   const [questionText, setQuestionText] = useState<string>(SAMPLE_OPEN_QUESTION);
   const [studentAnswer, setStudentAnswer] = useState<string>("");
   const [generating, setGenerating] = useState(false);
@@ -56,6 +58,11 @@ export default function OpenGraderModule({ aiConfigured }: OpenGraderModuleProps
   const [transcribing, setTranscribing] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
+
+  useEffect(() => {
+    if (defaultUnitId) setUnitId(defaultUnitId);
+  }, [defaultUnitId]);
+  void stageLabel;
 
   const transcribeHandwriting = async (file: File) => {
     setTranscribing(true);

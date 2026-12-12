@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
-import { readDbAsync } from "@/lib/db";
+import { getCurriculumUnits, getPlayersList, readDbAsync } from "@/lib/db";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
     const db = await readDbAsync();
+    const totalUnits = getCurriculumUnits(db).length;
 
     const survivalTop = db.leaderboard
       .filter((r) => r.mode === "survival")
@@ -35,6 +37,17 @@ export async function GET() {
         bestStreak: number;
       }
     >();
+
+    // Seed all known group players so everyone (and their saved stage) appears cleanly
+    for (const pName of getPlayersList(db)) {
+      playerAgg.set(pName, {
+        playerName: pName,
+        totalAnswered: 0,
+        totalCorrect: 0,
+        completedUnits: 0,
+        bestStreak: 0,
+      });
+    }
 
     for (const p of db.unitProgress) {
       let agg = playerAgg.get(p.playerName);
@@ -66,6 +79,7 @@ export async function GET() {
       .map((p) => {
         const subCount = db.subchapterProgress.filter((s) => s.playerName === p.playerName && s.completed).length;
         const accuracy = p.totalAnswered > 0 ? Math.round((p.totalCorrect / p.totalAnswered) * 100) : 0;
+        const stageText = db.playerStages?.[p.playerName]?.stageText || "";
         return {
           playerName: p.playerName,
           totalAnswered: p.totalAnswered,
@@ -74,6 +88,7 @@ export async function GET() {
           completedUnits: p.completedUnits,
           masteryPct: Math.min(100, Math.round((accuracy * 0.6) + Math.min(40, subCount))),
           bestStreak: p.bestStreak,
+          stageText,
         };
       })
       .sort((a, b) => b.totalCorrect - a.totalCorrect || b.totalAnswered - a.totalAnswered);
@@ -82,6 +97,7 @@ export async function GET() {
       survivalTop,
       recentScores,
       playerSummaries,
+      totalUnits,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "שגיאה בטעינת טבלת המובילים.";

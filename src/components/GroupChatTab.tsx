@@ -80,10 +80,14 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const prevCountRef = useRef(0);
 
-  // Live room creator
-  const [roomUnit, setRoomUnit] = useState<number>(4);
+  // Live room creator (defaults to student's saved stage unit)
+  const [roomUnit, setRoomUnit] = useState<number>(data.playerStage?.unitId || 4);
   const [roomCount, setRoomCount] = useState<5 | 10>(5);
   const [creatingRoom, setCreatingRoom] = useState(false);
+
+  useEffect(() => {
+    if (data.playerStage?.unitId) setRoomUnit(data.playerStage.unitId);
+  }, [data.playerStage?.unitId]);
 
   // Interactive shared-question answers inside chat
   const [sharedChoice, setSharedChoice] = useState<Record<string, number>>({});
@@ -581,9 +585,18 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
                         >
                           {!groupedWithPrev && (
                             <div className="mb-0.5 flex items-center justify-between gap-3 text-[11px] font-bold opacity-85">
-                              <span className="flex items-center gap-1">
+                              <span className="flex flex-wrap items-center gap-1.5">
                                 {m.pinned && <Pin className="h-3 w-3" />}
                                 <span>{m.playerName}</span>
+                                {data.playerStages?.[m.playerName]?.stageText && (
+                                  <span
+                                    className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                                      mine ? "bg-white/20 text-white" : "bg-brand-soft text-brand"
+                                    }`}
+                                  >
+                                    שלב {data.playerStages[m.playerName].stageText}
+                                  </span>
+                                )}
                               </span>
                               <div className="flex items-center gap-1.5">
                                 <span className="tabular-nums">
@@ -855,7 +868,11 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
 
       {/* VIEW 3: LEADERBOARD */}
       {subTab === "leaderboard" && data.siteConfig.featureFlags.leaderboard && (
-        <LeaderboardModule currentPlayer={player} />
+        <LeaderboardModule
+          currentPlayer={player}
+          playerStages={data.playerStages || {}}
+          totalUnits={data.units.length}
+        />
       )}
 
       {/* Fullscreen Image Lightbox */}

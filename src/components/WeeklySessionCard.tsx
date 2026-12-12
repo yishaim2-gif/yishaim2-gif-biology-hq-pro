@@ -147,7 +147,8 @@ export default function WeeklySessionCard({
     };
   }, [running, muted, toast]);
 
-  const activeCourseId = data.curriculumConfig?.activeCourseId || data.courses[0]?.id || "cell";
+  const activeCourseId =
+    data.playerStage?.courseId || data.curriculumConfig?.activeCourseId || data.courses[0]?.id || "cell";
   const activeCourse = data.courses.find((c) => c.id === activeCourseId) || data.courses[0];
 
   // Dynamically find subchapters across active course OR full syllabus (no <= 12 cap!)
@@ -157,12 +158,21 @@ export default function WeeklySessionCard({
     return list.flatMap((u) => u.subchapters.map((s) => ({ unitId: u.id, id: s.id, title: s.title })));
   }, [data.units, activeCourseId]);
 
-  const myNextSubchapter = useMemo(
-    () =>
+  const myNextSubchapter = useMemo(() => {
+    const savedSubId = data.playerStage?.subchapterId;
+    if (savedSubId && !(data.subchapterDoneBy[savedSubId] || []).includes(player)) {
+      const fromActive = activeCourseSubchapters.find((sc) => sc.id === savedSubId);
+      if (fromActive) return fromActive;
+      for (const u of data.units) {
+        const sc = (u.subchapters || []).find((s) => s.id === savedSubId);
+        if (sc) return { unitId: u.id, id: sc.id, title: sc.title };
+      }
+    }
+    return (
       activeCourseSubchapters.find((sc) => !(data.subchapterDoneBy[sc.id] || []).includes(player)) ||
-      activeCourseSubchapters[0] || { unitId: 5, id: "5.1", title: "גליקוליזה" },
-    [activeCourseSubchapters, data.subchapterDoneBy, player]
-  );
+      activeCourseSubchapters[0] || { unitId: 5, id: "5.1", title: "גליקוליזה" }
+    );
+  }, [activeCourseSubchapters, data.playerStage?.subchapterId, data.subchapterDoneBy, data.units, player]);
 
   const peerPositions = useMemo(() => {
     return data.players.map((pName) => {
@@ -172,17 +182,18 @@ export default function WeeklySessionCard({
       const nextSub = activeCourseSubchapters.find(
         (sc) => !(data.subchapterDoneBy[sc.id] || []).includes(pName)
       );
+      const savedStageText = data.playerStages?.[pName]?.stageText;
       const pct = Math.round((doneList.length / Math.max(1, activeCourseSubchapters.length)) * 100);
       return {
         name: pName,
         doneCount: doneList.length,
         total: activeCourseSubchapters.length,
         remainingCount: Math.max(0, activeCourseSubchapters.length - doneList.length),
-        currentPos: nextSub ? nextSub.id : `סיום ${activeCourse?.shortTitle || "הקורס"}!`,
+        currentPos: savedStageText || (nextSub ? nextSub.id : `סיום ${activeCourse?.shortTitle || "הקורס"}!`),
         pct,
       };
     });
-  }, [activeCourseSubchapters, data.players, data.subchapterDoneBy, activeCourse]);
+  }, [activeCourseSubchapters, data.players, data.playerStages, data.subchapterDoneBy, activeCourse]);
 
   const myPeerStats = peerPositions.find((p) => p.name === player) || peerPositions[0];
 

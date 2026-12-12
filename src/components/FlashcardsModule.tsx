@@ -19,19 +19,30 @@ export default function FlashcardsModule({
   player,
   courses = CORE_AND_DEEPENING_COURSES,
   units = CAMPUS_IL_UNITS,
+  defaultCourseId,
+  defaultUnitId,
+  stageLabel,
 }: {
   player: string;
   courses?: CurriculumCourse[];
   units?: CurriculumUnit[];
+  defaultCourseId?: CourseId;
+  defaultUnitId?: number;
+  stageLabel?: string;
 }) {
   const [cards, setCards] = useState<Card[]>([]);
-  const [courseId, setCourseId] = useState<CourseId>("cell");
-  const [unit, setUnit] = useState<number>(4);
+  const [courseId, setCourseId] = useState<CourseId>(defaultCourseId || "cell");
+  const [unit, setUnit] = useState<number>(defaultUnitId || 4);
   const [onlyUnknown, setOnlyUnknown] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (defaultCourseId) setCourseId(defaultCourseId);
+    if (defaultUnitId) setUnit(defaultUnitId);
+  }, [defaultCourseId, defaultUnitId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -107,16 +118,23 @@ export default function FlashcardsModule({
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <header className="rounded-3xl border border-white/70 bg-white/80 p-6 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-[#111c2e]">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
-            <Layers className="h-5 w-5" />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+              <Layers className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">כרטיסיות מושגים (כל 4 הקורסים)</h1>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                הפכו כרטיסייה, סמנו &quot;ידעתי&quot; או &quot;צריך חזרה&quot;. כרטיסיות חדשות מתווספות אוטומטית מהסיכומים.
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">כרטיסיות מושגים (כל 4 הקורסים)</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              הפכו כרטיסייה, סמנו &quot;ידעתי&quot; או &quot;צריך חזרה&quot;. כרטיסיות חדשות מתווספות אוטומטית מהסיכומים.
-            </p>
-          </div>
+          {stageLabel && (
+            <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-extrabold text-brand">
+              📍 השלב שלך: {stageLabel}
+            </span>
+          )}
         </div>
 
         {/* Course Pillar Filter */}
@@ -141,6 +159,7 @@ export default function FlashcardsModule({
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           {courseUnits.map((info) => {
             const countForUnit = cards.filter((c) => c.unitId === info.id).length;
+            const isStageUnit = defaultUnitId === info.id;
             return (
               <button
                 key={info.id}
@@ -149,10 +168,12 @@ export default function FlashcardsModule({
                 className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
                   unit === info.id
                     ? "bg-teal-600 text-white shadow-md shadow-teal-500/25"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                    : isStageUnit
+                      ? "border border-brand bg-brand-soft text-brand"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
                 }`}
               >
-                יח׳ {info.id}: {info.shortTitle} ({countForUnit})
+                {isStageUnit ? "📍 " : ""}יח׳ {info.id}: {info.shortTitle} ({countForUnit})
               </button>
             );
           })}

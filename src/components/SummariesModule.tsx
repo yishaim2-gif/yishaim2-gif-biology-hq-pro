@@ -22,23 +22,24 @@ import {
 import { CAMPUS_IL_UNITS, getUnitById } from "@/lib/curriculum";
 import { COMMAND_WORDS } from "@/lib/bagrut-guide";
 import { BAGRUT_PHRASING_BANK } from "@/lib/phrasing-bank";
-import { SummaryItem } from "@/types/app";
+import { PlayerStageEntry, SummaryItem } from "@/types/app";
 import BioText from "./BioText";
 import { useUiFeedback } from "./UiFeedback";
 
 interface SummariesModuleProps {
   player: string;
+  playerStage?: PlayerStageEntry | null;
   onQuestionsGenerated: () => Promise<void>;
 }
 
-export default function SummariesModule({ player, onQuestionsGenerated }: SummariesModuleProps) {
+export default function SummariesModule({ player, playerStage = null, onQuestionsGenerated }: SummariesModuleProps) {
   const { toast, confirm } = useUiFeedback();
   const [subTab, setSubTab] = useState<"library" | "cheatsheet" | "generator" | "phrasing">("library");
   const [phrasingTopic, setPhrasingTopic] = useState<string>("הכל");
   const [quizBlankMode, setQuizBlankMode] = useState(false);
   const [revealedBlanks, setRevealedBlanks] = useState<Record<string, boolean>>({});
-  const [genUnits, setGenUnits] = useState<number[]>([4]);
-  const [genTopic, setGenTopic] = useState("");
+  const [genUnits, setGenUnits] = useState<number[]>([playerStage?.unitId || 4]);
+  const [genTopic, setGenTopic] = useState(playerStage && !playerStage.unitId ? playerStage.stageText : "");
   const [genStyle, setGenStyle] = useState<"full" | "cheatsheet" | "compare" | "qa">("full");
   const [genMarkdown, setGenMarkdown] = useState("");
   const [genBusy, setGenBusy] = useState(false);
@@ -52,7 +53,7 @@ export default function SummariesModule({ player, onQuestionsGenerated }: Summar
         method: "POST",
         body: JSON.stringify({
           action: "generate_summary",
-          unitIds: genUnits.length > 0 ? genUnits : [4],
+          unitIds: genUnits.length > 0 ? genUnits : [playerStage?.unitId || 4],
           topic: genTopic,
           style: genStyle,
         }),
@@ -95,12 +96,20 @@ export default function SummariesModule({ player, onQuestionsGenerated }: Summar
   const [loading, setLoading] = useState(true);
   const [filterUnit, setFilterUnit] = useState<number>(0);
 
-  // Upload state
+  // Upload state (defaults to the student's permanently saved stage unit/subchapter)
   const [uploadTitle, setUploadTitle] = useState("");
-  const [uploadUnitId, setUploadUnitId] = useState<number>(0);
-  const [uploadSubchapterId, setUploadSubchapterId] = useState<string>("");
+  const [uploadUnitId, setUploadUnitId] = useState<number>(playerStage?.unitId || 0);
+  const [uploadSubchapterId, setUploadSubchapterId] = useState<string>(playerStage?.subchapterId || "");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    if (playerStage?.unitId) {
+      setGenUnits([playerStage.unitId]);
+      setUploadUnitId(playerStage.unitId);
+      setUploadSubchapterId(playerStage.subchapterId || "");
+    }
+  }, [playerStage?.unitId, playerStage?.subchapterId]);
 
   // Viewer modal state
   const [viewingSummary, setViewingSummary] = useState<SummaryItem | null>(null);

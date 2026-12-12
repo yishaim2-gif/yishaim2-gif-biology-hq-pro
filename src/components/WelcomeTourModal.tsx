@@ -34,6 +34,7 @@ const STEP_TABS = [
 
 interface WelcomeTourModalProps {
   open: boolean;
+  initialStep?: number;
   onClose: () => void;
   player: string;
   units: StageUnitRef[];
@@ -46,6 +47,7 @@ interface WelcomeTourModalProps {
 
 export default function WelcomeTourModal({
   open,
+  initialStep = 0,
   onClose,
   player,
   units,
@@ -55,7 +57,7 @@ export default function WelcomeTourModal({
   onAiConnected,
   onStageSaved,
 }: WelcomeTourModalProps) {
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(initialStep);
   const [connectingPuter, setConnectingPuter] = useState(false);
   const [puterConnectedNow, setPuterConnectedNow] = useState(false);
   const [connectMessage, setConnectMessage] = useState("");
@@ -67,13 +69,15 @@ export default function WelcomeTourModal({
 
   useEffect(() => {
     if (!open) return;
-    setStep(0);
+    setStep(initialStep);
     setConnectMessage("");
     setStageFeedback("");
     setStageDraft(playerStage?.stageText || "");
     setSyncSubchapters(!playerStage);
     void isPuterSignedIn().then((signed) => setPuterConnectedNow(signed));
-  }, [open, playerStage]);
+    // Intentionally reset only when the modal opens (not when playerStage updates after saving inside the modal)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialStep]);
 
   if (!open) return null;
 

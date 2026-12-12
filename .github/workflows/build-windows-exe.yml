@@ -36,9 +36,17 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($url)) {
             $url = "${{ vars.BIOHQ_APP_URL }}"
           }
+          if ([string]::IsNullOrWhiteSpace($url) -and (Test-Path "desktop/default-url.json")) {
+            try {
+              $existing = Get-Content "desktop/default-url.json" -Raw | ConvertFrom-Json
+              if (-not [string]::IsNullOrWhiteSpace($existing.appUrl)) {
+                $url = $existing.appUrl
+              }
+            } catch {}
+          }
           $url = $url.Trim()
           if ([string]::IsNullOrWhiteSpace($url)) {
-            Write-Host "::warning::BIOHQ_APP_URL is empty! The built Biology-HQ-Setup.exe will prompt for the Vercel URL on first launch. To enable 1-click zero-config launch for friends, set repository variable BIOHQ_APP_URL (Settings -> Secrets and variables -> Actions -> Variables) or pass app_url when running manually."
+            Write-Host "::warning::BIOHQ_APP_URL is empty! The built Biology-HQ-Setup.exe will prompt for the Vercel URL on first launch."
           } else {
             Write-Host "Baking appUrl into desktop/default-url.json: $url"
           }

@@ -2,10 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { Trophy, Flame, Users, Clock, Loader2, Medal } from "lucide-react";
-import { LeaderboardData } from "@/types/app";
+import { LeaderboardData, PlayerStageEntry } from "@/types/app";
 
 interface LeaderboardModuleProps {
   currentPlayer: string;
+  playerStages?: Record<string, PlayerStageEntry>;
+  totalUnits?: number;
 }
 
 const MODE_LABELS: Record<string, string> = {
@@ -15,7 +17,11 @@ const MODE_LABELS: Record<string, string> = {
   survival: "הישרדות",
 };
 
-export default function LeaderboardModule({ currentPlayer }: LeaderboardModuleProps) {
+export default function LeaderboardModule({
+  currentPlayer,
+  playerStages = {},
+  totalUnits: propTotalUnits,
+}: LeaderboardModuleProps) {
   const [data, setData] = useState<LeaderboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -23,7 +29,7 @@ export default function LeaderboardModule({ currentPlayer }: LeaderboardModulePr
     const load = async () => {
       setLoading(true);
       try {
-        const res = await fetch("/api/leaderboard");
+        const res = await fetch("/api/leaderboard", { cache: "no-store" });
         if (res.ok) setData(await res.json());
       } finally {
         setLoading(false);
@@ -40,18 +46,20 @@ export default function LeaderboardModule({ currentPlayer }: LeaderboardModulePr
     );
   }
 
+  const totalUnits = data?.totalUnits || propTotalUnits || 29;
+
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
         <div className="flex items-center gap-2 text-xs font-semibold text-teal-700 dark:text-teal-400">
           <Users className="h-4 w-4" />
-          <span>טבלת קבוצת הלמידה (שמור מקומית ב-data/db.json)</span>
+          <span>טבלת קבוצת הלמידה (מסונכרנת לכל החברים)</span>
         </div>
         <h1 className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">
           טבלת המובילים ושיאי הישרדות
         </h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          מעקב תחרותי נקי ומדרבן אחר אחוזי דיוק, יחידות שהושלמו ורצפי הישרדות בין חברי הקבוצה.
+          מעקב תחרותי נקי ומדרבן אחר השלב הנוכחי של כל חבר, אחוזי דיוק, יחידות שהושלמו ורצפי הישרדות.
         </p>
       </div>
 
@@ -74,53 +82,68 @@ export default function LeaderboardModule({ currentPlayer }: LeaderboardModulePr
                   <tr className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-800">
                     <th className="pb-2.5">#</th>
                     <th className="pb-2.5">שם</th>
+                    <th className="pb-2.5">שלב נוכחי</th>
                     <th className="pb-2.5">שאלות שנענו</th>
                     <th className="pb-2.5">דיוק</th>
-                    <th className="pb-2.5">יחידות שהושלמו</th>
+                    <th className="pb-2.5">יחידות</th>
                     <th className="pb-2.5">שיא הישרדות</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                  {data.playerSummaries.map((p, idx) => (
-                    <tr
-                      key={p.playerName}
-                      className={
-                        p.playerName === currentPlayer
-                          ? "bg-teal-50/60 dark:bg-teal-950/25"
-                          : ""
-                      }
-                    >
-                      <td className="py-3 font-bold text-slate-400">{idx + 1}</td>
-                      <td className="py-3 font-bold text-slate-900 dark:text-white">
-                        {p.playerName}
-                        {p.playerName === currentPlayer && (
-                          <span className="mr-1.5 rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800 dark:bg-teal-950 dark:text-teal-300">
-                            אתה
+                  {data.playerSummaries.map((p, idx) => {
+                    const stageLabel = playerStages[p.playerName]?.stageText || p.stageText || "";
+                    return (
+                      <tr
+                        key={p.playerName}
+                        className={
+                          p.playerName === currentPlayer
+                            ? "bg-teal-50/60 dark:bg-teal-950/25"
+                            : ""
+                        }
+                      >
+                        <td className="py-3 font-bold text-slate-400">{idx + 1}</td>
+                        <td className="py-3 font-bold text-slate-900 dark:text-white">
+                          {p.playerName}
+                          {p.playerName === currentPlayer && (
+                            <span className="mr-1.5 rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800 dark:bg-teal-950 dark:text-teal-300">
+                              אתה
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3">
+                          {stageLabel ? (
+                            <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-extrabold text-brand">
+                              📍 {stageLabel}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 text-slate-600 dark:text-slate-300 tabular-nums">
+                          {p.totalCorrect}/{p.totalAnswered}
+                        </td>
+                        <td className="py-3">
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-xs font-bold tabular-nums ${
+                              p.accuracy >= 80
+                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                : p.accuracy >= 60
+                                  ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
+                                  : "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                            }`}
+                          >
+                            {p.accuracy}%
                           </span>
-                        )}
-                      </td>
-                      <td className="py-3 text-slate-600 dark:text-slate-300">
-                        {p.totalCorrect}/{p.totalAnswered}
-                      </td>
-                      <td className="py-3">
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-xs font-bold ${
-                            p.accuracy >= 80
-                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
-                              : p.accuracy >= 60
-                                ? "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
-                                : "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
-                          }`}
-                        >
-                          {p.accuracy}%
-                        </span>
-                      </td>
-                      <td className="py-3 text-slate-600 dark:text-slate-300">{p.completedUnits}/12</td>
-                      <td className="py-3 font-bold text-amber-600 dark:text-amber-400">
-                        {p.bestStreak}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="py-3 text-slate-600 dark:text-slate-300 tabular-nums">
+                          {p.completedUnits}/{totalUnits}
+                        </td>
+                        <td className="py-3 font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                          {p.bestStreak}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

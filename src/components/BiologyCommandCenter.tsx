@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Home,
   BrainCircuit,
@@ -29,7 +29,7 @@ import {
   MapPin,
   LogOut,
 } from "lucide-react";
-import { BootstrapData, LiveRoom, NavTab } from "@/types/app";
+import { BootstrapData, LiveRoom, NavTab, PlayerStageEntry } from "@/types/app";
 import { getAiEngine, hasPersonalApiKey, isPuterSignedIn } from "@/lib/ai-client";
 import { isEffectsMuted, setEffectsMuted } from "@/lib/confetti";
 import GroupLoginScreen, { LoginStageSelection } from "./GroupLoginScreen";
@@ -84,12 +84,43 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   const [adminOpen, setAdminOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [tourInitialStep, setTourInitialStep] = useState(0);
   const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [zenMode, setZenMode] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+
+  // Local stage cache (protects saved stages across offline sessions and serverless cold-starts)
+  const [localStages, setLocalStages] = useState<Record<string, PlayerStageEntry>>({});
+  const restoredStageToServerRef = useRef<Set<string>>(new Set());
+
+  const openGuideAt = useCallback((initialStep = 0) => {
+    setTourInitialStep(initialStep);
+    setTourOpen(true);
+  }, []);
+
+  const mergedPlayerStages = useMemo(() => {
+    const merged: Record<string, PlayerStageEntry> = { ...(data.playerStages || {}) };
+    for (const [name, localEntry] of Object.entries(localStages)) {
+      if (!localEntry?.stageText) continue;
+      const serverEntry = merged[name];
+      if (!serverEntry || (localEntry.updatedAt && (!serverEntry.updatedAt || localEntry.updatedAt > serverEntry.updatedAt))) {
+        merged[name] = localEntry;
+      }
+    }
+    return merged;
+  }, [data.playerStages, localStages]);
+
+  const effectiveData = useMemo<BootstrapData>(
+    () => ({
+      ...data,
+      playerStage: mergedPlayerStages[player] || null,
+      playerStages: mergedPlayerStages,
+    }),
+    [data, mergedPlayerStages, player]
+  );
 
   const selectTab = useCallback(
     (tab: NavTab) => {
@@ -183,6 +214,31 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       }
       setFxMuted(isEffectsMuted());
 
+      // Load any locally saved stages so they are preserved permanently even after serverless cold-starts
+      const cachedStages: Record<string, PlayerStageEntry> = {};
+      for (const pName of initialData.players) {
+        try {
+          const raw = localStorage.getItem(`biohq_player_stage_${pName}`);
+          if (raw) {
+            const parsed = JSON.parse(raw) as Partial<PlayerStageEntry>;
+            if (parsed?.stageText) {
+              cachedStages[pName] = {
+                stageText: String(parsed.stageText),
+                subchapterId: parsed.subchapterId,
+                unitId: parsed.unitId,
+                courseId: parsed.courseId,
+                updatedAt: parsed.updatedAt || new Date().toISOString(),
+              };
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (Object.keys(cachedStages).length > 0) {
+        setLocalStages(cachedStages);
+      }
+
       const savedAuth = localStorage.getItem("biohq_group_auth_v2") === "1";
       const savedPlayer = localStorage.getItem("biohq_player");
       const hasValidSavedPlayer = Boolean(savedPlayer && initialData.players.includes(savedPlayer));
@@ -197,6 +253,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           setActiveTab(savedTab);
         }
         if (localStorage.getItem(`biohq_tour_seen_v3_3_${savedPlayer}`) !== "1") {
+          setTourInitialStep(0);
           setTourOpen(true);
           localStorage.setItem(`biohq_tour_seen_v3_3_${savedPlayer}`, "1");
         }
@@ -211,6 +268,36 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     }
     void refreshAiStatus();
   }, [fetchBootstrap, initialData.pinEnabled, initialData.player, initialData.players, refreshAiStatus]);
+
+  // Keep global AI status dot in sync when user connects via any PuterConnectBanner
+  useEffect(() => {
+    const onAiUpdated = () => void refreshAiStatus();
+    window.addEventListener("biohq-ai-updated", onAiUpdated);
+    return () => window.removeEventListener("biohq-ai-updated", onAiUpdated);
+  }, [refreshAiStatus]);
+
+  // If the server lost an ephemeral stage (e.g. serverless cold-start without Supabase), silently restore it
+  useEffect(() => {
+    if (!loggedIn || !player) return;
+    const localStage = localStages[player];
+    const serverStage = data.playerStages?.[player];
+    if (!localStage?.stageText) return;
+    if (serverStage?.stageText === localStage.stageText) return;
+    if (serverStage?.updatedAt && localStage.updatedAt && serverStage.updatedAt >= localStage.updatedAt) return;
+    const syncKey = `${player}|${localStage.stageText}`;
+    if (restoredStageToServerRef.current.has(syncKey)) return;
+    restoredStageToServerRef.current.add(syncKey);
+
+    void fetch("/api/player-stage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        playerName: player,
+        stageText: localStage.stageText,
+        syncSubchapters: false,
+      }),
+    }).catch(() => undefined);
+  }, [loggedIn, player, localStages, data.playerStages]);
 
   // Show Back-to-Top button after scrolling
   useEffect(() => {
@@ -395,8 +482,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "שגיאה בשמירת השלב האישי.");
       if (json.stage) {
+        const saved: PlayerStageEntry = json.stage;
+        setLocalStages((prev) => ({ ...prev, [targetPlayer]: saved }));
         try {
-          localStorage.setItem(`biohq_player_stage_${targetPlayer}`, JSON.stringify(json.stage));
+          localStorage.setItem(`biohq_player_stage_${targetPlayer}`, JSON.stringify(saved));
         } catch {
           // ignore
         }
@@ -411,6 +500,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       localStorage.setItem("biohq_group_auth_v2", "1");
       localStorage.setItem("biohq_player", chosenPlayer);
       if (localStorage.getItem(`biohq_tour_seen_v3_3_${chosenPlayer}`) !== "1") {
+        setTourInitialStep(0);
         setTourOpen(true);
         localStorage.setItem(`biohq_tour_seen_v3_3_${chosenPlayer}`, "1");
       }
@@ -467,10 +557,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         title={sc.title}
         subtitle={sc.subtitle}
         welcomeMessage={sc.welcomeMessage}
-        players={data.players}
-        pinEnabled={data.pinEnabled}
-        units={data.units}
-        playerStages={data.playerStages || {}}
+        players={effectiveData.players}
+        pinEnabled={effectiveData.pinEnabled}
+        units={effectiveData.units}
+        playerStages={effectiveData.playerStages}
         onSuccess={handleGroupLoginSuccess}
       />
     );
@@ -573,7 +663,24 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           <div className="space-y-2 border-t border-slate-200/80 p-3 dark:border-white/10">
             <button
               type="button"
-              onClick={() => setTourOpen(true)}
+              onClick={() => openGuideAt(3)}
+              title="לחץ לעדכון השלב האישי שלך (נשמר לתמיד)"
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <MapPin className="h-4 w-4 shrink-0 text-brand" />
+                <span className="truncate">
+                  {effectiveData.playerStage?.stageText
+                    ? `השלב שלי: ${effectiveData.playerStage.stageText}`
+                    : "הגדר שלב אישי (3.4)"}
+                </span>
+              </span>
+              <span className="shrink-0 text-[10px] font-extrabold text-brand">ערוך</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openGuideAt(0)}
               className="flex w-full items-center justify-between rounded-xl border border-brand/40 bg-brand-soft px-3.5 py-2 text-xs font-extrabold text-brand transition hover:opacity-90 cursor-pointer"
             >
               <span className="flex items-center gap-2">
@@ -674,9 +781,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                     {getInitials(player)}
                   </span>
                   <span className="hidden sm:inline">{player}</span>
-                  {data.playerStage?.stageText && (
+                  {effectiveData.playerStage?.stageText && (
                     <span className="hidden rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-extrabold text-brand md:inline">
-                      שלב {data.playerStage.stageText}
+                      שלב {effectiveData.playerStage.stageText}
                     </span>
                   )}
                   <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
@@ -691,16 +798,23 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                       <div className="min-w-0">
                         <div className="text-sm font-black">{player}</div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                          {mySubchaptersDone} תתי-פרקים • שיא רצף: {data.stats.bestSurvivalStreak}
+                          {mySubchaptersDone} תתי-פרקים • שיא רצף: {effectiveData.stats.bestSurvivalStreak}
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-bold text-brand">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileMenuOpen(false);
+                            openGuideAt(3);
+                          }}
+                          className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-bold text-brand hover:underline cursor-pointer"
+                        >
                           <MapPin className="h-3 w-3 shrink-0" />
                           <span>
-                            {data.playerStage?.stageText
-                              ? `שלב שמור: ${data.playerStage.stageText}`
-                              : "לא הוגדר שלב עדיין"}
+                            {effectiveData.playerStage?.stageText
+                              ? `שלב שמור: ${effectiveData.playerStage.stageText} (ערוך)`
+                              : "הגדר שלב אישי (לדוג׳ 3.4)"}
                           </span>
-                        </div>
+                        </button>
                       </div>
                     </div>
 
@@ -769,7 +883,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         type="button"
                         onClick={() => {
                           setProfileMenuOpen(false);
-                          setTourOpen(true);
+                          openGuideAt(0);
                         }}
                         className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
                       >
@@ -785,7 +899,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         <span>החלף משתמש (באישור):</span>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
-                        {data.players
+                        {effectiveData.players
                           .filter((p) => p !== player)
                           .map((p) => (
                             <button
@@ -861,7 +975,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
           {activeTab === "home" && (
             <HomeTab
-              data={data}
+              data={effectiveData}
               player={player}
               onStartUnit={(unitId, subchapterId) => {
                 setPracticeLaunch({ section: "smart", unitId, subchapterId });
@@ -873,12 +987,13 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               }}
               onNavigateTab={(t) => selectTab(t)}
               onDataChanged={() => fetchBootstrap(player)}
+              onStageUpdated={(saved) => setLocalStages((prev) => ({ ...prev, [player]: saved }))}
             />
           )}
 
           {activeTab === "practice" && (
             <PracticeHub
-              data={data}
+              data={effectiveData}
               player={player}
               launchConfig={practiceLaunch}
               onClearLaunch={() => setPracticeLaunch(null)}
@@ -888,21 +1003,26 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           )}
 
           {activeTab === "summaries" && (
-            <SummariesModule player={player} onQuestionsGenerated={() => fetchBootstrap(player)} />
+            <SummariesModule
+              player={player}
+              playerStage={effectiveData.playerStage}
+              onQuestionsGenerated={() => fetchBootstrap(player)}
+            />
           )}
 
           {activeTab === "tutor" && (
             <TutorAndLabsTab
-              aiConfigured={data.aiConfigured}
+              aiConfigured={effectiveData.aiConfigured}
               labsEnabled={sc.featureFlags.labs}
               onQuestionSaved={() => fetchBootstrap(player)}
               player={player}
-              units={data.units}
+              units={effectiveData.units}
+              playerStage={effectiveData.playerStage}
             />
           )}
 
           {activeTab === "chat" && sc.featureFlags.chat && (
-            <GroupChatTab data={data} player={player} onJoinLiveRoom={handleJoinLiveRoom} />
+            <GroupChatTab data={effectiveData} player={player} onJoinLiveRoom={handleJoinLiveRoom} />
           )}
         </main>
       </div>
@@ -971,10 +1091,11 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       <AdminPanel open={adminOpen} onClose={() => setAdminOpen(false)} onChanged={() => void fetchBootstrap(player)} />
       <WelcomeTourModal
         open={tourOpen}
+        initialStep={tourInitialStep}
         onClose={() => setTourOpen(false)}
         player={player}
-        units={data.units}
-        playerStage={data.playerStage}
+        units={effectiveData.units}
+        playerStage={effectiveData.playerStage}
         aiStatus={aiStatus}
         onOpenSettings={() => setSettingsOpen(true)}
         onAiConnected={async () => {
@@ -990,7 +1111,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       <ChangelogAndHelpModal
         open={changelogOpen}
         onClose={() => setChangelogOpen(false)}
-        onOpenGuide={() => setTourOpen(true)}
+        onOpenGuide={() => openGuideAt(0)}
       />
     </div>
   );

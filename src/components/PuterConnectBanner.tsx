@@ -49,6 +49,9 @@ export default function PuterConnectBanner({
       const ok = await puterSignIn();
       if (ok) {
         setVisible(false);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("biohq-ai-updated"));
+        }
         if (onConnected) await onConnected();
       }
     } catch {
