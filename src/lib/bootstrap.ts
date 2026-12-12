@@ -73,9 +73,13 @@ function buildBootstrap(db: DbSchema, playerInput?: string): BootstrapData {
     a.dateIso !== b.dateIso ? (a.dateIso < b.dateIso ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1
   );
 
+  const playerStages = db.playerStages || {};
+
   return {
     player,
     players,
+    playerStage: playerStages[player] || null,
+    playerStages,
     courses: getOrderedCourses(db.curriculumConfig),
     curriculumConfig: db.curriculumConfig,
     units,

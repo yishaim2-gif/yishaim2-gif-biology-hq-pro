@@ -88,9 +88,19 @@ export interface UnitStatus {
   completed: boolean;
 }
 
+export interface PlayerStageEntry {
+  stageText: string;
+  subchapterId?: string;
+  unitId?: number;
+  courseId?: CourseId;
+  updatedAt: string;
+}
+
 export interface BootstrapData {
   player: string;
   players: string[];
+  playerStage: PlayerStageEntry | null;
+  playerStages: Record<string, PlayerStageEntry>;
   courses: CurriculumCourse[];
   curriculumConfig: CurriculumConfig;
   units: UnitStatus[];

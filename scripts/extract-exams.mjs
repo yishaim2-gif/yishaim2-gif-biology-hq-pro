@@ -211,6 +211,11 @@ async function main() {
     .filter((f) => f.toLowerCase().endsWith(".pdf"))
     .sort();
 
+  if (files.length === 0 && fs.existsSync(OUT_FILE)) {
+    console.log(`No PDFs in content/exams/; keeping existing ${OUT_FILE} (${(fs.statSync(OUT_FILE).size / 1024).toFixed(1)} KB)`);
+    return;
+  }
+
   const index = {};
   for (const filename of files) {
     const filePath = path.join(EXAMS_DIR, filename);

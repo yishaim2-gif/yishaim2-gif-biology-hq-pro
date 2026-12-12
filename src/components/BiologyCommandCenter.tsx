@@ -25,11 +25,14 @@ import {
   BookMarked,
   ArrowUp,
   Share2,
+  Compass,
+  MapPin,
+  LogOut,
 } from "lucide-react";
 import { BootstrapData, LiveRoom, NavTab } from "@/types/app";
 import { getAiEngine, hasPersonalApiKey, isPuterSignedIn } from "@/lib/ai-client";
 import { isEffectsMuted, setEffectsMuted } from "@/lib/confetti";
-import GroupLoginScreen from "./GroupLoginScreen";
+import GroupLoginScreen, { LoginStageSelection } from "./GroupLoginScreen";
 import HomeTab from "./HomeTab";
 import PracticeHub, { PracticeLaunchConfig } from "./PracticeHub";
 import SummariesModule from "./SummariesModule";
@@ -193,9 +196,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         if (savedTab && ["home", "practice", "summaries", "tutor", "chat"].includes(savedTab)) {
           setActiveTab(savedTab);
         }
-        if (localStorage.getItem("biohq_tour_seen_v3") !== "1") {
+        if (localStorage.getItem(`biohq_tour_seen_v3_3_${savedPlayer}`) !== "1") {
           setTourOpen(true);
-          localStorage.setItem("biohq_tour_seen_v3", "1");
+          localStorage.setItem(`biohq_tour_seen_v3_3_${savedPlayer}`, "1");
         }
       } else {
         setLoggedIn(false);
@@ -382,18 +385,54 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     toast(`הוחלף משתמש ל-${name}`, "success");
   };
 
-  const handleGroupLoginSuccess = (chosenPlayer: string) => {
+  const savePlayerStage = useCallback(
+    async (targetPlayer: string, stageText: string, syncSubchapters: boolean) => {
+      const res = await fetch("/api/player-stage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playerName: targetPlayer, stageText, syncSubchapters }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "שגיאה בשמירת השלב האישי.");
+      if (json.stage) {
+        try {
+          localStorage.setItem(`biohq_player_stage_${targetPlayer}`, JSON.stringify(json.stage));
+        } catch {
+          // ignore
+        }
+      }
+      await fetchBootstrap(targetPlayer);
+    },
+    [fetchBootstrap]
+  );
+
+  const handleGroupLoginSuccess = async (chosenPlayer: string, stageSelection?: LoginStageSelection) => {
     try {
       localStorage.setItem("biohq_group_auth_v2", "1");
       localStorage.setItem("biohq_player", chosenPlayer);
-      if (localStorage.getItem("biohq_tour_seen_v3") !== "1") {
+      if (localStorage.getItem(`biohq_tour_seen_v3_3_${chosenPlayer}`) !== "1") {
         setTourOpen(true);
-        localStorage.setItem("biohq_tour_seen_v3", "1");
+        localStorage.setItem(`biohq_tour_seen_v3_3_${chosenPlayer}`, "1");
       }
     } catch {}
     setLoggedIn(true);
     setPlayer(chosenPlayer);
-    void fetchBootstrap(chosenPlayer);
+
+    if (stageSelection?.stageText) {
+      try {
+        await savePlayerStage(chosenPlayer, stageSelection.stageText, stageSelection.syncSubchapters);
+        toast(`ברוך הבא ${chosenPlayer}! השלב שלך (${stageSelection.stageText}) נשמר לתמיד.`, "success");
+        return;
+      } catch {
+        // Fallback to normal bootstrap if offline
+      }
+    }
+    await fetchBootstrap(chosenPlayer);
+  };
+
+  const handleReturnToLogin = () => {
+    setProfileMenuOpen(false);
+    setLoggedIn(false);
   };
 
   const handleJoinLiveRoom = (room: LiveRoom) => {
@@ -430,6 +469,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         welcomeMessage={sc.welcomeMessage}
         players={data.players}
         pinEnabled={data.pinEnabled}
+        units={data.units}
+        playerStages={data.playerStages || {}}
         onSuccess={handleGroupLoginSuccess}
       />
     );
@@ -479,7 +520,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
-                  title="מה חדש ב-v3.2 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.3 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -530,6 +571,18 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           </nav>
 
           <div className="space-y-2 border-t border-slate-200/80 p-3 dark:border-white/10">
+            <button
+              type="button"
+              onClick={() => setTourOpen(true)}
+              className="flex w-full items-center justify-between rounded-xl border border-brand/40 bg-brand-soft px-3.5 py-2 text-xs font-extrabold text-brand transition hover:opacity-90 cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Compass className="h-4 w-4" />
+                <span>מדריך התחלה ו-AI</span>
+              </span>
+              <span className="text-[10px] opacity-80">התמצאות</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setGlossaryOpen(true)}
@@ -621,6 +674,11 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                     {getInitials(player)}
                   </span>
                   <span className="hidden sm:inline">{player}</span>
+                  {data.playerStage?.stageText && (
+                    <span className="hidden rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-extrabold text-brand md:inline">
+                      שלב {data.playerStage.stageText}
+                    </span>
+                  )}
                   <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                 </button>
 
@@ -630,10 +688,18 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                       <span className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-black text-white ${avatarColor}`}>
                         {getInitials(player)}
                       </span>
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-sm font-black">{player}</div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                           {mySubchaptersDone} תתי-פרקים • שיא רצף: {data.stats.bestSurvivalStreak}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-bold text-brand">
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          <span>
+                            {data.playerStage?.stageText
+                              ? `שלב שמור: ${data.playerStage.stageText}`
+                              : "לא הוגדר שלב עדיין"}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -707,8 +773,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         }}
                         className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
                       >
-                        <span>סיור היכרות מהיר</span>
-                        <HelpCircle className="h-3.5 w-3.5" />
+                        <span>מדריך התחלה, AI והגדרת שלב</span>
+                        <Compass className="h-3.5 w-3.5 text-brand" />
                       </button>
                     </div>
 
@@ -732,6 +798,14 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                             </button>
                           ))}
                       </div>
+                      <button
+                        type="button"
+                        onClick={handleReturnToLogin}
+                        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-500 hover:border-brand hover:text-brand dark:border-slate-700 dark:text-slate-400 cursor-pointer"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>חזרה למסך הכניסה ובחירת שלב</span>
+                      </button>
                     </div>
                   </div>
                 )}
@@ -750,7 +824,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               <button
                 type="button"
                 onClick={() => setChangelogOpen(true)}
-                title="עזרה, קיצורים ומה חדש ב-v3.2 (?)"
+                title="עזרה, מדריך התחלה ומה חדש ב-v3.3 (?)"
                 aria-label="עזרה ומה חדש"
                 className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
               >
@@ -895,9 +969,29 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         }}
       />
       <AdminPanel open={adminOpen} onClose={() => setAdminOpen(false)} onChanged={() => void fetchBootstrap(player)} />
-      <WelcomeTourModal open={tourOpen} onClose={() => setTourOpen(false)} />
+      <WelcomeTourModal
+        open={tourOpen}
+        onClose={() => setTourOpen(false)}
+        player={player}
+        units={data.units}
+        playerStage={data.playerStage}
+        aiStatus={aiStatus}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onAiConnected={async () => {
+          await refreshAiStatus();
+          toast("מנוע ה-AI החינמי מחובר ומוכן לשימוש!", "success");
+        }}
+        onStageSaved={async (stageText, syncSubchapters) => {
+          await savePlayerStage(player, stageText, syncSubchapters);
+          toast(`השלב שלך (${stageText}) נשמר לתמיד בפרופיל!`, "success");
+        }}
+      />
       <GlossaryDrawerModal open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
-      <ChangelogAndHelpModal open={changelogOpen} onClose={() => setChangelogOpen(false)} />
+      <ChangelogAndHelpModal
+        open={changelogOpen}
+        onClose={() => setChangelogOpen(false)}
+        onOpenGuide={() => setTourOpen(true)}
+      />
     </div>
   );
 }

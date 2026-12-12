@@ -19,7 +19,9 @@ import {
   FileText,
   Flame,
   Loader2,
+  MapPin,
   Network,
+  Pencil,
   Play,
   Plus,
   Printer,
@@ -28,9 +30,10 @@ import {
   Sparkles,
   Target,
   Trash2,
+  X,
   Zap,
 } from "lucide-react";
-import { BootstrapData, CourseId, DeepeningTrackId, SummaryItem } from "@/types/app";
+import { BootstrapData, CourseId, DeepeningTrackId, PlayerStageEntry, SummaryItem } from "@/types/app";
 import { DEEPENING_COMPARISON } from "@/lib/bagrut-knowledge";
 import { aiFetch } from "@/lib/ai-client";
 import { buildWeeklySlotIcsEvents, downloadScheduleIcs, printScheduleHtml } from "@/lib/ics-export";
@@ -38,6 +41,7 @@ import WeeklySessionCard from "./WeeklySessionCard";
 import DailyLogAndQuizModal from "./DailyLogAndQuizModal";
 import ConceptWebModal from "./ConceptWebModal";
 import PwaInstallBanner from "./PwaInstallBanner";
+import StagePickerInput from "./StagePickerInput";
 import { useUiFeedback } from "./UiFeedback";
 
 interface HomeTabProps {
@@ -73,23 +77,85 @@ export default function HomeTab({
   const { toast, confirm } = useUiFeedback();
   const [subView, setSubView] = useState<"curriculum" | "schedule">("curriculum");
   const [selectedCourseFilter, setSelectedCourseFilter] = useState<CourseId | "all">(
-    data.curriculumConfig?.activeCourseId || "cell"
+    data.playerStage?.courseId || data.curriculumConfig?.activeCourseId || "cell"
   );
-  const [expandedUnit, setExpandedUnit] = useState<number>(5);
+  const [expandedUnit, setExpandedUnit] = useState<number>(data.playerStage?.unitId || 5);
   const [summaries, setSummaries] = useState<SummaryItem[]>([]);
   const [conceptWebOpen, setConceptWebOpen] = useState(false);
   const [dailyModalOpen, setDailyModalOpen] = useState(false);
   const [showDeepeningCompare, setShowDeepeningCompare] = useState(false);
 
+  // Inline personal stage editor (saved permanently to server + localStorage)
+  const [stageEditorOpen, setStageEditorOpen] = useState(false);
+  const [stageDraft, setStageDraft] = useState(data.playerStage?.stageText || "");
+  const [stageSyncSubs, setStageSyncSubs] = useState(true);
+  const [savingStage, setSavingStage] = useState(false);
+
+  useEffect(() => {
+    setStageDraft(data.playerStage?.stageText || "");
+    if (data.playerStage?.unitId) {
+      setExpandedUnit(data.playerStage.unitId);
+    }
+    if (data.playerStage?.courseId) {
+      setSelectedCourseFilter(data.playerStage.courseId);
+    }
+    if (data.playerStage) {
+      try {
+        localStorage.setItem(`biohq_player_stage_${player}`, JSON.stringify(data.playerStage));
+      } catch {
+        // ignore
+      }
+    }
+  }, [data.playerStage, player]);
+
+  const handleSaveStage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = stageDraft.trim();
+    if (!cleaned) return;
+    setSavingStage(true);
+    try {
+      const res = await fetch("/api/player-stage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerName: player,
+          stageText: cleaned,
+          syncSubchapters: stageSyncSubs,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "שגיאה בשמירת השלב.");
+      const savedStage: PlayerStageEntry | undefined = json.stage;
+      if (savedStage) {
+        try {
+          localStorage.setItem(`biohq_player_stage_${player}`, JSON.stringify(savedStage));
+        } catch {
+          // ignore
+        }
+        if (savedStage.unitId) setExpandedUnit(savedStage.unitId);
+        if (savedStage.courseId) setSelectedCourseFilter(savedStage.courseId);
+      }
+      setStageEditorOpen(false);
+      await onDataChanged();
+      toast(`השלב שלך (${cleaned}) נשמר לתמיד בפרופיל!`, "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "שגיאה בשמירת השלב.", "error");
+    } finally {
+      setSavingStage(false);
+    }
+  };
+
   // Sync activeCourseId from server on load or config update
   useEffect(() => {
+    if (data.playerStage?.courseId) return;
     if (data.curriculumConfig?.activeCourseId) {
       setSelectedCourseFilter((prev: CourseId | "all") => (prev === "all" ? "all" : data.curriculumConfig.activeCourseId));
     }
-  }, [data.curriculumConfig?.activeCourseId]);
+  }, [data.curriculumConfig?.activeCourseId, data.playerStage?.courseId]);
 
   // Remember course selection per user
   useEffect(() => {
+    if (data.playerStage?.courseId) return;
     try {
       const savedCourse = localStorage.getItem(`biohq_last_course_${player}`);
       if (
@@ -104,7 +170,7 @@ export default function HomeTab({
     } catch {
       // ignore
     }
-  }, [player]);
+  }, [player, data.playerStage?.courseId]);
 
   const displayedUnits = useMemo(() => {
     if (selectedCourseFilter === "all") return data.units;
@@ -112,9 +178,25 @@ export default function HomeTab({
     return filtered.length > 0 ? filtered : data.units;
   }, [data.units, selectedCourseFilter]);
 
-  // Dynamic first uncompleted subchapter in the active course (Hero "Your Mission Now")
+  // Dynamic first uncompleted subchapter (honoring the student's permanently saved stage!)
   const nextUncompleted = useMemo(() => {
-    const activeCid = data.curriculumConfig?.activeCourseId || "cell";
+    const savedSubId = data.playerStage?.subchapterId;
+    if (savedSubId && !(data.subchapterDoneBy[savedSubId] || []).includes(player)) {
+      for (const u of data.units) {
+        const sc = (u.subchapters || []).find((s) => s.id === savedSubId);
+        if (sc) {
+          return {
+            unitId: u.id,
+            subchapterId: sc.id,
+            label: `תת-פרק ${sc.id}`,
+            title: sc.title,
+            unitTitle: u.shortTitle,
+          };
+        }
+      }
+    }
+
+    const activeCid = data.playerStage?.courseId || data.curriculumConfig?.activeCourseId || "cell";
     const activeUnits = data.units.filter((u) => u.courseId === activeCid);
     const pool = activeUnits.length > 0 ? activeUnits : displayedUnits;
     for (const u of pool) {
@@ -138,7 +220,7 @@ export default function HomeTab({
       title: first?.subchapters?.[0]?.title || first?.title || "חזרה ומעקב בגרות",
       unitTitle: first?.shortTitle || "",
     };
-  }, [data.curriculumConfig?.activeCourseId, data.units, displayedUnits, data.subchapterDoneBy, player]);
+  }, [data.playerStage, data.curriculumConfig?.activeCourseId, data.units, displayedUnits, data.subchapterDoneBy, player]);
 
   const [lastVisited, setLastVisited] = useState<{ unitId: number; subchapterId?: string; label: string } | null>(null);
 
@@ -505,12 +587,33 @@ export default function HomeTab({
         {/* Core Mission Content */}
         <div className="mt-4 grid gap-4 lg:grid-cols-[1.25fr_1fr] lg:items-center">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-white/85">
-              <Target className="h-4 w-4" />
-              <span>המשימה שלך עכשיו • שלום {player}!</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-white/85">
+                <Target className="h-4 w-4" />
+                <span>המשימה שלך עכשיו • שלום {player}!</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setStageDraft(data.playerStage?.stageText || "");
+                  setStageEditorOpen((v) => !v);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/15 px-3 py-1 text-[11px] font-extrabold text-white backdrop-blur-xs transition hover:bg-white/25 cursor-pointer"
+                title="השלב האישי שלך נשמר לתמיד — לחץ כדי לעדכן"
+              >
+                <MapPin className="h-3 w-3 text-amber-200" />
+                <span>
+                  {data.playerStage
+                    ? `השלב השמור שלך: ${data.playerStage.stageText}`
+                    : "בחר את השלב שלך (לדוג׳ 3.4)"}
+                </span>
+                <Pencil className="h-3 w-3 opacity-80" />
+              </button>
             </div>
             <h1 className="text-xl font-black leading-snug tracking-tight sm:text-2xl">
-              {nextUncompleted.label}: {nextUncompleted.title}
+              {data.playerStage && !data.playerStage.subchapterId
+                ? `השלב שלך: ${data.playerStage.stageText}`
+                : `${nextUncompleted.label}: ${nextUncompleted.title}`}
             </h1>
             <p className="text-xs leading-relaxed text-white/90 sm:text-sm">
               {activeCourseObj ? `${activeCourseObj.title}` : "מסלול 5 יח״ל"}
@@ -583,6 +686,55 @@ export default function HomeTab({
             </div>
           </div>
         </div>
+
+        {/* Inline Permanent Stage Editor */}
+        {stageEditorOpen && (
+          <form
+            onSubmit={(e) => void handleSaveStage(e)}
+            className="mt-4 rounded-2xl border border-white/30 bg-white p-4 text-slate-900 shadow-xl dark:border-slate-700 dark:bg-[#111b2e] dark:text-slate-100"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-black text-brand">
+                <MapPin className="h-4 w-4" />
+                <span>עדכון השלב האישי של {player} (נשמר לתמיד בפרופיל)</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStageEditorOpen(false)}
+                aria-label="סגור עריכת שלב"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <StagePickerInput
+              inputId="home-stage-input"
+              value={stageDraft}
+              onChange={setStageDraft}
+              units={data.units}
+              syncSubchapters={stageSyncSubs}
+              onSyncSubchaptersChange={setStageSyncSubs}
+              savedStage={data.playerStage}
+            />
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setStageEditorOpen(false)}
+                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+              >
+                ביטול
+              </button>
+              <button
+                type="submit"
+                disabled={savingStage || !stageDraft.trim()}
+                className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold disabled:opacity-50 cursor-pointer"
+              >
+                {savingStage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                <span>שמור שלב לתמיד</span>
+              </button>
+            </div>
+          </form>
+        )}
       </section>
 
       {/* Personal Error-Tagging Diagnostic Insight Banner (only shown when relevant) */}
@@ -862,13 +1014,18 @@ export default function HomeTab({
                       {(u.subchapters || []).map((sc) => {
                         const doneBy = data.subchapterDoneBy[sc.id] || [];
                         const iDidIt = doneBy.includes(player);
+                        const isMyStage = data.playerStage?.subchapterId === sc.id;
                         const matchedSummary =
                           unitSummaries.find((s) => s.subchapterId === sc.id) || unitSummaries[0];
 
                         return (
                           <div
                             key={sc.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 dark:border-white/10 dark:bg-[#111b2e]"
+                            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
+                              isMyStage
+                                ? "border-brand bg-brand-soft/40 shadow-2xs dark:bg-[#162742]"
+                                : "border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#111b2e]"
+                            }`}
                           >
                             <div className="flex min-w-0 flex-1 items-center gap-2.5">
                               <button
@@ -884,8 +1041,14 @@ export default function HomeTab({
                                 )}
                               </button>
                               <div className="min-w-0">
-                                <div className={`text-xs font-bold ${iDidIt ? "text-emerald-700 dark:text-emerald-300" : ""}`}>
-                                  {sc.id} • {sc.title}
+                                <div className={`flex flex-wrap items-center gap-1.5 text-xs font-bold ${iDidIt ? "text-emerald-700 dark:text-emerald-300" : ""}`}>
+                                  <span>{sc.id} • {sc.title}</span>
+                                  {isMyStage && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-extrabold text-brand">
+                                      <MapPin className="h-2.5 w-2.5" />
+                                      השלב שלי
+                                    </span>
+                                  )}
                                 </div>
                                 {doneBy.length > 0 && (
                                   <div className="mt-1 flex flex-wrap items-center gap-1">

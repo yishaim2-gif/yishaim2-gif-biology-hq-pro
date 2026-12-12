@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
-import { Dna, Lock, Loader2, ArrowLeft } from "lucide-react";
+import { Dna, Lock, Loader2, ArrowLeft, MapPin, CheckCircle2 } from "lucide-react";
+import type { PlayerStageEntry } from "@/types/app";
+import StagePickerInput, { StageUnitRef } from "./StagePickerInput";
+
+export interface LoginStageSelection {
+  stageText: string;
+  syncSubchapters: boolean;
+}
 
 interface GroupLoginScreenProps {
   title: string;
@@ -9,7 +16,9 @@ interface GroupLoginScreenProps {
   welcomeMessage: string;
   players: string[];
   pinEnabled: boolean;
-  onSuccess: (playerName: string) => void;
+  units: StageUnitRef[];
+  playerStages: Record<string, PlayerStageEntry>;
+  onSuccess: (playerName: string, stageSelection?: LoginStageSelection) => Promise<void> | void;
 }
 
 export default function GroupLoginScreen({
@@ -18,12 +27,45 @@ export default function GroupLoginScreen({
   welcomeMessage,
   players,
   pinEnabled,
+  units,
+  playerStages,
   onSuccess,
 }: GroupLoginScreenProps) {
   const [selectedPlayer, setSelectedPlayer] = useState("");
+  const [stageInput, setStageInput] = useState("");
+  const [syncSubchapters, setSyncSubchapters] = useState(true);
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
+
+  const existingStage = selectedPlayer ? playerStages[selectedPlayer] || null : null;
+
+  const handleSelectPlayer = (p: string) => {
+    setSelectedPlayer(p);
+    setError("");
+    const saved = playerStages[p];
+    if (saved?.stageText) {
+      setStageInput(saved.stageText);
+      // Do not overwrite existing checkmarks unless the student explicitly edits their stage
+      setSyncSubchapters(false);
+    } else {
+      try {
+        const localSaved = localStorage.getItem(`biohq_player_stage_${p}`);
+        if (localSaved) {
+          const parsed = JSON.parse(localSaved) as Partial<PlayerStageEntry>;
+          if (parsed?.stageText) {
+            setStageInput(parsed.stageText);
+            setSyncSubchapters(false);
+            return;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      setStageInput("");
+      setSyncSubchapters(true);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,8 +75,22 @@ export default function GroupLoginScreen({
       return;
     }
 
+    const trimmedStage = stageInput.trim();
+    const stageChanged = trimmedStage && trimmedStage !== (existingStage?.stageText || "");
+    const stagePayload: LoginStageSelection | undefined = trimmedStage
+      ? {
+          stageText: trimmedStage,
+          syncSubchapters: stageChanged ? syncSubchapters : false,
+        }
+      : undefined;
+
     if (!pinEnabled) {
-      onSuccess(selectedPlayer);
+      setChecking(true);
+      try {
+        await onSuccess(selectedPlayer, stagePayload);
+      } finally {
+        setChecking(false);
+      }
       return;
     }
 
@@ -47,7 +103,7 @@ export default function GroupLoginScreen({
       });
       const json = await res.json();
       if (json.valid) {
-        onSuccess(selectedPlayer);
+        await onSuccess(selectedPlayer, stagePayload);
       } else {
         setError("קוד הקבוצה שגוי. פנה/י למנהל המגמה לקבלת הקוד.");
       }
@@ -75,43 +131,84 @@ export default function GroupLoginScreen({
 
         <div className="space-y-2">
           <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-200">
-            {pinEnabled ? "1. בחר/י את השם שלך:" : "בחר/י את השם שלך כדי להתחיל:"}
+            1. בחר/י את השם שלך:
           </label>
           <div className="grid grid-cols-2 gap-2">
             {players.map((p) => {
               const active = selectedPlayer === p;
+              const pStage = playerStages[p]?.stageText;
               return (
                 <button
                   key={p}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => {
-                    setSelectedPlayer(p);
-                    setError("");
-                  }}
+                  onClick={() => handleSelectPlayer(p)}
                   className={`rounded-2xl border px-3 py-3 text-sm font-bold transition cursor-pointer ${
                     active
                       ? "border-brand bg-brand-soft text-brand shadow-xs ring-2 ring-[var(--brand-ring)]"
                       : "border-slate-200 bg-slate-50/70 text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                   }`}
                 >
-                  👤 {p}
+                  <div>👤 {p}</div>
+                  {pStage && (
+                    <div className="mt-0.5 truncate text-[10px] font-semibold opacity-75">
+                      שלב: {pStage}
+                    </div>
+                  )}
                 </button>
               );
             })}
           </div>
           {!selectedPlayer && (
             <p className="text-[11px] font-medium text-slate-400">
-              לחץ/י על השם שלך למעלה כדי שההתקדמות ובנק הטעויות יישמרו תחת הפרופיל שלך.
+              לחץ/י על השם שלך למעלה כדי שההתקדמות, השלב הנוכחי ובנק הטעויות יישמרו לתמיד תחת הפרופיל שלך.
             </p>
           )}
         </div>
+
+        {/* Step 2: Permanent Personal Stage Picker */}
+        {selectedPlayer && (
+          <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <label
+                htmlFor="login-stage-input"
+                className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-100"
+              >
+                <MapPin className="h-3.5 w-3.5 text-brand" />
+                <span>2. באיזה שלב את/ה נמצא/ת? (נשמר לתמיד)</span>
+              </label>
+              {existingStage && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="h-3 w-3" />
+                  שמור בפרופיל
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              הקלד/י מספר תת-פרק (לדוג׳ <strong className="font-mono text-brand">3.4</strong>) או כל שלב אחר — זה נשמר לתמיד בפרופיל שלך ותמיד אפשר לעדכן בהמשך.
+            </p>
+            <StagePickerInput
+              inputId="login-stage-input"
+              value={stageInput}
+              onChange={(next) => {
+                setStageInput(next);
+                if (next.trim() !== (existingStage?.stageText || "")) {
+                  setSyncSubchapters(true);
+                }
+              }}
+              units={units}
+              syncSubchapters={syncSubchapters}
+              onSyncSubchaptersChange={setSyncSubchapters}
+              savedStage={existingStage}
+            />
+          </div>
+        )}
 
         {pinEnabled && (
           <div className="space-y-1.5">
             <label htmlFor="group-pin" className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 dark:text-slate-200">
               <Lock className="h-3.5 w-3.5 text-brand" />
-              <span>2. קוד קבוצה חד-פעמי (4 ספרות)</span>
+              <span>{selectedPlayer ? "3." : "2."} קוד קבוצה חד-פעמי (4 ספרות)</span>
             </label>
             <input
               id="group-pin"

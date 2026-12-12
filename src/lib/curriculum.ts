@@ -859,6 +859,57 @@ export function getSubchapterById(
   return undefined;
 }
 
+export interface StageMatchResult {
+  unit: Pick<CurriculumUnit, "id" | "courseId" | "title" | "shortTitle" | "subchapters">;
+  subchapter: CurriculumSubchapter;
+  matchedBy: "subchapter" | "unit";
+}
+
+/**
+ * Resolves a student's free-text stage input (e.g. "3.4", "תת-פרק 3.4", "102.1", "פרק 3")
+ * against the curriculum units. Returns null if the student entered a custom non-curriculum stage.
+ */
+export function resolveStageMatch(
+  rawText: string,
+  units: Array<Pick<CurriculumUnit, "id" | "courseId" | "title" | "shortTitle" | "subchapters">> = CAMPUS_IL_UNITS
+): StageMatchResult | null {
+  const cleaned = String(rawText || "").trim();
+  if (!cleaned) return null;
+
+  // Normalize common decimal separators (e.g. "3,4" -> "3.4")
+  const normalized = cleaned.replace(/(\d)\s*[,:/]\s*(\d)/g, "$1.$2");
+
+  // 1. Exact subchapter ID match (e.g. "3.4" or "101.2")
+  const mappedExact = LEGACY_SUBCHAPTER_MAP[normalized] ?? normalized;
+  for (const u of units) {
+    const sc = u.subchapters.find((s) => s.id === mappedExact);
+    if (sc) return { unit: u, subchapter: sc, matchedBy: "subchapter" };
+  }
+
+  // 2. Embedded subchapter token inside text (e.g. "תת פרק 3.4 - פלזמוליזה")
+  const subToken = normalized.match(/\b(\d{1,3}\.\d{1,2})\b/);
+  if (subToken) {
+    const mappedToken = LEGACY_SUBCHAPTER_MAP[subToken[1]] ?? subToken[1];
+    for (const u of units) {
+      const sc = u.subchapters.find((s) => s.id === mappedToken);
+      if (sc) return { unit: u, subchapter: sc, matchedBy: "subchapter" };
+    }
+  }
+
+  // 3. Unit number match (e.g. "3", "פרק 3", "יחידה 3")
+  const unitOnly = normalized.match(/^(?:פרק|יחידה|שלב|unit)?\s*(\d{1,3})$/i);
+  if (unitOnly) {
+    const rawNum = Number(unitOnly[1]);
+    const mappedUnitId = LEGACY_UNIT_MAP[rawNum] ?? rawNum;
+    const foundUnit = units.find((u) => u.id === mappedUnitId);
+    if (foundUnit && foundUnit.subchapters.length > 0) {
+      return { unit: foundUnit, subchapter: foundUnit.subchapters[0], matchedBy: "unit" };
+    }
+  }
+
+  return null;
+}
+
 export function buildDynamicScheduleFromOrder(
   config?: Partial<CurriculumConfig> | null,
   existingSchedule?: ScheduleMilestone[]

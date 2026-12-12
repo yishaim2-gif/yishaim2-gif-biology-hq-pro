@@ -26,6 +26,7 @@ import type {
   FeatureFlags,
   GuyAiResource,
   LiveRoom,
+  PlayerStageEntry,
   SiteConfig,
   StudySessionState,
 } from "@/types/app";
@@ -165,7 +166,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   announcement: "",
   welcomeMessage: "ברוכים הבאים למרכז הלמידה העצמאי של מגמת הביולוגיה בישיבת נהורא! בחרו שם והמשיכו מאיפה שעצרתם.",
   accentColor: "teal",
-  version: "3.2",
+  version: "3.3",
   defaultAiEngine: "puter",
   aiSystemPrompt: "",
   customTechFaq: "",
@@ -234,6 +235,7 @@ export interface DbSchema {
   weeklyRoutine?: WeeklyRoutineConfig;
   studyLogs: DailyStudyLog[];
   errorReasons?: Record<string, Record<ErrorReasonKey, number>>;
+  playerStages?: Record<string, PlayerStageEntry>;
   studySession?: StudySessionState | null;
   customUnits?: CurriculumUnit[];
   guyAiLinks: GuyAiResource[];
@@ -324,6 +326,7 @@ function createInitialSeedDb(): DbSchema {
     },
     studyLogs: [],
     errorReasons: {},
+    playerStages: {},
     studySession: null,
     guyAiLinks: DEFAULT_GUYAI_LINKS.map((l) => ({ ...l })),
     chatMessages: [
@@ -397,8 +400,8 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
   const rawFlags =
     rawSite?.featureFlags && typeof rawSite.featureFlags === "object" ? rawSite.featureFlags : undefined;
 
-  const isPreV31 = !rawSite || (rawSite.version !== "3.1" && rawSite.version !== "3.2");
-  const isVersionUpgrade = !rawSite || rawSite.version !== "3.2";
+  const isPreV31 = !rawSite || (rawSite.version !== "3.1" && rawSite.version !== "3.2" && rawSite.version !== "3.3");
+  const isVersionUpgrade = !rawSite || rawSite.version !== "3.3";
 
   const siteConfig: SiteConfig = {
     title: typeof rawSite?.title === "string" && rawSite.title.trim() ? rawSite.title : DEFAULT_SITE_CONFIG.title,
@@ -412,7 +415,7 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
         ? rawSite.welcomeMessage
         : DEFAULT_SITE_CONFIG.welcomeMessage,
     accentColor: rawSite?.accentColor || DEFAULT_SITE_CONFIG.accentColor,
-    version: "3.2",
+    version: "3.3",
     defaultAiEngine:
       rawSite?.defaultAiEngine === "groq" || rawSite?.defaultAiEngine === "gemini"
         ? rawSite.defaultAiEngine
@@ -536,6 +539,7 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
     weeklyRoutine,
     studyLogs: Array.isArray(parsed.studyLogs) ? parsed.studyLogs : [],
     errorReasons: parsed.errorReasons && typeof parsed.errorReasons === "object" ? parsed.errorReasons : {},
+    playerStages: parsed.playerStages && typeof parsed.playerStages === "object" ? parsed.playerStages : {},
     studySession: parsed.studySession || null,
     customUnits: Array.isArray(parsed.customUnits) ? parsed.customUnits : undefined,
     guyAiLinks:
@@ -662,6 +666,7 @@ export interface PlayerStateRow {
   flashProgress: FlashProgressEntry[];
   leaderboard: LeaderboardEntry[];
   errorReasons?: Record<ErrorReasonKey, number>;
+  currentStage?: PlayerStageEntry;
 }
 
 /** JSON of each cloud row as last read/written — lets us upsert only rows that actually changed. */
@@ -678,6 +683,7 @@ function collectPlayerNames(db: DbSchema): string[] {
     for (const e of arr) if (e?.playerName) names.add(e.playerName);
   }
   for (const n of Object.keys(db.errorReasons || {})) names.add(n);
+  for (const n of Object.keys(db.playerStages || {})) names.add(n);
   return Array.from(names);
 }
 
@@ -693,12 +699,13 @@ function extractPlayerRow(db: DbSchema, playerName: string): PlayerStateRow {
     flashProgress: pick("flashProgress"),
     leaderboard: pick("leaderboard"),
     errorReasons: db.errorReasons?.[playerName],
+    currentStage: db.playerStages?.[playerName],
   };
 }
 
 /** Shared ("main") payload — identical to the DB minus all personal player data. */
 function buildMainPayload(db: DbSchema): DbSchema {
-  const main: DbSchema = { ...db, errorReasons: {} };
+  const main: DbSchema = { ...db, errorReasons: {}, playerStages: {} };
   for (const key of PLAYER_ARRAY_KEYS) {
     (main as unknown as Record<string, unknown[]>)[key] = [];
   }
@@ -717,10 +724,13 @@ function mergePlayerRows(main: Partial<DbSchema>, rows: PlayerStateRow[]): Parti
     (merged as Record<string, unknown>)[key] = [...legacy, ...fromRows];
   }
   const reasons: Record<string, Record<ErrorReasonKey, number>> = { ...(main.errorReasons || {}) };
+  const stages: Record<string, PlayerStageEntry> = { ...(main.playerStages || {}) };
   for (const r of rows) {
     if (r.errorReasons) reasons[r.playerName] = r.errorReasons;
+    if (r.currentStage) stages[r.playerName] = r.currentStage;
   }
   merged.errorReasons = reasons;
+  merged.playerStages = stages;
   // keep the leaderboard and study logs chronologically ordered after merge
   if (Array.isArray(merged.leaderboard)) {
     merged.leaderboard.sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
@@ -740,7 +750,7 @@ async function writeCloudDiff(db: DbSchema): Promise<void> {
     const json = JSON.stringify(row);
     if (lastCloudJson.get(id) === json) continue;
     const isEmpty =
-      PLAYER_ARRAY_KEYS.every((k) => (row[k] as unknown[]).length === 0) && !row.errorReasons;
+      PLAYER_ARRAY_KEYS.every((k) => (row[k] as unknown[]).length === 0) && !row.errorReasons && !row.currentStage;
     if (isEmpty && !lastCloudJson.has(id)) continue;
     if (await upsertStateRow(id, row)) lastCloudJson.set(id, json);
   }

@@ -226,7 +226,15 @@ export function GlossaryDrawerModal({ open, onClose }: { open: boolean; onClose:
   );
 }
 
-export function ChangelogAndHelpModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ChangelogAndHelpModal({
+  open,
+  onClose,
+  onOpenGuide,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onOpenGuide?: () => void;
+}) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -249,7 +257,7 @@ export function ChangelogAndHelpModal({ open, onClose }: { open: boolean; onClos
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 dark:text-white">
             <Sparkles className="h-5 w-5 text-brand" />
-            <span>מה חדש ב-v3.2 + מדריך מהיר</span>
+            <span>מה חדש ב-v3.3 + מדריך מהיר</span>
           </h2>
           <button type="button" onClick={onClose} aria-label="סגור חלון" className="rounded-xl p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -257,17 +265,37 @@ export function ChangelogAndHelpModal({ open, onClose }: { open: boolean; onClos
         </div>
 
         <div className="mt-4 space-y-4 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-          <div className="rounded-2xl border border-teal-200 bg-brand-soft p-4 dark:border-teal-800/70">
+          {onOpenGuide && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand bg-brand-soft p-4">
+              <div>
+                <div className="text-sm font-black text-brand">מדריך התחלה אינטראקטיבי (התמצאות, AI והשלב האישי)</div>
+                <p className="mt-0.5 text-[11px] text-slate-700 dark:text-slate-200">
+                  הסבר מלא איך מתמצאים באפליקציה, מה זה ה-AI, איך מתחברים אליו בקליק ובחירת השלב האישי שלך.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenGuide();
+                }}
+                className="btn-brand rounded-xl px-4 py-2 text-xs font-extrabold shadow-xs cursor-pointer"
+              >
+                פתח מדריך התחלה ו-AI
+              </button>
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
             <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
               <HelpCircle className="h-4 w-4" />
-              <span>חידושי גרסה 3.2 (גרסת השקה מלאה למגמה)</span>
+              <span>חידושי גרסה 3.3</span>
             </h3>
             <ul className="mt-2 list-disc space-y-1.5 pr-5">
+              <li><strong>תיקון פתיחה חוזרת באפליקציית Windows:</strong> ניקוי מלא של חלונות משנה וסשנים בסגירה, שמירת מיקום חלון בטוחה וטעינה מיידית בכל פתיחה מחדש.</li>
+              <li><strong>מדריך התחלה אינטראקטיבי מלא:</strong> מפת התמצאות בכל 5 הלשוניות, הסבר על מורה ה-AI וחיבור חינמי בקליק ישירות מתוך המדריך.</li>
+              <li><strong>בחירת שלב אישי בכניסה (לדוג׳ <code>3.4</code>) שנשמר לתמיד:</strong> כל תלמיד מזין את השלב שבו הוא עומד (תת-פרק או טקסט חופשי), והשלב נשמר לצמיתות בפרופיל ומסתנכרן בענן.</li>
               <li><strong>סנכרון ענן נטול דריסות:</strong> כל תלמיד נשמר בשורה נפרדת בענן (<code>player:&lt;name&gt;</code>) כדי שתרגול במקביל לעולם לא ידרוס התקדמות של חבר אחר.</li>
-              <li><strong>מסך בית &quot;המשימה שלך עכשיו&quot; ב-3 שניות:</strong> תת-הפרק הבא בקורס הפעיל, כפתור ״למדתי היום ← בוחן מיידי״ (עם גיבוי חכם מהמאגר המובנה) ו״ספרינט הפסקה (5 דקות)״ ממוקד.</li>
-              <li><strong>מפענח גרפים מהיר (043381):</strong> מדריך ויזואלי נקי המבדיל בין גרף קצב מול סובסטרט לבין כמות תוצר מול זמן — זמין במרכז התרגול ובמילון.</li>
-              <li><strong>חיבור AI חינמי בקליק + מפתחות אישיים:</strong> הפרדת מודלים מלאה בין Puter / Groq / Gemini, שמירת מפתח אישי במכשיר בלי צורך במנהל, וכפתור הפעלה מהיר ל-AI חינמי.</li>
-              <li><strong>אפליקציית Windows בקליק אחד (<code>Biology-HQ-Setup.exe</code>):</strong> התקנה אוטומטית בלי שאלות, מסך פתיחה DNA ומסך אינטרנט ידידותי.</li>
             </ul>
           </div>
 

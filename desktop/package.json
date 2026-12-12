@@ -1,6 +1,6 @@
 {
   "name": "biology-hq-desktop",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "מפקדת הביולוגיה PRO - אפליקציית שולחן עבודה ל-Windows",
   "main": "main.js",
   "scripts": {
@@ -14,6 +14,7 @@
   "build": {
     "appId": "il.biohq.pro",
     "productName": "מפקדת הביולוגיה PRO",
+    "executableName": "Biology-HQ-PRO",
     "directories": {
       "output": "dist"
     },

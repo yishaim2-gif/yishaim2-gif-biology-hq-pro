@@ -1,14 +1,36 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { app, BrowserWindow, Menu, ipcMain, shell, session } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, shell, session, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
 
-const APP_VERSION = "3.2";
+const APP_VERSION = "3.3";
 const SESSION_PARTITION = "persist:biohq";
 
 let mainWindow = null;
 let splashWindow = null;
 let splashClosed = false;
+let splashSafetyTimer = null;
+let hasShownMain = false;
+let pendingMaximize = false;
+let isQuitting = false;
+
+function logDesktop(msg) {
+  try {
+    const logPath = path.join(app.getPath("userData"), "desktop.log");
+    fs.mkdirSync(path.dirname(logPath), { recursive: true });
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`, "utf8");
+  } catch {
+    // ignore logging failure
+  }
+}
+
+process.on("uncaughtException", (err) => {
+  logDesktop(`uncaughtException: ${err && err.stack ? err.stack : String(err)}`);
+});
+
+process.on("unhandledRejection", (reason) => {
+  logDesktop(`unhandledRejection: ${String(reason)}`);
+});
 
 function buildCleanUserAgent() {
   const base = app.userAgentFallback || "";
@@ -82,20 +104,29 @@ function resolveEffectiveUrl() {
   return readBundledDefaultUrl();
 }
 
+function stripWww(hostname) {
+  return String(hostname || "")
+    .toLowerCase()
+    .replace(/^www\./, "");
+}
+
 function isAllowedInternalNavigation(targetUrl, appUrl) {
   try {
     const parsed = new URL(targetUrl);
     if (parsed.protocol === "file:") return true;
+    const host = parsed.hostname.toLowerCase();
     if (appUrl) {
       const base = new URL(appUrl);
       if (parsed.origin === base.origin) return true;
+      // Allow http <-> https or www. <-> bare-domain redirects for the configured app host
+      if (stripWww(host) === stripWww(base.hostname)) return true;
     }
-    const host = parsed.hostname.toLowerCase();
     if (
       host === "auth.puter.com" ||
       host === "puter.com" ||
       host.endsWith(".puter.com") ||
-      host.endsWith(".puter.site")
+      host.endsWith(".puter.site") ||
+      host === "accounts.google.com"
     ) {
       return true;
     }
@@ -105,27 +136,63 @@ function isAllowedInternalNavigation(targetUrl, appUrl) {
   return false;
 }
 
+function destroySplash() {
+  if (splashSafetyTimer) {
+    clearTimeout(splashSafetyTimer);
+    splashSafetyTimer = null;
+  }
+  if (splashWindow && !splashWindow.isDestroyed()) {
+    splashClosed = true;
+    try {
+      splashWindow.destroy();
+    } catch {
+      try {
+        splashWindow.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+  splashWindow = null;
+  splashClosed = true;
+}
+
 function revealMainAndCloseSplash() {
-  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
-    mainWindow.show();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    if (!mainWindow.isVisible()) {
+      mainWindow.show();
+    }
+    if (pendingMaximize) {
+      pendingMaximize = false;
+      try {
+        mainWindow.maximize();
+      } catch {
+        // ignore
+      }
+    }
+    hasShownMain = true;
+    try {
+      mainWindow.moveTop();
+    } catch {
+      // moveTop is optional on some platforms
+    }
     mainWindow.focus();
   }
-  if (splashWindow && !splashWindow.isDestroyed() && !splashClosed) {
-    splashClosed = true;
-    splashWindow.close();
-    splashWindow = null;
-  }
+  destroySplash();
 }
 
 function openConfigPage(reason = "") {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const query = reason ? { error: reason } : undefined;
-  mainWindow.loadFile(path.join(__dirname, "config.html"), { query });
+  mainWindow.loadFile(path.join(__dirname, "config.html"), { query }).catch(() => undefined);
 }
 
 function openOfflinePage() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.loadFile(path.join(__dirname, "offline.html"));
+  mainWindow.loadFile(path.join(__dirname, "offline.html")).catch(() => undefined);
 }
 
 function loadAppOrConfig() {
@@ -135,8 +202,11 @@ function loadAppOrConfig() {
     openConfigPage();
     return;
   }
-  mainWindow.loadURL(effectiveUrl).catch(() => {
+  mainWindow.loadURL(effectiveUrl).catch((err) => {
+    // Ignore benign ERR_ABORTED (-3) caused by redirects or manual reload
+    if (err && (err.code === "ERR_ABORTED" || err.errno === -3)) return;
     openOfflinePage();
+    revealMainAndCloseSplash();
   });
 }
 
@@ -173,19 +243,19 @@ function buildAppMenu() {
         {
           label: "רענון",
           accelerator: "F5",
-          click: () => mainWindow && mainWindow.webContents.reload(),
+          click: () => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.reload(),
         },
         {
           label: "רענון קשיח",
           accelerator: "CmdOrCtrl+Shift+R",
-          click: () => mainWindow && mainWindow.webContents.reloadIgnoringCache(),
+          click: () => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.reloadIgnoringCache(),
         },
         { type: "separator" },
         {
           label: "הגדלה (Zoom In)",
           accelerator: "CmdOrCtrl+=",
           click: () => {
-            if (!mainWindow) return;
+            if (!mainWindow || mainWindow.isDestroyed()) return;
             const current = mainWindow.webContents.getZoomLevel();
             mainWindow.webContents.setZoomLevel(Math.min(3, current + 0.5));
           },
@@ -194,7 +264,7 @@ function buildAppMenu() {
           label: "הקטנה (Zoom Out)",
           accelerator: "CmdOrCtrl+-",
           click: () => {
-            if (!mainWindow) return;
+            if (!mainWindow || mainWindow.isDestroyed()) return;
             const current = mainWindow.webContents.getZoomLevel();
             mainWindow.webContents.setZoomLevel(Math.max(-3, current - 0.5));
           },
@@ -203,7 +273,7 @@ function buildAppMenu() {
           label: "זום רגיל (100%)",
           accelerator: "CmdOrCtrl+0",
           click: () => {
-            if (mainWindow) mainWindow.webContents.setZoomLevel(0);
+            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setZoomLevel(0);
           },
         },
         { type: "separator" },
@@ -211,7 +281,9 @@ function buildAppMenu() {
           label: "מסך מלא",
           accelerator: "F11",
           click: () => {
-            if (mainWindow) mainWindow.setFullScreen(!mainWindow.isFullScreen());
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.setFullScreen(!mainWindow.isFullScreen());
+            }
           },
         },
       ],
@@ -224,16 +296,46 @@ function getWindowStatePath() {
   return path.join(app.getPath("userData"), "window-state.json");
 }
 
+function isRectVisibleOnAnyDisplay(x, y, width, height) {
+  try {
+    const displays = screen.getAllDisplays();
+    if (!displays || displays.length === 0) return false;
+    return displays.some((display) => {
+      const area = display.workArea || display.bounds;
+      const overlapX = Math.max(0, Math.min(x + width, area.x + area.width) - Math.max(x, area.x));
+      const overlapY = Math.max(0, Math.min(y + height, area.y + area.height) - Math.max(y, area.y));
+      // Require at least 200x120 visible area on a live monitor
+      return overlapX >= 200 && overlapY >= 120;
+    });
+  } catch {
+    return false;
+  }
+}
+
 function readWindowState() {
   try {
     const p = getWindowStatePath();
     if (fs.existsSync(p)) {
       const parsed = JSON.parse(fs.readFileSync(p, "utf8"));
+      const width = Number.isFinite(Number(parsed.width)) && Number(parsed.width) >= 800
+        ? Math.round(Number(parsed.width))
+        : 1360;
+      const height = Number.isFinite(Number(parsed.height)) && Number(parsed.height) >= 600
+        ? Math.round(Number(parsed.height))
+        : 860;
+      const hasCoords =
+        typeof parsed.x === "number" &&
+        Number.isFinite(parsed.x) &&
+        typeof parsed.y === "number" &&
+        Number.isFinite(parsed.y) &&
+        parsed.x > -10000 &&
+        parsed.y > -10000;
+      const visible = hasCoords && isRectVisibleOnAnyDisplay(parsed.x, parsed.y, width, height);
       return {
-        width: Number(parsed.width) >= 800 ? Number(parsed.width) : 1360,
-        height: Number(parsed.height) >= 600 ? Number(parsed.height) : 860,
-        x: typeof parsed.x === "number" ? parsed.x : undefined,
-        y: typeof parsed.y === "number" ? parsed.y : undefined,
+        width,
+        height,
+        x: visible ? Math.round(parsed.x) : undefined,
+        y: visible ? Math.round(parsed.y) : undefined,
         isMaximized: Boolean(parsed.isMaximized),
       };
     }
@@ -244,10 +346,22 @@ function readWindowState() {
 }
 
 function saveWindowState() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!mainWindow || mainWindow.isDestroyed() || !hasShownMain) return;
+  if (mainWindow.isMinimized() || !mainWindow.isVisible()) return;
   try {
     const isMaximized = mainWindow.isMaximized();
     const bounds = mainWindow.getNormalBounds();
+    if (
+      !bounds ||
+      !Number.isFinite(bounds.x) ||
+      !Number.isFinite(bounds.y) ||
+      bounds.x <= -10000 ||
+      bounds.y <= -10000 ||
+      bounds.width < 600 ||
+      bounds.height < 400
+    ) {
+      return;
+    }
     fs.mkdirSync(app.getPath("userData"), { recursive: true });
     fs.writeFileSync(
       getWindowStatePath(),
@@ -260,6 +374,7 @@ function saveWindowState() {
 }
 
 function createSplashWindow() {
+  destroySplash();
   splashClosed = false;
   splashWindow = new BrowserWindow({
     width: 420,
@@ -268,8 +383,9 @@ function createSplashWindow() {
     resizable: false,
     movable: true,
     center: true,
-    alwaysOnTop: true,
-    skipTaskbar: true,
+    alwaysOnTop: false,
+    skipTaskbar: false,
+    title: "מפקדת הביולוגיה PRO",
     backgroundColor: "#0f172a",
     icon: path.join(__dirname, "icon.png"),
     webPreferences: {
@@ -277,10 +393,24 @@ function createSplashWindow() {
       nodeIntegration: false,
     },
   });
-  splashWindow.loadFile(path.join(__dirname, "splash.html"));
+  splashWindow.on("closed", () => {
+    const wasManualClose = !splashClosed;
+    splashWindow = null;
+    splashClosed = true;
+    if (wasManualClose && mainWindow && !mainWindow.isDestroyed() && !isQuitting) {
+      revealMainAndCloseSplash();
+    }
+  });
+  splashWindow.loadFile(path.join(__dirname, "splash.html")).catch(() => undefined);
 }
 
 function createWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    revealMainAndCloseSplash();
+    return;
+  }
+
+  hasShownMain = false;
   const cleanUA = buildCleanUserAgent();
   const ses = session.fromPartition(SESSION_PARTITION);
   ses.setUserAgent(cleanUA);
@@ -288,14 +418,15 @@ function createWindow() {
   createSplashWindow();
 
   const winState = readWindowState();
-  mainWindow = new BrowserWindow({
+  pendingMaximize = winState.isMaximized;
+
+  const windowOptions = {
     width: winState.width,
     height: winState.height,
-    x: winState.x,
-    y: winState.y,
     minWidth: 960,
     minHeight: 640,
     show: false,
+    center: winState.x === undefined || winState.y === undefined,
     title: "מפקדת הביולוגיה PRO",
     icon: path.join(__dirname, "icon.png"),
     autoHideMenuBar: true,
@@ -307,14 +438,16 @@ function createWindow() {
       nodeIntegration: false,
       spellcheck: false,
     },
-  });
+  };
+  if (winState.x !== undefined && winState.y !== undefined) {
+    windowOptions.x = winState.x;
+    windowOptions.y = winState.y;
+  }
+
+  mainWindow = new BrowserWindow(windowOptions);
 
   mainWindow.webContents.setUserAgent(cleanUA);
   mainWindow.setMenuBarVisibility(false);
-
-  if (winState.isMaximized) {
-    mainWindow.maximize();
-  }
 
   mainWindow.once("ready-to-show", () => {
     revealMainAndCloseSplash();
@@ -324,14 +457,55 @@ function createWindow() {
     revealMainAndCloseSplash();
   });
 
-  // Safety timeout so splash never blocks indefinitely
-  setTimeout(() => {
+  // Safety timeout so splash NEVER blocks indefinitely
+  if (splashSafetyTimer) clearTimeout(splashSafetyTimer);
+  splashSafetyTimer = setTimeout(() => {
     revealMainAndCloseSplash();
-  }, 6000);
+  }, 4000);
 
   mainWindow.on("close", () => saveWindowState());
   mainWindow.on("resized", () => saveWindowState());
   mainWindow.on("moved", () => saveWindowState());
+
+  // Critical fix: when the main window closes, cleanly destroy splash + any child/OAuth popups
+  // and terminate the app so no zombie background process can block the next launch!
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+    hasShownMain = false;
+    pendingMaximize = false;
+    destroySplash();
+
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        try {
+          win.destroy();
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    if (process.platform !== "darwin" && !isQuitting) {
+      isQuitting = true;
+      app.quit();
+      // Safety net in case a lingering handle delays process exit on Windows
+      setTimeout(() => {
+        try {
+          app.exit(0);
+        } catch {
+          // ignore
+        }
+      }, 1500).unref();
+    }
+  });
+
+  // Recover gracefully if renderer crashes instead of staying invisible
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    logDesktop(`render-process-gone: ${JSON.stringify(details)}`);
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    openOfflinePage();
+    revealMainAndCloseSplash();
+  });
 
   // Hidden Admin-only keyboard shortcut: Ctrl+Shift+, opens server config (DevTools: Ctrl+Shift+Alt+I)
   mainWindow.webContents.on("before-input-event", (event, input) => {
@@ -344,12 +518,13 @@ function createWindow() {
     }
     if (ctrlOrCmd && input.shift && input.alt && input.code === "KeyI") {
       event.preventDefault();
-      if (mainWindow) mainWindow.webContents.toggleDevTools();
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.toggleDevTools();
     }
   });
 
   // Clean Hebrew right-click context menu
   mainWindow.webContents.on("context-menu", (_event, params) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     const menuItems = [
       ...(params.isEditable
         ? [
@@ -365,7 +540,7 @@ function createWindow() {
             ]
           : []),
       { label: "בחר הכל", role: "selectAll" },
-      { label: "רענן דף", click: () => mainWindow && mainWindow.webContents.reload() },
+      { label: "רענן דף", click: () => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.reload() },
     ];
     Menu.buildFromTemplate(menuItems).popup({ window: mainWindow });
   });
@@ -425,9 +600,19 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      if (!mainWindow.isVisible()) mainWindow.show();
+      try {
+        mainWindow.moveTop();
+      } catch {
+        // ignore
+      }
       mainWindow.focus();
+      destroySplash();
+    } else if (app.isReady()) {
+      isQuitting = false;
+      createWindow();
     }
   });
 
@@ -474,9 +659,25 @@ if (!gotSingleInstanceLock) {
 
     buildAppMenu();
     createWindow();
+
+    app.on("activate", () => {
+      if (!mainWindow || mainWindow.isDestroyed()) {
+        isQuitting = false;
+        createWindow();
+      }
+    });
+  });
+
+  app.on("before-quit", () => {
+    isQuitting = true;
+    destroySplash();
   });
 
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
+    destroySplash();
+    if (process.platform !== "darwin") {
+      isQuitting = true;
+      app.quit();
+    }
   });
 }
