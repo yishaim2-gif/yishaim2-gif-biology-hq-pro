@@ -1,0 +1,915 @@
+import { NextRequest, NextResponse } from "next/server";
+import { withAiBridge } from "@/lib/ai-bridge";
+import crypto from "crypto";
+import fs from "fs";
+import { QuestionDTO, readDbAsync, resolveStoredPath, updateDbAsync } from "@/lib/db";
+import { extractPdfTextFromBuffer, findQuestionText, parseQuestionRef, resolveExamTextIndex } from "@/lib/exam-texts";
+import { getOrderedCourses, getOrderedUnits, getUnitById, getValidUnitIds } from "@/lib/curriculum";
+import { buildKnowledgeSystemPrompt } from "@/lib/bagrut-knowledge";
+import {
+  ACADEMIC_GUARDRAIL,
+  callGemini,
+  extractJsonFromAiText,
+  GeminiContentPart,
+  GeminiMessage,
+  InlineAttachment,
+  validateGeneratedQuestions,
+} from "@/lib/gemini";
+
+export const runtime = "nodejs";
+
+interface TutorHistoryItem {
+  role: "user" | "assistant";
+  text: string;
+}
+
+function parseDataUrl(dataUrl?: string | null): InlineAttachment | null {
+  if (!dataUrl || typeof dataUrl !== "string") return null;
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+  return {
+    mimeType: match[1],
+    data: match[2],
+  };
+}
+
+async function summaryContext(): Promise<string> {
+  const digests = (await readDbAsync())
+    .summaries.filter((s) => s.digest)
+    .map((s) => `### ${s.title}\n${s.digest}`)
+    .join("\n\n")
+    .slice(0, 9000);
+  return digests
+    ? `\n\nסיכומי הלימוד של התלמידים בקבוצה (העדף את המינוח והדגשים שלהם כשהדבר נכון מדעית):\n${digests}`
+    : "";
+}
+
+export async function POST(req: NextRequest) {
+  const bridgeBody = await req.clone().json().catch(() => null);
+  return withAiBridge(bridgeBody, () => handlePost(req));
+}
+
+async function handlePost(req: NextRequest): Promise<Response> {
+  try {
+    const body = await req.json();
+    const action = body?.action as string;
+    const apiKeyOverride = typeof body?.apiKeyOverride === "string" ? body.apiKeyOverride : undefined;
+
+    if (!action) {
+      return NextResponse.json({ error: "חסרה פעולה (action)." }, { status: 400 });
+    }
+
+    // =========================================================================
+    // 1. AUTO-GROWING AI QUESTION GENERATOR (From Unit OR From Uploaded Summary)
+    // =========================================================================
+    if (action === "generate_questions") {
+      const unitId = Number(body.unitId) || 4;
+      const unit = getUnitById(unitId);
+      if (!unit) {
+        return NextResponse.json({ error: "יחידת לימוד לא תקינה." }, { status: 400 });
+      }
+
+      const difficulty: "standard" | "bagrut" = body.difficulty === "bagrut" ? "bagrut" : "standard";
+      const focusTopic = typeof body.focusTopic === "string" ? body.focusTopic.trim() : "";
+      const summaryId = typeof body.summaryId === "string" ? body.summaryId.trim() : "";
+
+      const parts: GeminiContentPart[] = [];
+      let sourceType = "ai";
+
+      if (summaryId) {
+        sourceType = "summary";
+        const db = await readDbAsync();
+        const summary = db.summaries.find((s) => s.id === summaryId);
+
+        if (!summary) {
+          return NextResponse.json({ error: "קובץ הסיכום לא נמצא במאגר." }, { status: 404 });
+        }
+
+        const filePath = resolveStoredPath("summaries", summary.storedFilename);
+        let fileBuffer: Buffer;
+        if (fs.existsSync(filePath)) {
+          fileBuffer = fs.readFileSync(filePath);
+        } else if (summary.publicUrl) {
+          const resp = await fetch(summary.publicUrl);
+          if (!resp.ok) return NextResponse.json({ error: "לא ניתן למשוך את קובץ הסיכום מהענן." }, { status: 404 });
+          fileBuffer = Buffer.from(await resp.arrayBuffer());
+        } else {
+          return NextResponse.json({ error: "קובץ הסיכום חסר בדיסק המקומי." }, { status: 404 });
+        }
+        const isText =
+          summary.mimeType.startsWith("text/") ||
+          summary.storedFilename.endsWith(".txt") ||
+          summary.storedFilename.endsWith(".md");
+
+        if (isText) {
+          const textContent = fileBuffer.toString("utf-8").slice(0, 28000);
+          parts.push({
+            text: `להלן תוכן הסיכום "${summary.title}" עבור יחידה ${unit.id} (${unit.title}):\n\n${textContent}\n\nצור 5 שאלות רב-ברירה (אמריקאיות) ברמת בגרות 5 יח"ל (שאלון 043381) המבוססות ישירות על הסיכום הזה.`,
+          });
+        } else if ((summary.mimeType || "").includes("pdf") || summary.storedFilename.endsWith(".pdf")) {
+          const idx = await extractPdfTextFromBuffer(new Uint8Array(fileBuffer), summary.originalFilename);
+          parts.push({
+            text: `להלן תוכן הסיכום (חולץ מ-PDF) "${summary.title}" עבור יחידה ${unit.id} (${unit.title}):\n\n${idx.fullText.slice(0, 32000)}\n\nצור 5 שאלות רב-ברירה (אמריקאיות) ברמת בגרות 5 יח"ל (שאלון 043381) המבוססות ישירות על הסיכום הזה.`,
+          });
+        } else {
+          parts.push({
+            inlineData: {
+              mimeType: summary.mimeType || "image/png",
+              data: fileBuffer.toString("base64"),
+            },
+          });
+          parts.push({
+            text: `צור 5 שאלות רב-ברירה (אמריקאיות) ברמת בגרות 5 יח"ל (שאלון 043381) עבור יחידה ${unit.id} (${unit.title}) המבוססות ישירות על התמונה המצורפת "${summary.title}".`,
+          });
+        }
+      } else {
+        const diffInstruction =
+          difficulty === "bagrut"
+            ? 'רמת קושי: "מוקש בגרות – גרפים וניסויים" (שאלות חשיבה גבוהה הכוללות תיאור ניסוי, בקרה, משתנה בלתי תלוי/תלוי, גורם מגביל, ניתוח עקומה או מסיחים חכמים הבוחנים הבנה מעמיקה).'
+            : 'רמת קושי: "רגיל – קמפוס IL" (שאלות ממוקדות הבוחנות הבנה מדויקת של מושגי היחידה לפי תכנית קמפוס IL).';
+
+        parts.push({
+          text: `צור בדיוק 5 שאלות רב-ברירה חדשות, מקוריות ומדויקות מדעית בעברית לבגרות בביולוגיה 5 יח"ל (שאלון 043381).
+יחידת לימוד: יחידה ${unit.id} – ${unit.title}.
+נושאי ליבה ביחידה: ${unit.focusTopics.join(", ")}.
+${focusTopic ? `מיקוד ספציפי מבוקש: ${focusTopic}` : ""}
+${diffInstruction}
+
+החזר אך ורק מערך JSON תקין במבנה הבא (ללא טקסט נוסף):
+[
+  {
+    "question": "נוסח השאלה המלא בעברית",
+    "options": ["אפשרות 1", "אפשרות 2", "אפשרות 3", "אפשרות 4"],
+    "correctIndex": 0,
+    "explanation": "הסבר תמציתי ומדויק בנוסח מחוון בגרות, כולל למה התשובה נכונה ומה המוקש."
+  }
+]`,
+        });
+      }
+
+      if (summaryId) {
+        parts.push({
+          text: `החזר אך ורק מערך JSON תקין של 5 שאלות במבנה הבא:
+[
+  {
+    "question": "נוסח השאלה המלא בעברית",
+    "options": ["אפשרות 1", "אפשרות 2", "אפשרות 3", "אפשרות 4"],
+    "correctIndex": 0,
+    "explanation": "הסבר תמציתי ומדויק בנוסח מחוון בגרות."
+  }
+]`,
+        });
+      }
+
+      const aiRes = await callGemini({
+        apiKeyOverride,
+        systemInstruction: `${ACADEMIC_GUARDRAIL}\nהקפד על דיוק ביולוגי מוחלט. אל תיצור שתי תשובות נכונות באותה שאלה. ודא ש-correctIndex הוא מספר שלם בין 0 ל-3 התואם במדויק לתשובה הנכונה.`,
+        contents: [{ role: "user", parts }],
+        jsonMode: true,
+        temperature: 0.45,
+      });
+
+      const parsed = extractJsonFromAiText<unknown>(aiRes.text);
+      const validated = validateGeneratedQuestions(parsed);
+
+      if (validated.length === 0) {
+        return NextResponse.json(
+          { error: "המודל החזיר פלט שלא עמד במבנה השאלות התקין. נסה שוב." },
+          { status: 502 }
+        );
+      }
+
+      const now = new Date().toISOString();
+      const savedQuestions: QuestionDTO[] = validated.map((q) => ({
+        id: `${sourceType}-${unitId}-${crypto.randomBytes(5).toString("hex")}`,
+        unitId,
+        question: q.question,
+        options: [...q.options],
+        correctIndex: q.correctIndex,
+        explanation: q.explanation,
+        difficulty,
+        source: sourceType,
+        flagged: false,
+        createdAt: now,
+      }));
+
+      await updateDbAsync((db) => {
+        db.questions.push(...savedQuestions);
+      });
+
+      return NextResponse.json({
+        questions: savedQuestions,
+        count: savedQuestions.length,
+        modelUsed: aiRes.modelUsed,
+        endpointUsed: aiRes.endpointUsed,
+      });
+    }
+
+    // =========================================================================
+    // 2. OMNISCIENT MULTIMODAL AI TUTOR (Biology + Bagrut Strategy + Tech Help)
+    // =========================================================================
+    if (action === "tutor_chat") {
+      const tutorMode: "biology" | "strategy" | "tech" =
+        body.tutorMode === "strategy" || body.tutorMode === "tech" ? body.tutorMode : "biology";
+      const mode: "full" | "socratic" = body.mode === "socratic" ? "socratic" : "full";
+      const quickAction = typeof body.quickAction === "string" ? body.quickAction : "";
+      const userMessage = typeof body.message === "string" ? body.message.trim() : "";
+      const imageAttachment = parseDataUrl(body.imageDataUrl);
+      const history: TutorHistoryItem[] = Array.isArray(body.history) ? body.history.slice(-8) : [];
+      const examId = typeof body.examId === "string" ? body.examId.trim() : "";
+      const explicitQRef = typeof body.questionRef === "string" ? body.questionRef.trim() : "";
+      const activePlayer = typeof body.playerName === "string" ? body.playerName.trim() : "";
+
+      const dbNow = await readDbAsync();
+      let examContextBlock = "";
+      if (examId) {
+        const chosenExam = dbNow.exams.find((e) => e.id === examId);
+        if (chosenExam) {
+          const idx = await resolveExamTextIndex(chosenExam);
+          if (idx) {
+            const detected = explicitQRef || (parseQuestionRef(userMessage)?.baseNum ? userMessage : "");
+            const qText = detected ? findQuestionText(idx, detected) : null;
+            examContextBlock = qText
+              ? `\n\n[הקשר אוטומטי מתוך "${chosenExam.title}"]\nהשאלה המבוקשת מהשאלון:\n${qText}`
+              : `\n\n[הקשר אוטומטי מתוך "${chosenExam.title}"]\n${idx.fullText.slice(0, 14000)}`;
+          }
+        }
+      }
+
+      if (!userMessage && !imageAttachment) {
+        return NextResponse.json({ error: "יש להזין שאלה או לצרף תמונה / צילום מסך." }, { status: 400 });
+      }
+
+      const orderedCourses = getOrderedCourses(dbNow.curriculumConfig);
+      const orderedUnits = getOrderedUnits(dbNow.curriculumConfig);
+      const totalSubs = orderedUnits.reduce((acc, u) => acc + u.subchapters.length, 0);
+      const targetPlayer = activePlayer || dbNow.settings.default_player || "דוד מזרחי";
+      const doneSubs = dbNow.subchapterProgress.filter((s) => s.playerName === targetPlayer && s.completed).length;
+      const recentLogs = (dbNow.studyLogs || [])
+        .filter((l) => l.playerName === targetPlayer)
+        .slice(0, 3)
+        .map((l) => `${l.dateIso}: ${l.minutesStudied} דק׳ — ${l.summaryText || `יחידות ${l.unitIds.join(",")}`}`)
+        .join(" | ");
+      const routineSummary = (dbNow.weeklyRoutine?.slots || [])
+        .map((s) => `${s.dayLabel} (${s.durationMinutes} דק׳)`)
+        .join(", ");
+
+      const liveContextBlock = `\n\n[מצב חי במערכת עבור ${targetPlayer}]
+• סדר קורסים נוכחי: ${orderedCourses.map((c) => c.shortTitle).join(" ← ")}
+• קורס פעיל כרגע: ${orderedCourses.find((c) => c.id === dbNow.curriculumConfig?.activeCourseId)?.title || "התא"}
+• נושא העמקה נבחר (פרק ד׳): ${dbNow.curriculumConfig?.selectedDeepening || "gene_regulation"}
+• מועד יעד לבגרות: ${dbNow.curriculumConfig?.targetBagrutYear || "תשפ״ח"} (${dbNow.curriculumConfig?.targetBagrutDateIso || "2028-06-15"})
+• התקדמות תתי-פרקים: ${doneSubs} מתוך ${totalSubs}
+• שגרת לימוד שבועית: ${routineSummary || "שלישי 120 דק׳, רביעי 60 דק׳, חמישי 90 דק׳"}
+• מנוע AI מוגדר: ${dbNow.siteConfig.defaultAiEngine} (גרסה ${dbNow.siteConfig.version})
+${recentLogs ? `• תיעוד לימוד אחרון: ${recentLogs}` : ""}`;
+
+      const modeInstruction =
+        tutorMode !== "biology"
+          ? ""
+          : mode === "socratic"
+            ? `\n\nמצב פעולה: רמז בלבד (סוקרטי).\nחל איסור מוחלט לגלות את התשובה הסופית או לציין איזו אפשרות היא הנכונה!\nבמקום זאת:\n1. זהה את המושג הביולוגי המרכזי בשאלה.\n2. תן רמז ממוקד אחד או שניים.\n3. שאל את התלמיד שאלה מנחה קצרה שתעזור לו להגיע לתשובה בעצמו.`
+            : `\n\nמצב פעולה: פתרון מלא לבגרות.\n1. הצג תחילה את התשובה הנכונה בצורה ברורה.\n2. הסבר בקצרה ובדיוק מדוע היא נכונה תוך שימוש במונחי מחוון בגרות.\n3. אם זו שאלת רב-ברירה, הסבר במשפט אחד מדוע כל אחד מהמסיחים האחרים שגוי.`;
+
+      let quickInstruction = "";
+      if (quickAction === "graph") {
+        quickInstruction = `\nמשימה מיוחדת (פצח גרף): נתח את הגרף/הניסוי לפי 4 כותרות קבועות:\n- **משתנה בלתי תלוי (ציר X):**\n- **משתנה תלוי (ציר Y):**\n- **תיאור התוצאות (מגמה, שיפועים, נקודת התיישרות/מקסימום):**\n- **מסקנה ביולוגית והסבר (גורם מגביל / תהליך תאי):**`;
+      } else if (quickAction === "simplify") {
+        quickInstruction = `\nמשימה מיוחדת (פשט ניסוח שאלה): תרגם את ניסוח השאלה הבגרותית לעברית יומיומית, פשוטה ומפורקת לשלבים, מבלי לגלות את התשובה הסופית.`;
+      } else if (quickAction === "compare") {
+        quickInstruction = `\nמשימה מיוחדת (טבלת השוואה): צור טבלת השוואה מסודרת בפורמט Markdown בין המושגים/תהליכים הרלוונטיים לפי קריטריונים מדויקים לבגרות.`;
+      }
+
+      const contents: GeminiMessage[] = history
+        .filter((h) => h.text && h.text.trim())
+        .map((h) => ({
+          role: h.role === "assistant" ? "model" : "user",
+          parts: [{ text: h.text }],
+        }));
+
+      const currentParts: GeminiContentPart[] = [];
+      if (imageAttachment) {
+        currentParts.push({ inlineData: imageAttachment });
+      }
+      currentParts.push({
+        text:
+          userMessage ||
+          (quickAction === "graph"
+            ? "פצח את הגרף שבתמונה לפי שלבי הבגרות."
+            : quickAction === "simplify"
+              ? "פשט את ניסוח השאלה שבתמונה בלי לגלות לי את התשובה."
+              : quickAction === "compare"
+                ? "צור טבלת השוואה מדויקת לנושא המופיע בתמונה."
+                : "עזור לי בשאלה המופיעה בצילום המסך."),
+      });
+
+      contents.push({ role: "user", parts: currentParts });
+
+      const baseSys = buildKnowledgeSystemPrompt(tutorMode, dbNow.siteConfig?.customTechFaq);
+      const summaryCtx = tutorMode === "tech" ? "" : await summaryContext();
+
+      const aiRes = await callGemini({
+        apiKeyOverride,
+        systemInstruction: `${baseSys}${modeInstruction}${quickInstruction}${liveContextBlock}${summaryCtx}${examContextBlock}`,
+        contents,
+        jsonMode: false,
+        temperature: 0.4,
+      });
+
+      return NextResponse.json({
+        reply: aiRes.text,
+        modelUsed: aiRes.modelUsed,
+        endpointUsed: aiRes.endpointUsed,
+      });
+    }
+
+    // =========================================================================
+    // 3. SCREENSHOT-TO-DATABASE PIPELINE (Extract MCQ from Tutor Turn)
+    // =========================================================================
+    if (action === "extract_question") {
+      const unitId = Number(body.unitId) || 4;
+      const unit = getUnitById(unitId);
+      if (!unit) {
+        return NextResponse.json({ error: "יחידה לא תקינה." }, { status: 400 });
+      }
+
+      const userPrompt = typeof body.userPrompt === "string" ? body.userPrompt : "";
+      const aiReply = typeof body.aiReply === "string" ? body.aiReply : "";
+      const imageAttachment = parseDataUrl(body.imageDataUrl);
+
+      const parts: GeminiContentPart[] = [];
+      if (imageAttachment) {
+        parts.push({ inlineData: imageAttachment });
+      }
+      parts.push({
+        text: `חלץ או נסח שאלת רב-ברירה (אמריקאית) תקנית אחת עם 4 אפשרויות בדיוק, המתאימה למאגר השאלות של יחידה ${unit.id} (${unit.title}) בבגרות בביולוגיה 5 יח"ל, על בסיס התוכן הבא (והתמונה המצורפת אם קיימת):
+
+שאלת התלמיד:
+${userPrompt || "(מצורפת תמונה)"}
+
+הסבר המורה:
+${aiReply}
+
+החזר אך ורק אובייקט JSON תקין במבנה:
+{
+  "question": "נוסח השאלה המדויק בעברית",
+  "options": ["אפשרות א", "אפשרות ב", "אפשרות ג", "אפשרות ד"],
+  "correctIndex": 0,
+  "explanation": "הסבר קצר ומדויק לבגרות מדוע התשובה נכונה."
+}`,
+      });
+
+      const aiRes = await callGemini({
+        apiKeyOverride,
+        systemInstruction: `${ACADEMIC_GUARDRAIL}\nהפק אובייקט JSON אחד מדויק בלבד עם 4 אפשרויות ברורות.`,
+        contents: [{ role: "user", parts }],
+        jsonMode: true,
+        temperature: 0.25,
+      });
+
+      const parsed = extractJsonFromAiText<unknown>(aiRes.text);
+      const validated = validateGeneratedQuestions(Array.isArray(parsed) ? parsed : [parsed]);
+
+      if (validated.length === 0) {
+        return NextResponse.json(
+          { error: "לא ניתן היה לחלץ שאלת רב-ברירה תקינה מהשיחה." },
+          { status: 422 }
+        );
+      }
+
+      const q = validated[0];
+      const savedQ: QuestionDTO = {
+        id: `tutor-${unitId}-${crypto.randomBytes(5).toString("hex")}`,
+        unitId,
+        question: q.question,
+        options: [...q.options],
+        correctIndex: q.correctIndex,
+        explanation: q.explanation,
+        difficulty: "bagrut",
+        source: "tutor",
+        flagged: false,
+        createdAt: new Date().toISOString(),
+      };
+
+      await updateDbAsync((db) => {
+        db.questions.push(savedQ);
+      });
+
+      return NextResponse.json({
+        question: savedQ,
+        modelUsed: aiRes.modelUsed,
+      });
+    }
+
+    // =========================================================================
+    // 4. OPEN-ENDED BAGRUT QUESTION GENERATOR (Parts B & C)
+    // =========================================================================
+    if (action === "generate_open_question") {
+      const unitId = Number(body.unitId) || 4;
+      const unit = getUnitById(unitId);
+      if (!unit) {
+        return NextResponse.json({ error: "יחידה לא תקינה." }, { status: 400 });
+      }
+
+      const aiRes = await callGemini({
+        apiKeyOverride,
+        systemInstruction: ACADEMIC_GUARDRAIL,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `צור שאלה פתוחה אחת בסגנון פרקים ב' ו-ג' של בגרות בביולוגיה 5 יח"ל (שאלון 043381) עבור יחידה ${unit.id}: ${unit.title} (נושאים: ${unit.focusTopics.join(", ")}).
+השאלה צריכה לכלול תיאור קצר של תופעה ביולוגית או ניסוי מעבדה (2–4 משפטים) ולאחריו סעיף פתוח הדורש הסבר סיבתי מדויק ושימוש במושגים ביולוגיים.
+
+החזר אך ורק JSON תקין במבנה:
+{
+  "title": "כותרת קצרה לשאלה",
+  "question": "נוסח השאלה הפתוחה המלא בעברית",
+  "expectedConcepts": ["מושג מפתח 1", "מושג מפתח 2", "מושג מפתח 3"]
+}`,
+              },
+            ],
+          },
+        ],
+        jsonMode: true,
+        temperature: 0.5,
+      });
+
+      const parsed = extractJsonFromAiText<{
+        title?: string;
+        question?: string;
+        expectedConcepts?: string[];
+      }>(aiRes.text);
+
+      if (!parsed?.question) {
+        return NextResponse.json({ error: "לא התקבלה שאלה תקינה מה-AI." }, { status: 502 });
+      }
+
+      return NextResponse.json({
+        title: parsed.title || `שאלה פתוחה – יחידה ${unit.id}`,
+        question: parsed.question.trim(),
+        expectedConcepts: Array.isArray(parsed.expectedConcepts) ? parsed.expectedConcepts : [],
+        modelUsed: aiRes.modelUsed,
+      });
+    }
+
+    // =========================================================================
+    // 5. OPEN-ENDED BAGRUT "X-RAY" GRADER (Cause -> Mechanism -> Result)
+    // =========================================================================
+    if (action === "grade_open_answer") {
+      const unitId = Number(body.unitId) || 4;
+      const unit = getUnitById(unitId);
+      const question = typeof body.question === "string" ? body.question.trim() : "";
+      const studentAnswer = typeof body.studentAnswer === "string" ? body.studentAnswer.trim() : "";
+
+      if (!question || !studentAnswer) {
+        return NextResponse.json(
+          { error: "יש להזין הן את נוסח השאלה והן את תשובת התלמיד." },
+          { status: 400 }
+        );
+      }
+
+      const aiRes = await callGemini({
+        apiKeyOverride,
+        systemInstruction: `${ACADEMIC_GUARDRAIL}
+אתה בודק תשובה פתוחה בבחינת הבגרות בביולוגיה (שאלון 043381) לפי מחוון קפדני של משרד החינוך ושיטת "רנטגן":
+1. גורם / שינוי התחלתי (Cause)
+2. מנגנון ביולוגי מוסבר (Mechanism)
+3. תוצאה מדודה / השפעה סופית (Result)
+אל תעניק 100 אם חסרה חוליה אחת בשרשרת הסיבתית או מושג חיוני.`,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `יחידת לימוד: ${unit ? `${unit.id}. ${unit.title}` : "ביולוגיה של התא"}
+
+נוסח השאלה:
+${question}
+
+תשובת התלמיד:
+${studentAnswer}
+
+החזר אך ורק JSON תקין במבנה המדויק הבא:
+{
+  "score": 85,
+  "verdict": "סיכום קצר במשפט אחד של רמת התשובה",
+  "xray": {
+    "cause": { "found": true, "quote": "ציטוט קצר מתשובת התלמיד או 'לא צוין'", "feedback": "מה הופיע או מה חסר בחוליית הגורם" },
+    "mechanism": { "found": false, "quote": "לא צוין", "feedback": "הסבר איזה מנגנון ביולוגי חסר (למשל אנזים, דנטורציה, שינוי במבנה המרחבי)" },
+    "result": { "found": true, "quote": "ציטוט קצר", "feedback": "משוב על התוצאה המדודה" }
+  },
+  "hitKeywords": ["מונח ביולוגי שהתלמיד השתמש בו נכון 1", "מונח 2"],
+  "missingLinks": ["חוליה לוגית או מונח מפתח שחסר בתשובה 1"],
+  "modelAnswer": "תשובת מופת תמציתית ל-100 נקודות בניסוח מדויק של מחוון בגרות (גורם -> מנגנון -> תוצאה).",
+  "feedback": "משוב ממוקד ובונה ב-2 משפטים לשיפור הניסוח לבגרות."
+}`,
+              },
+            ],
+          },
+        ],
+        jsonMode: true,
+        temperature: 0.25,
+      });
+
+      const parsed = extractJsonFromAiText<{
+        score?: number;
+        verdict?: string;
+        xray?: {
+          cause?: { found?: boolean; quote?: string; feedback?: string };
+          mechanism?: { found?: boolean; quote?: string; feedback?: string };
+          result?: { found?: boolean; quote?: string; feedback?: string };
+        };
+        hitKeywords?: string[];
+        missingLinks?: string[];
+        modelAnswer?: string;
+        feedback?: string;
+      }>(aiRes.text);
+
+      const score = Math.max(0, Math.min(100, Math.round(Number(parsed.score) || 0)));
+
+      return NextResponse.json({
+        score,
+        verdict: parsed.verdict || "הערכה הושלמה",
+        xray: parsed.xray
+          ? {
+              cause: {
+                found: Boolean(parsed.xray.cause?.found),
+                quote: parsed.xray.cause?.quote || "",
+                feedback: parsed.xray.cause?.feedback || "",
+              },
+              mechanism: {
+                found: Boolean(parsed.xray.mechanism?.found),
+                quote: parsed.xray.mechanism?.quote || "",
+                feedback: parsed.xray.mechanism?.feedback || "",
+              },
+              result: {
+                found: Boolean(parsed.xray.result?.found),
+                quote: parsed.xray.result?.quote || "",
+                feedback: parsed.xray.result?.feedback || "",
+              },
+            }
+          : undefined,
+        hitKeywords: Array.isArray(parsed.hitKeywords) ? parsed.hitKeywords : [],
+        missingLinks: Array.isArray(parsed.missingLinks) ? parsed.missingLinks : [],
+        modelAnswer: parsed.modelAnswer || "",
+        feedback: parsed.feedback || "",
+        modelUsed: aiRes.modelUsed,
+      });
+    }
+
+    // =========================================================================
+    // 6. EXPERIMENT GENERATOR & GRADER (Bagrut Part C Trainer)
+    // =========================================================================
+    if (action === "generate_experiment") {
+      const unitId = Number(body.unitId) || 4;
+      const unit = getUnitById(unitId);
+      const topic = typeof body.topic === "string" ? body.topic.trim() : "";
+
+      const aiRes = await callGemini({
+        apiKeyOverride,
+        systemInstruction: ACADEMIC_GUARDRAIL,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `צור תרחיש ניסוי מדעי קצר ומדויק בסגנון פרק ג׳ של בגרות בביולוגיה 5 יח"ל (שאלון 043381) עבור יחידה ${unit ? `${unit.id} (${unit.title})` : "4 – מטבוליזם ואנזימים"}.
+${topic ? `מיקוד: ${topic}` : ""}
+כלול תיאור ניסוי של 2–4 משפטים עם מספרים ויחידות וטבלת תוצאות קצרה (3–5 שורות).
+החזר אך ורק JSON תקין במבנה:
+{
+  "title": "כותרת הניסוי",
+  "scenario": "תיאור הניסוי בעברית",
+  "table": {
+    "headers": ["עמודה 1", "עמודה 2"],
+    "rows": [["ערך", "ערך"]]
+  },
+  "modelAnswers": {
+    "researchQuestion": "...",
+    "hypothesis": "...",
+    "independent": "...",
+    "dependent": "...",
+    "controlled": "...",
+    "control": "...",
+    "results": "...",
+    "conclusion": "..."
+  }
+}`,
+              },
+            ],
+          },
+        ],
+        jsonMode: true,
+        temperature: 0.45,
+      });
+
+      const parsed = extractJsonFromAiText<{
+        title?: string;
+        scenario?: string;
+        table?: { headers?: string[]; rows?: string[][] };
+        modelAnswers?: Record<string, string>;
+      }>(aiRes.text);
+
+      if (!parsed?.scenario) {
+        return NextResponse.json({ error: "לא התקבל ניסוי תקין מה-AI." }, { status: 502 });
+      }
+
+      return NextResponse.json({
+        id: `ai-exp-${Date.now()}`,
+        unitId,
+        title: parsed.title || `ניסוי בגרות – יחידה ${unitId}`,
+        scenario: parsed.scenario,
+        table:
+          parsed.table && Array.isArray(parsed.table.headers) && Array.isArray(parsed.table.rows)
+            ? { headers: parsed.table.headers.map(String), rows: parsed.table.rows.map((r) => r.map(String)) }
+            : undefined,
+        modelAnswers: parsed.modelAnswers || {},
+        modelUsed: aiRes.modelUsed,
+      });
+    }
+
+    if (action === "grade_experiment") {
+      const scenario = typeof body.scenario === "string" ? body.scenario.trim() : "";
+      const answers = body.answers && typeof body.answers === "object" ? (body.answers as Record<string, string>) : {};
+      if (!scenario) return NextResponse.json({ error: "חסר תיאור ניסוי." }, { status: 400 });
+
+      const aiRes = await callGemini({
+        apiKeyOverride,
+        systemInstruction: `${ACADEMIC_GUARDRAIL}\nאתה בודק ניתוח ניסוי של תלמיד בבגרות בביולוגיה (פרק ג׳). היה מדויק, קפדני אך בונה.`,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `תיאור הניסוי:\n${scenario}\n\nתשובות התלמיד:\n${JSON.stringify(answers, null, 2)}
+
+בדוק כל אחד מ-8 הסעיפים (researchQuestion, hypothesis, independent, dependent, controlled, control, results, conclusion).
+החזר אך ורק JSON תקין במבנה:
+{
+  "score": 82,
+  "overall": "משוב מסכם קצר ב-2 משפטים",
+  "perField": [
+    { "field": "researchQuestion", "ok": true, "feedback": "משוב קצר", "modelAnswer": "תשובת מופת" }
+  ]
+}`,
+              },
+            ],
+          },
+        ],
+        jsonMode: true,
+        temperature: 0.25,
+      });
+
+      const parsed = extractJsonFromAiText<{
+        score?: number;
+        overall?: string;
+        perField?: Array<{ field: string; ok: boolean; feedback: string; modelAnswer: string }>;
+      }>(aiRes.text);
+
+      return NextResponse.json({
+        score: Math.max(0, Math.min(100, Math.round(Number(parsed.score) || 0))),
+        overall: parsed.overall || "הבדיקה הושלמה.",
+        perField: Array.isArray(parsed.perField) ? parsed.perField : [],
+        modelUsed: aiRes.modelUsed,
+      });
+    }
+
+    // =========================================================================
+    // 7. HEBREW CALENDAR AI SCHEDULE GENERATOR
+    // =========================================================================
+    if (action === "generate_schedule") {
+      const dbNow = await readDbAsync();
+      const validSet = new Set(getValidUnitIds());
+      const orderedCourses = getOrderedCourses(dbNow.curriculumConfig);
+      const orderedUnits = getOrderedUnits(dbNow.curriculumConfig);
+      const constraints = typeof body.constraints === "string" ? body.constraints.trim() : "";
+      const focusUnits = Array.isArray(body.unitIds)
+        ? body.unitIds.map(Number).filter((n: number) => validSet.has(n))
+        : orderedUnits.map((u) => u.id).filter((id) => id > 4);
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayHebrew = new Intl.DateTimeFormat("he-IL-u-ca-hebrew", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(new Date());
+
+      const courseSequenceDesc = orderedCourses
+        .map((c) => `${c.title} (יחידות ${c.unitIds.join(", ")})`)
+        .join(" ← ");
+
+      const aiRes = await callGemini({
+        apiKeyOverride,
+        systemInstruction: ACADEMIC_GUARDRAIL,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `בנה לוח זמנים לימודי מציאותי ומדורג בעברית לתלמידי ישיבת נהורא המתכוננים לבגרות בביולוגיה 5 יח"ל (שאלון עיוני 043381 + מעבדה 043386, קמפוס IL).
+תאריך עברי היום: ${todayHebrew} (${todayIso}). שים לב: שנת תשפ״ז היא שנה מעוברת (כוללת אדר א׳ ואדר ב׳!).
+סדר הקורסים המוגדר בקבוצה: ${courseSequenceDesc}
+יחידות לכיסוי: ${focusUnits.join(", ")} (יחידות 1–4 כבר הושלמו כבסיס).
+שגרת הלמידה השבועית הקבועה: שלישי 120 דק׳, רביעי 60 דק׳, חמישי 90 דק׳ (סה״כ 4.5 שעות בשבוע).
+אילוצים / בקשות מיוחדות מהמשתמש: ${constraints || "שלב בין למידת שלישי/רביעי/חמישי, תיקון טעויות ומרתון בגרויות לפני המועד."}
+
+החזר אך ורק JSON תקין במבנה הבא (5–8 אבני דרך עוקבות):
+{
+  "title": "כותרת לוח הזמנים",
+  "notes": "טיפ קצר ב-2 משפטים לניהול העומס ושילוב בין פרקי הלימוד",
+  "items": [
+    {
+      "hebrewLabel": "טבת–שבט תשפ״ז",
+      "dateIso": "2027-01-15",
+      "goal": "התא חלק ב׳ (יחידות 5–12)",
+      "details": "נשימה תאית, פוטוסינתזה, DNA ותורשה בלו״ז שלישי/רביעי/חמישי",
+      "unitIds": [5, 6, 7, 8, 9, 10, 11, 12]
+    }
+  ]
+}`,
+              },
+            ],
+          },
+        ],
+        jsonMode: true,
+        temperature: 0.4,
+      });
+
+      const parsed = extractJsonFromAiText<{
+        title?: string;
+        notes?: string;
+        items?: Array<{
+          hebrewLabel?: string;
+          dateIso?: string;
+          goal?: string;
+          details?: string;
+          unitIds?: number[];
+        }>;
+      }>(aiRes.text);
+
+      const items = Array.isArray(parsed?.items)
+        ? parsed.items
+            .filter((x) => x && x.goal)
+            .map((x, i) => ({
+              hebrewLabel: String(x.hebrewLabel || `שלב ${i + 1}`),
+              dateIso: String(x.dateIso || todayIso),
+              goal: String(x.goal || ""),
+              details: String(x.details || ""),
+              unitIds: Array.isArray(x.unitIds)
+                ? x.unitIds.map(Number).filter((n) => validSet.has(n))
+                : [],
+            }))
+        : [];
+
+      return NextResponse.json({
+        title: parsed?.title || "לוח זמנים מותאם אישית – ביולוגיה 5 יח״ל",
+        notes: parsed?.notes || "",
+        items,
+        modelUsed: aiRes.modelUsed,
+      });
+    }
+
+    // =========================================================================
+    // 8. "WHAT I STUDIED TODAY -> INSTANT CUSTOM QUIZ"
+    // =========================================================================
+    if (action === "quiz_today_log") {
+      const db = await readDbAsync();
+      const validSet = new Set(getValidUnitIds());
+      const unitIds: number[] = Array.isArray(body.unitIds)
+        ? body.unitIds.map(Number).filter((n: number) => validSet.has(n))
+        : [];
+      const subchapterIds: string[] = Array.isArray(body.subchapterIds)
+        ? body.subchapterIds.map((s: unknown) => String(s || "").trim()).filter(Boolean)
+        : [];
+      const summaryText = typeof body.summaryText === "string" ? body.summaryText.trim() : "";
+      const desiredCount = Math.min(8, Math.max(5, Number(body.questionCount) || 6));
+
+      // Derive unitIds from subchapterIds if only subchapters were provided
+      const derivedUnitSet = new Set<number>(unitIds);
+      for (const sc of subchapterIds) {
+        const uNum = Number(sc.split(".")[0]);
+        if (validSet.has(uNum)) derivedUnitSet.add(uNum);
+      }
+      if (derivedUnitSet.size === 0) derivedUnitSet.add(4);
+      const effectiveUnits = Array.from(derivedUnitSet);
+
+      // Pull matching curated DB questions first (exact subchapter match -> unit match)
+      const activePool = db.questions.filter((q) => !q.flagged);
+      const subMatch = activePool.filter((q) => q.subchapterId && subchapterIds.includes(q.subchapterId));
+      const unitMatch = activePool.filter(
+        (q) => derivedUnitSet.has(q.unitId) && !subMatch.some((sm) => sm.id === q.id)
+      );
+      const curatedCandidates = [...subMatch, ...unitMatch];
+
+      const topicNames = effectiveUnits
+        .map((uid) => {
+          const u = getUnitById(uid);
+          return u ? `${u.id} – ${u.title}` : String(uid);
+        })
+        .join("; ");
+
+      let aiQuestions: QuestionDTO[] = [];
+      let openQuestion: { prompt: string; rubricHints: string[]; unitId: number } = {
+        prompt: `הסבר במבנה בגרות (גורם ← מנגנון ← תוצאה) עיקרון ביולוגי אחד מרכזי שלמדת היום מתוך: ${summaryText || topicNames}.`,
+        rubricHints: ["גורם פותח מדויק", "מנגנון תאי/מולקולרי/פיזיולוגי", "תוצאה נצפית ברורה והקשר לבגרות"],
+        unitId: effectiveUnits[0],
+      };
+
+      const needAiCount = summaryText.length >= 15 ? 3 : Math.max(2, desiredCount - curatedCandidates.length);
+      try {
+        const aiRes = await callGemini({
+          apiKeyOverride,
+          systemInstruction: `${ACADEMIC_GUARDRAIL}\nהתמקד אך ורק בנושאים שהתלמיד דיווח שלמד היום.`,
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: `התלמיד סיים כרגע סשן לימוד ודיווח:
+יחידות: ${topicNames}
+תתי-פרקים: ${subchapterIds.join(", ") || "כללי ליחידות שנבחרו"}
+סיכום חופשי של התלמיד ("מה למדתי היום?"): ${summaryText || "למידה שוטפת בקמפוס IL"}
+
+צור בדיוק ${needAiCount} שאלות רב-ברירה (אמריקאיות, 4 אפשרויות, תשובה אחת נכונה ב-100%) ממוקדות במה שהתלמיד למד היום, PLUS שאלה פתוחה אחת בסגנון פרק ב׳ לבגרות עם 3 נקודות מחוון קצרות.
+החזר JSON בלבד:
+{
+  "questions": [
+    { "question": "...", "options": ["א", "ב", "ג", "ד"], "correctIndex": 0, "explanation": "..." }
+  ],
+  "openQuestion": {
+    "prompt": "נוסח השאלה הפתוחה המלא לבגרות",
+    "rubricHints": ["נקודת מחוון 1", "נקודת מחוון 2", "נקודת מחוון 3"]
+  }
+}`,
+                },
+              ],
+            },
+          ],
+          jsonMode: true,
+          temperature: 0.35,
+        });
+
+        const parsed = extractJsonFromAiText<{
+          questions?: unknown;
+          openQuestion?: { prompt?: string; rubricHints?: string[] };
+        }>(aiRes.text);
+        const validated = validateGeneratedQuestions(parsed?.questions ?? parsed);
+        const now = new Date().toISOString();
+        aiQuestions = validated.map((vq, idx) => ({
+          id: `today-${effectiveUnits[idx % effectiveUnits.length]}-${crypto.randomBytes(4).toString("hex")}`,
+          unitId: effectiveUnits[idx % effectiveUnits.length],
+          subchapterId: subchapterIds[idx % Math.max(1, subchapterIds.length)] || undefined,
+          question: vq.question,
+          options: [...vq.options],
+          correctIndex: vq.correctIndex,
+          explanation: vq.explanation,
+          difficulty: "bagrut",
+          source: "ai",
+          flagged: false,
+          createdAt: now,
+        }));
+
+        if (parsed?.openQuestion?.prompt) {
+          openQuestion = {
+            prompt: String(parsed.openQuestion.prompt).slice(0, 600),
+            rubricHints: Array.isArray(parsed.openQuestion.rubricHints)
+              ? parsed.openQuestion.rubricHints.map((h) => String(h)).slice(0, 4)
+              : openQuestion.rubricHints,
+            unitId: effectiveUnits[0],
+          };
+        }
+
+        if (aiQuestions.length > 0) {
+          await updateDbAsync((d) => {
+            d.questions.push(...aiQuestions);
+          });
+        }
+      } catch {
+        // Fallback smoothly to curated DB bank questions
+      }
+
+      // Merge AI questions + shuffled curated DB questions to reach 5-8 questions cleanly
+      const shuffledCurated = [...curatedCandidates].sort(() => Math.random() - 0.5);
+      const selected: QuestionDTO[] = [...aiQuestions];
+      for (const c of shuffledCurated) {
+        if (selected.length >= desiredCount) break;
+        if (!selected.some((s) => s.id === c.id)) {
+          selected.push(c);
+        }
+      }
+
+      return NextResponse.json({
+        questions: selected.slice(0, desiredCount),
+        openQuestion,
+        effectiveUnits,
+        aiGeneratedCount: aiQuestions.length,
+      });
+    }
+
+    return NextResponse.json({ error: `פעולה לא מוכרת: ${action}` }, { status: 400 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "שגיאה בלתי צפויה בעיבוד בקשת ה-AI.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

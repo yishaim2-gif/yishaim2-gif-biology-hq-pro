@@ -1,0 +1,828 @@
+"use client";
+
+import React, { useState } from "react";
+import {
+  Save,
+  Plus,
+  Trash2,
+  Download,
+  Upload,
+  RotateCcw,
+  Pin,
+  Users,
+  Cpu,
+  ToggleLeft,
+  Calendar,
+  ExternalLink,
+  AlertTriangle,
+} from "lucide-react";
+import { AccentPalette, ChatMessage, CourseId, DailyStudyLog, DeepeningTrackId, GuyAiResource, SiteConfig } from "@/types/app";
+import { CORE_AND_DEEPENING_COURSES, CurriculumConfig, DEEPENING_TRACK_LABELS, ScheduleMilestone, WeeklyRoutineConfig } from "@/lib/curriculum";
+import { useUiFeedback } from "../UiFeedback";
+
+export interface CmsData {
+  siteConfig: SiteConfig;
+  players: string[];
+  groupPin: string;
+  pinEnabled: boolean;
+  curriculumConfig?: CurriculumConfig;
+  schedule: ScheduleMilestone[];
+  weeklyRoutine?: WeeklyRoutineConfig;
+  studyLogs?: DailyStudyLog[];
+  guyAiLinks: GuyAiResource[];
+  chatMessages: ChatMessage[];
+  leaderboardCount: number;
+}
+
+interface CmsSectionProps {
+  cms: CmsData;
+  setCms: React.Dispatch<React.SetStateAction<CmsData | null>>;
+  adminFetch: (url: string, init?: RequestInit) => Promise<Response>;
+  notify: (ok: boolean, text: string) => void;
+  onChanged: () => void;
+  reload: () => Promise<void>;
+}
+
+const ACCENTS: Array<{ id: AccentPalette; label: string; dot: string }> = [
+  { id: "teal", label: "טורקיז מדעי", dot: "bg-teal-600" },
+  { id: "indigo", label: "אינדיגו אקדמי", dot: "bg-indigo-600" },
+  { id: "emerald", label: "אזמרגד טבע", dot: "bg-emerald-600" },
+  { id: "sky", label: "כחול שמיים", dot: "bg-sky-600" },
+  { id: "rose", label: "ורד מודרני", dot: "bg-rose-600" },
+];
+
+export function BrandingAndFlagsSection({ cms, setCms, adminFetch, notify, onChanged }: CmsSectionProps) {
+  const sc = cms.siteConfig;
+  const updateSc = (patch: Partial<SiteConfig>) =>
+    setCms((prev) => (prev ? { ...prev, siteConfig: { ...prev.siteConfig, ...patch } } : prev));
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "update_site_config", siteConfig: cms.siteConfig }),
+    });
+    if (res.ok) {
+      notify(true, "המיתוג ומתגי הפיצ׳רים נשמרו בהצלחה!");
+      onChanged();
+    } else {
+      notify(false, "שמירת ההגדרות נכשלה.");
+    }
+  };
+
+  const flags = [
+    { key: "chat" as const, label: "צ׳אט המגמה החי" },
+    { key: "labs" as const, label: "מעבדות וירטואליות (אוסמוזה ואנזימים)" },
+    { key: "leaderboard" as const, label: "טבלת מובילים ורצפים" },
+    { key: "guyAiMocks" as const, label: "מדור מתכונות GuyAI" },
+    { key: "liveRooms" as const, label: "חדרי תרגול חי משותפים" },
+    { key: "dailyTrap" as const, label: "שאלת המוקש היומית בצ׳אט" },
+  ];
+
+  return (
+    <form onSubmit={save} className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block text-xs font-bold">
+          כותרת האתר
+          <input
+            type="text"
+            value={sc.title}
+            onChange={(e) => updateSc({ title: e.target.value })}
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+          />
+        </label>
+        <label className="block text-xs font-bold">
+          כותרת משנה
+          <input
+            type="text"
+            value={sc.subtitle}
+            onChange={(e) => updateSc({ subtitle: e.target.value })}
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+          />
+        </label>
+      </div>
+
+      <label className="block text-xs font-bold">
+        הודעת ברוכים הבאים במסך הכניסה
+        <textarea
+          rows={2}
+          value={sc.welcomeMessage}
+          onChange={(e) => updateSc({ welcomeMessage: e.target.value })}
+          className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+        />
+      </label>
+
+      <label className="block text-xs font-bold">
+        באנר הודעה נעוץ בראש האתר (ריק = מוסתר)
+        <input
+          type="text"
+          value={sc.announcement}
+          onChange={(e) => updateSc({ announcement: e.target.value })}
+          placeholder="למשל: מתכונת ביום שלישי – להשלים תת-פרק 4.4!"
+          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+        />
+      </label>
+
+      <div>
+        <span className="block text-xs font-bold">פלטת צבע ראשית</span>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {ACCENTS.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              onClick={() => updateSc({ accentColor: a.id })}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
+                sc.accentColor === a.id
+                  ? "border-slate-900 bg-slate-100 dark:border-white dark:bg-slate-800"
+                  : "border-slate-200 dark:border-slate-700"
+              }`}
+            >
+              <span className={`h-3.5 w-3.5 rounded-full ${a.dot}`} />
+              <span>{a.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+        <h4 className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 dark:text-slate-200">
+          <ToggleLeft className="h-4 w-4 text-teal-600" />
+          <span>מתגי פיצ׳רים (הצגה / הסתרה לכל התלמידים)</span>
+        </h4>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          {flags.map((f) => (
+            <label key={f.key} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5 text-xs font-bold dark:bg-slate-900 cursor-pointer">
+              <span>{f.label}</span>
+              <input
+                type="checkbox"
+                checked={sc.featureFlags[f.key]}
+                onChange={(e) =>
+                  updateSc({ featureFlags: { ...sc.featureFlags, [f.key]: e.target.checked } })
+                }
+                className="h-4 w-4 accent-teal-600"
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-extrabold text-white hover:bg-teal-700 cursor-pointer">
+        <Save className="h-4 w-4" /> שמור מיתוג ומתגי פיצ׳רים
+      </button>
+    </form>
+  );
+}
+
+export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, onChanged, reload }: CmsSectionProps) {
+  const { confirm } = useUiFeedback();
+  const [newPlayer, setNewPlayer] = useState("");
+  const [newAdminPw, setNewAdminPw] = useState("");
+
+  const addPlayer = async () => {
+    const trimmed = newPlayer.trim();
+    if (trimmed.length < 2) return;
+    const next = Array.from(new Set([...cms.players, trimmed]));
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "update_players", players: next }),
+    });
+    if (res.ok) {
+      setNewPlayer("");
+      setCms((p) => (p ? { ...p, players: next } : p));
+      notify(true, `התלמיד/ה "${trimmed}" נוסף לקבוצה.`);
+      onChanged();
+    }
+  };
+
+  const removePlayer = async (name: string) => {
+    if (cms.players.length <= 1) return;
+    const next = cms.players.filter((p) => p !== name);
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "update_players", players: next }),
+    });
+    if (res.ok) {
+      setCms((p) => (p ? { ...p, players: next } : p));
+      notify(true, `התלמיד/ה "${name}" הוסר.`);
+      onChanged();
+    }
+  };
+
+  const saveSecurity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "update_security",
+        pinEnabled: cms.pinEnabled,
+        groupPin: cms.groupPin,
+        newAdminPassword: newAdminPw.trim() || undefined,
+      }),
+    });
+    if (res.ok) {
+      setNewAdminPw("");
+      notify(true, "הגדרות האבטחה (קוד קבוצה / סיסמת מנהל) עודכנו.");
+      onChanged();
+    }
+  };
+
+  const resetLeaderboard = async () => {
+    const ok = await confirm({
+      title: "איפוס טבלת מובילים",
+      message: "לאפס את כל תוצאות טבלת המובילים? פעולה זו אינה הפיכה.",
+      confirmLabel: "אפס תוצאות",
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "reset_leaderboard" }),
+    });
+    if (res.ok) {
+      notify(true, "טבלת המובילים אופסה.");
+      await reload();
+      onChanged();
+    }
+  };
+
+  const togglePinMsg = async (m: ChatMessage) => {
+    await adminFetch("/api/chat", { method: "PATCH", body: JSON.stringify({ id: m.id, pinned: !m.pinned }) });
+    await reload();
+  };
+
+  const deleteMsg = async (id: string) => {
+    await adminFetch(`/api/chat?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    await reload();
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Players */}
+      <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+        <h4 className="flex items-center gap-1.5 text-sm font-extrabold">
+          <Users className="h-4 w-4 text-teal-600" /> ניהול תלמידי המגמה ({cms.players.length})
+        </h4>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {cms.players.map((p) => (
+            <span key={p} className="inline-flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold dark:bg-slate-800">
+              <span>{p}</span>
+              {cms.players.length > 1 && (
+                <button type="button" onClick={() => void removePlayer(p)} className="text-rose-500 hover:text-rose-700 cursor-pointer">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+        <div className="mt-3 flex gap-2">
+          <input
+            type="text"
+            value={newPlayer}
+            onChange={(e) => setNewPlayer(e.target.value)}
+            placeholder="שם תלמיד/ה חדש..."
+            className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+          />
+          <button type="button" onClick={() => void addPlayer()} className="inline-flex items-center gap-1 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white cursor-pointer">
+            <Plus className="h-3.5 w-3.5" /> הוסף
+          </button>
+        </div>
+      </div>
+
+      {/* Group PIN & Admin Password */}
+      <form onSubmit={saveSecurity} className="space-y-3 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+        <h4 className="text-sm font-extrabold">קוד כניסה קבוצתי (PIN) וסיסמת מנהל</h4>
+        <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+          <input
+            type="checkbox"
+            checked={cms.pinEnabled}
+            onChange={(e) => setCms((p) => (p ? { ...p, pinEnabled: e.target.checked } : p))}
+            className="h-4 w-4 accent-teal-600"
+          />
+          <span>דרוש קוד קבוצה בכניסה ראשונה</span>
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-bold">
+            קוד קבוצה (4+ ספרות)
+            <input
+              type="text"
+              dir="ltr"
+              value={cms.groupPin}
+              onChange={(e) => setCms((p) => (p ? { ...p, groupPin: e.target.value } : p))}
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+          <label className="block text-xs font-bold">
+            שינוי סיסמת מנהל (השאר ריק ללא שינוי)
+            <input
+              type="password"
+              dir="ltr"
+              value={newAdminPw}
+              onChange={(e) => setNewAdminPw(e.target.value)}
+              placeholder="לפחות 6 תווים..."
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+        </div>
+        <button type="submit" className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white cursor-pointer">
+          שמור אבטחה
+        </button>
+      </form>
+
+      {/* Chat Moderation & Leaderboard Reset */}
+      <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-extrabold">ניהול הודעות צ׳אט ({cms.chatMessages.length})</h4>
+          <button
+            type="button"
+            onClick={() => void resetLeaderboard()}
+            className="inline-flex items-center gap-1 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+          >
+            <AlertTriangle className="h-3.5 w-3.5" /> אפס טבלת מובילים ({cms.leaderboardCount})
+          </button>
+        </div>
+        <div className="mt-3 max-h-52 space-y-1.5 overflow-y-auto">
+          {cms.chatMessages.slice().reverse().map((m) => (
+            <div key={m.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs dark:bg-slate-900">
+              <div className="min-w-0 flex-1 truncate">
+                <strong>{m.playerName}:</strong> {m.text || "(שאלה/קובץ)"}
+              </div>
+              <div className="flex shrink-0 gap-1">
+                <button type="button" onClick={() => void togglePinMsg(m)} className={`rounded p-1 cursor-pointer ${m.pinned ? "text-amber-600" : "text-slate-400"}`}>
+                  <Pin className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" onClick={() => void deleteMsg(m.id)} className="rounded p-1 text-rose-500 cursor-pointer">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ScheduleAndLinksSection({ cms, setCms, adminFetch, notify, onChanged }: CmsSectionProps) {
+  const [newMonth, setNewMonth] = useState("");
+  const [newGoal, setNewGoal] = useState("");
+  const [linkTitle, setLinkTitle] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
+
+  const saveSchedule = async (next: ScheduleMilestone[]) => {
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "update_schedule", schedule: next }),
+    });
+    if (res.ok) {
+      setCms((p) => (p ? { ...p, schedule: next } : p));
+      notify(true, "לוח הזמנים העברי עודכן!");
+      onChanged();
+    }
+  };
+
+  const saveLinks = async (next: GuyAiResource[]) => {
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "update_guyai_links", links: next }),
+    });
+    if (res.ok) {
+      setCms((p) => (p ? { ...p, guyAiLinks: next } : p));
+      notify(true, "קישורי GuyAI והמתכונות עודכנו!");
+      onChanged();
+    }
+  };
+
+  const saveCurriculumOrder = async (patch: Partial<CurriculumConfig>) => {
+    const nextCfg: CurriculumConfig = {
+      courseOrder: cms.curriculumConfig?.courseOrder || ["cell", "human", "ecology", "deepening"],
+      selectedDeepening: cms.curriculumConfig?.selectedDeepening || "gene_regulation",
+      activeCourseId: cms.curriculumConfig?.activeCourseId || "cell",
+      targetBagrutYear: cms.curriculumConfig?.targetBagrutYear || "תשפ״ח (יוני 2028)",
+      targetBagrutDateIso: cms.curriculumConfig?.targetBagrutDateIso || "2028-06-15",
+      ...patch,
+    };
+    const res = await adminFetch("/api/schedule", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "update_curriculum_order",
+        ...nextCfg,
+        rebuildRoadmap: true,
+      }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      setCms((p) =>
+        p ? { ...p, curriculumConfig: json.curriculumConfig || nextCfg, schedule: json.schedule || p.schedule } : p
+      );
+      notify(true, "סדר הקורסים ומסלול ההעמקה עודכנו במערכת ובלוח הזמנים!");
+      onChanged();
+    }
+  };
+
+  const deleteStudyLog = async (logId: string) => {
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "delete_study_log", logId }),
+    });
+    if (res.ok) {
+      setCms((p) => (p ? { ...p, studyLogs: (p.studyLogs || []).filter((l) => l.id !== logId) } : p));
+      notify(true, "רישום הלמידה נמחק.");
+      onChanged();
+    }
+  };
+
+  const orderList: CourseId[] = cms.curriculumConfig?.courseOrder || ["cell", "human", "ecology", "deepening"];
+
+  return (
+    <div className="space-y-6">
+      {/* Super-Admin 3+1 Course Order, Deepening Track & Target Bagrut Date */}
+      <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+        <h4 className="text-sm font-extrabold text-indigo-900 dark:text-indigo-200">
+          🧭 ניהול מבנה 3+1 קורסים, נושא העמקה ויעד בגרות
+        </h4>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <span className="text-xs font-bold">סדר לימוד הקורסים:</span>
+            {orderList.map((cid, idx) => {
+              const c = CORE_AND_DEEPENING_COURSES.find((x) => x.id === cid);
+              return (
+                <div key={cid} className="flex items-center justify-between rounded-xl bg-white px-3 py-1.5 text-xs dark:bg-slate-900">
+                  <span className="font-bold">#{idx + 1} {c?.title || cid}</span>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => {
+                        const copy = [...orderList];
+                        [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                        void saveCurriculumOrder({ courseOrder: copy });
+                      }}
+                      className="rounded border px-1.5 py-0.5 text-[10px] font-bold disabled:opacity-30 cursor-pointer"
+                    >
+                      הקדם
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === orderList.length - 1}
+                      onClick={() => {
+                        const copy = [...orderList];
+                        [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
+                        void saveCurriculumOrder({ courseOrder: copy });
+                      }}
+                      className="rounded border px-1.5 py-0.5 text-[10px] font-bold disabled:opacity-30 cursor-pointer"
+                    >
+                      אחר
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="space-y-3">
+            <label className="block text-xs font-bold">
+              נושא העמקה נבחר (פרק ד׳)
+              <select
+                value={cms.curriculumConfig?.selectedDeepening || "gene_regulation"}
+                onChange={(e) => void saveCurriculumOrder({ selectedDeepening: e.target.value as DeepeningTrackId })}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+              >
+                {(Object.keys(DEEPENING_TRACK_LABELS) as DeepeningTrackId[]).map((tid) => (
+                  <option key={tid} value={tid}>
+                    {DEEPENING_TRACK_LABELS[tid]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-bold">
+              תאריך יעד לבגרות העיונית 043381
+              <input
+                type="date"
+                value={cms.curriculumConfig?.targetBagrutDateIso || "2028-06-15"}
+                onChange={(e) => void saveCurriculumOrder({ targetBagrutDateIso: e.target.value })}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+        <h4 className="flex items-center gap-1.5 text-sm font-extrabold">
+          <Calendar className="h-4 w-4 text-teal-600" /> עריכת לוח זמנים עברי ({cms.schedule.length} יעדים)
+        </h4>
+        <div className="mt-3 space-y-2">
+          {cms.schedule.map((m, idx) => (
+            <div key={m.id} className="flex items-center gap-2 rounded-xl bg-slate-50 p-2.5 text-xs dark:bg-slate-900">
+              <span className="w-28 shrink-0 font-extrabold">{m.hebrewMonth}</span>
+              <input
+                type="text"
+                value={m.goal}
+                onChange={(e) => {
+                  const copy = [...cms.schedule];
+                  copy[idx] = { ...copy[idx], goal: e.target.value };
+                  setCms((p) => (p ? { ...p, schedule: copy } : p));
+                }}
+                className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <button
+                type="button"
+                onClick={() => void saveSchedule(cms.schedule.filter((x) => x.id !== m.id))}
+                className="p-1 text-rose-500 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={newMonth}
+            onChange={(e) => setNewMonth(e.target.value)}
+            placeholder="חודש עברי (למשל: סיוון תשפ״ח)"
+            className="w-44 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+          />
+          <input
+            type="text"
+            value={newGoal}
+            onChange={(e) => setNewGoal(e.target.value)}
+            placeholder="יעד לימודי..."
+            className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (!newMonth.trim() || !newGoal.trim()) return;
+              const next = [
+                ...cms.schedule,
+                { id: `ms-${Date.now()}`, hebrewMonth: newMonth.trim(), gregorianHint: "", goal: newGoal.trim(), unitIds: [], completedBy: [] },
+              ];
+              setNewMonth("");
+              setNewGoal("");
+              void saveSchedule(next);
+            }}
+            className="rounded-xl bg-teal-600 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+          >
+            הוסף יעד
+          </button>
+          <button
+            type="button"
+            onClick={() => void saveSchedule(cms.schedule)}
+            className="rounded-xl border border-teal-500 px-3.5 py-1.5 text-xs font-bold text-teal-700 dark:text-teal-300 cursor-pointer"
+          >
+            שמור עריכות לו״ז
+          </button>
+        </div>
+      </div>
+
+      {/* Study Logs Audit */}
+      {(cms.studyLogs || []).length > 0 && (
+        <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+          <h4 className="text-sm font-extrabold">יומני &quot;מה למדתי היום&quot; ({cms.studyLogs!.length})</h4>
+          <div className="mt-2 max-h-48 space-y-1.5 overflow-y-auto">
+            {cms.studyLogs!.slice(0, 20).map((log) => (
+              <div key={log.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-1.5 text-xs dark:bg-slate-900">
+                <span className="truncate">
+                  <strong>{log.playerName}</strong> ({log.dateIso}, {log.minutesStudied}ד׳): {log.summaryText || log.unitIds.join(",")}
+                </span>
+                <button type="button" onClick={() => void deleteStudyLog(log.id)} className="text-rose-500 cursor-pointer">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* GuyAI Links */}
+      <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+        <h4 className="flex items-center gap-1.5 text-sm font-extrabold">
+          <ExternalLink className="h-4 w-4 text-violet-600" /> קישורי GuyAI ומתכונות ({cms.guyAiLinks.length})
+        </h4>
+        <div className="mt-3 space-y-2">
+          {cms.guyAiLinks.map((l) => (
+            <div key={l.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs dark:bg-slate-900">
+              <div className="min-w-0 flex-1 truncate">
+                <strong>{l.title}</strong> — <span className="text-slate-500">{l.url}</span>
+              </div>
+              <button type="button" onClick={() => void saveLinks(cms.guyAiLinks.filter((x) => x.id !== l.id))} className="text-rose-500 cursor-pointer">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={linkTitle}
+            onChange={(e) => setLinkTitle(e.target.value)}
+            placeholder="כותרת הקישור..."
+            className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+          />
+          <input
+            type="url"
+            dir="ltr"
+            value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            placeholder="https://www.guyai.co.il/..."
+            className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (!linkTitle.trim() || !linkUrl.trim()) return;
+              const next: GuyAiResource[] = [
+                ...cms.guyAiLinks,
+                { id: `link-${Date.now()}`, title: linkTitle.trim(), description: "נוסף ע״י מנהל המגמה", url: linkUrl.trim(), category: "mock" },
+              ];
+              setLinkTitle("");
+              setLinkUrl("");
+              void saveLinks(next);
+            }}
+            className="rounded-xl bg-violet-600 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+          >
+            הוסף קישור
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AiAndBackupSection({ cms, setCms, adminFetch, notify, onChanged, reload }: CmsSectionProps) {
+  const [groqKey, setGroqKey] = useState("");
+  const [geminiKey, setGeminiKey] = useState("");
+
+  const saveAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "update_site_config", siteConfig: cms.siteConfig }),
+    });
+    if (groqKey.trim() || geminiKey.trim()) {
+      await adminFetch("/api/admin/cms", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "update_ai_keys",
+          ...(groqKey.trim() ? { groqApiKey: groqKey.trim() } : {}),
+          ...(geminiKey.trim() ? { geminiApiKey: geminiKey.trim() } : {}),
+        }),
+      });
+      setGroqKey("");
+      setGeminiKey("");
+    }
+    notify(true, "הגדרות ה-AI המרכזיות נשמרו!");
+    onChanged();
+  };
+
+  const handleFullImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const parsed = JSON.parse(await f.text());
+      const res = await adminFetch("/api/admin/cms", {
+        method: "POST",
+        body: JSON.stringify({ action: "import_full_db", db: parsed }),
+      });
+      if (res.ok) {
+        notify(true, "מסד הנתונים שוחזר במלואו מהגיבוי!");
+        await reload();
+        onChanged();
+      } else {
+        notify(false, "קובץ הגיבוי אינו תקין.");
+      }
+    } catch {
+      notify(false, "שגיאה בקריאת קובץ JSON.");
+    }
+    e.target.value = "";
+  };
+
+  return (
+    <div className="space-y-6">
+      <form onSubmit={saveAi} className="space-y-3 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+        <h4 className="flex items-center gap-1.5 text-sm font-extrabold">
+          <Cpu className="h-4 w-4 text-teal-600" /> ניהול מנוע AI לכלל התלמידים
+        </h4>
+        <label className="block text-xs font-bold">
+          מנוע ברירת מחדל
+          <select
+            value={cms.siteConfig.defaultAiEngine}
+            onChange={(e) =>
+              setCms((p) =>
+                p
+                  ? {
+                      ...p,
+                      siteConfig: {
+                        ...p.siteConfig,
+                        defaultAiEngine: e.target.value as "puter" | "groq" | "gemini",
+                      },
+                    }
+                  : p
+              )
+            }
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+          >
+            <option value="puter">Puter.js (חינמי ללא מפתח – מומלץ)</option>
+            <option value="groq">Groq API (Llama 3.3 70B)</option>
+            <option value="gemini">Google Gemini API</option>
+          </select>
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-bold">
+            מפתח Groq מרכזי (אופציונלי)
+            <input
+              type="password"
+              dir="ltr"
+              value={groqKey}
+              onChange={(e) => setGroqKey(e.target.value)}
+              placeholder="gsk_..."
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+          <label className="block text-xs font-bold">
+            מפתח Gemini מרכזי (אופציונלי)
+            <input
+              type="password"
+              dir="ltr"
+              value={geminiKey}
+              onChange={(e) => setGeminiKey(e.target.value)}
+              placeholder="AIza..."
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+        </div>
+        <label className="block text-xs font-bold">
+          הנחיות נוספות למורה ה-AI (System Prompt)
+          <textarea
+            rows={3}
+            value={cms.siteConfig.aiSystemPrompt}
+            onChange={(e) =>
+              setCms((p) =>
+                p ? { ...p, siteConfig: { ...p.siteConfig, aiSystemPrompt: e.target.value } } : p
+              )
+            }
+            placeholder="למשל: הדגש תמיד רצף סיבתי קצר ודוגמאות מקמפוס IL..."
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+          />
+        </label>
+        <label className="block text-xs font-bold">
+          הנחיות נוספות לתמיכה הטכנית באתר (יוזרקו למצב 🛠️ עזרה טכנית)
+          <textarea
+            rows={2}
+            value={cms.siteConfig.customTechFaq || ""}
+            onChange={(e) =>
+              setCms((p) =>
+                p ? { ...p, siteConfig: { ...p.siteConfig, customTechFaq: e.target.value } } : p
+              )
+            }
+            placeholder="למשל: כתובת ה-Vercel המעודכנת של הקבוצה או הוראות ייחודיות לביה״ס..."
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+          />
+        </label>
+        <button type="submit" className="rounded-xl bg-teal-600 px-5 py-2 text-xs font-extrabold text-white cursor-pointer">
+          שמור הגדרות AI
+        </button>
+      </form>
+
+      {/* Full DB Backup & Restore */}
+      <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4 dark:border-teal-900 dark:bg-teal-950/25">
+        <h4 className="text-sm font-extrabold text-teal-900 dark:text-teal-200">גיבוי ושחזור מלא של מסד הנתונים (JSON)</h4>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await adminFetch("/api/admin/cms?action=export_all");
+              if (!res.ok) return;
+              const blob = await res.blob();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `biology-hq-backup-${new Date().toISOString().slice(0, 10)}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white cursor-pointer"
+          >
+            <Download className="h-4 w-4" /> הורד גיבוי מלא (JSON)
+          </button>
+
+          <label className="inline-flex items-center gap-1.5 rounded-xl border border-teal-400 bg-white px-4 py-2 text-xs font-extrabold text-teal-800 dark:bg-slate-900 dark:text-teal-200 cursor-pointer">
+            <Upload className="h-4 w-4" /> שחזר מגיבוי JSON
+            <input type="file" accept=".json" className="hidden" onChange={handleFullImport} />
+          </label>
+
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = "/api/download-project";
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-extrabold text-white dark:bg-slate-700 cursor-pointer"
+          >
+            <RotateCcw className="h-4 w-4" /> הורד את כל האתר עם העריכות (ZIP)
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

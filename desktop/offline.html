@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>אין חיבור לאינטרנט — מפקדת הביולוגיה PRO</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+        background: linear-gradient(160deg, #f0fdfa 0%, #f8fafc 55%, #eef2ff 100%);
+        color: #0f172a;
+      }
+      .box {
+        width: 100%;
+        max-width: 440px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 28px;
+        padding: 36px 28px 26px;
+        text-align: center;
+        box-shadow: 0 22px 48px rgba(15, 23, 42, 0.09);
+      }
+      .icon {
+        width: 68px;
+        height: 68px;
+        margin: 0 auto 18px;
+        border-radius: 20px;
+        background: #fef3c7;
+        color: #b45309;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 30px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 21px;
+        font-weight: 800;
+      }
+      p {
+        margin: 10px 0 0;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #475569;
+      }
+      .btn-retry {
+        margin-top: 22px;
+        width: 100%;
+        border: 0;
+        border-radius: 16px;
+        padding: 14px 20px;
+        font-size: 15px;
+        font-weight: 800;
+        color: #ffffff;
+        background: linear-gradient(135deg, #0d9488, #0f766e);
+        cursor: pointer;
+        box-shadow: 0 10px 24px rgba(13, 148, 136, 0.28);
+        transition: transform 0.12s ease, opacity 0.12s ease;
+      }
+      .btn-retry:hover {
+        opacity: 0.94;
+      }
+      .btn-retry:active {
+        transform: scale(0.98);
+      }
+      .auto {
+        margin-top: 14px;
+        font-size: 12px;
+        color: #64748b;
+        font-variant-numeric: tabular-nums;
+      }
+      .footer {
+        margin-top: 26px;
+        padding-top: 16px;
+        border-top: 1px solid #f1f5f9;
+      }
+      .btn-adv {
+        background: transparent;
+        border: 0;
+        font-size: 11px;
+        color: #94a3b8;
+        cursor: pointer;
+        text-decoration: underline;
+      }
+      .btn-adv:hover {
+        color: #475569;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="box">
+      <div class="icon" aria-hidden="true">📡</div>
+      <h1>אופס, נראה שאין כרגע חיבור לאינטרנט</h1>
+      <p>
+        מפקדת הביולוגיה PRO לא הצליחה להתחבר לשרת. בדוק/י את חיבור ה-Wi-Fi או הכבל וננסה שוב אוטומטית.
+      </p>
+
+      <button id="retryBtn" type="button" class="btn-retry">נסה להתחבר שוב</button>
+      <div id="countdown" class="auto">בודק חיבור מחדש בעוד 5 שניות...</div>
+
+      <div class="footer">
+        <button id="advBtn" type="button" class="btn-adv">הגדרות שרת מתקדמות (למנהל)</button>
+      </div>
+    </div>
+
+    <script>
+      let seconds = 5;
+      const countdownEl = document.getElementById("countdown");
+      const retryBtn = document.getElementById("retryBtn");
+      const advBtn = document.getElementById("advBtn");
+
+      function triggerRetry() {
+        countdownEl.textContent = "מתחבר מחדש...";
+        if (window.bioDesktop && typeof window.bioDesktop.retryLoad === "function") {
+          window.bioDesktop.retryLoad();
+        } else {
+          window.location.reload();
+        }
+      }
+
+      retryBtn.addEventListener("click", triggerRetry);
+      advBtn.addEventListener("click", function () {
+        if (window.bioDesktop && typeof window.bioDesktop.openConfig === "function") {
+          window.bioDesktop.openConfig();
+        }
+      });
+
+      setInterval(function () {
+        seconds -= 1;
+        if (seconds <= 0) {
+          seconds = 5;
+          triggerRetry();
+        } else {
+          countdownEl.textContent = "בודק חיבור מחדש בעוד " + seconds + " שניות...";
+        }
+      }, 1000);
+    </script>
+  </body>
+</html>

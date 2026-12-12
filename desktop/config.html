@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>מפקדת הביולוגיה PRO - הגדרת חיבור</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: linear-gradient(135deg, #f0fdf4 0%, #eef2ff 50%, #f8fafc 100%);
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 580px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 20px;
+      padding: 28px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .header img {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      border: 1px solid #e2e8f0;
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
+      color: #064e3b;
+    }
+    .subtitle {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: #475569;
+    }
+    .alert {
+      display: none;
+      margin-bottom: 16px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: #1e293b;
+    }
+    input[type="url"], input[type="text"] {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      font-size: 15px;
+      direction: ltr;
+      text-align: left;
+      outline: none;
+    }
+    input:focus {
+      border-color: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
+    }
+    .quick-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .chip {
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .chip:hover {
+      background: #e2e8f0;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    button.primary {
+      flex: 1;
+      padding: 12px 18px;
+      border: none;
+      border-radius: 12px;
+      background: #059669;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.primary:hover {
+      background: #047857;
+    }
+    button.secondary {
+      padding: 12px 16px;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      background: #ffffff;
+      color: #334155;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .guide {
+      margin-top: 22px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-size: 12.5px;
+      line-height: 1.65;
+      color: #334155;
+    }
+    .guide strong { color: #0f172a; }
+    .status {
+      margin-top: 10px;
+      font-size: 13px;
+      color: #dc2626;
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <img src="./icon.png" alt="Biology HQ PRO" />
+      <div>
+        <h1>מפקדת הביולוגיה PRO</h1>
+        <p class="subtitle">אפליקציית שולחן העבודה של קבוצת ישיבת נהורא (שאלון 043381)</p>
+      </div>
+    </div>
+
+    <div id="errorAlert" class="alert"></div>
+
+    <form id="configForm">
+      <label for="appUrl">כתובת האתר המחוברת (Vercel או שרת מקומי):</label>
+      <input
+        id="appUrl"
+        type="text"
+        placeholder="https://biology-hq.vercel.app  או  http://localhost:3000"
+        required
+      />
+      <div class="quick-row">
+        <button type="button" class="chip" onclick="setQuick('http://localhost:3000')">
+          שרת מקומי (localhost:3000)
+        </button>
+        <button type="button" class="chip" onclick="retryLoad()">
+          נסה להתחבר שוב
+        </button>
+      </div>
+      <div id="statusMsg" class="status"></div>
+      <div class="actions">
+        <button type="submit" class="primary">שמור והתחבר למפקדה</button>
+        <button type="button" class="secondary" onclick="resetDefault()">איפוס לברירת מחדל</button>
+      </div>
+    </form>
+
+    <div class="guide">
+      <strong>איך מחברים לפעם הראשונה?</strong><br />
+      1. אם החבורה הריצה את האתר ב-<strong>Vercel + Supabase</strong>, הדבק כאן את הקישור מ-Vercel (למשל <code>https://your-app.vercel.app</code>) כדי שכל שלושת החברים יסתנכרנו אוטומטית בזמן אמת.<br />
+      2. אם מריצים מקומית במחשב עם <code>start.bat</code>, בחר <code>http://localhost:3000</code>.<br />
+      3. בכל רגע אפשר לשנות כתובת דרך התפריט למעלה (או <code>Ctrl+,</code>). הזיהוי והתחברות ל-Puter נשמרים אוטומטית!
+    </div>
+  </div>
+
+  <script>
+    const urlInput = document.getElementById("appUrl");
+    const errorAlert = document.getElementById("errorAlert");
+    const statusMsg = document.getElementById("statusMsg");
+
+    const params = new URLSearchParams(window.location.search);
+    const errText = params.get("error");
+    if (errText) {
+      errorAlert.style.display = "block";
+      errorAlert.textContent = "לא הצלחנו לטעון את המפקדה: " + errText + ". בדוק את החיבור לאינטרנט או עדכן כתובת.";
+    }
+
+    async function init() {
+      if (!window.bioDesktop) return;
+      const cfg = await window.bioDesktop.getConfig();
+      urlInput.value = cfg.userUrl || cfg.appUrl || cfg.bundledUrl || "";
+    }
+
+    function setQuick(val) {
+      urlInput.value = val;
+      statusMsg.textContent = "";
+    }
+
+    async function retryLoad() {
+      if (!window.bioDesktop) return;
+      await window.bioDesktop.retryLoad();
+    }
+
+    async function resetDefault() {
+      if (!window.bioDesktop) return;
+      const res = await window.bioDesktop.resetDefault();
+      urlInput.value = res.appUrl || "";
+      statusMsg.textContent = res.appUrl ? "שוחזרה כתובת ברירת המחדל." : "ההגדרה אופסה.";
+    }
+
+    document.getElementById("configForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!window.bioDesktop) return;
+      statusMsg.textContent = "מתחבר...";
+      const res = await window.bioDesktop.saveUrl(urlInput.value);
+      if (!res.ok) {
+        statusMsg.textContent = res.error || "שגיאה בשמירת הכתובת";
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>

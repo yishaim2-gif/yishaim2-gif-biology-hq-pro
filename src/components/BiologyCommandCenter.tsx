@@ -1,0 +1,903 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Home,
+  BrainCircuit,
+  BookOpenText,
+  MessageSquareCode,
+  MessagesSquare,
+  Settings,
+  Sun,
+  Moon,
+  Dna,
+  Lock,
+  Search,
+  Maximize2,
+  Minimize2,
+  Megaphone,
+  HelpCircle,
+  WifiOff,
+  ChevronDown,
+  UserCheck,
+  Volume2,
+  VolumeX,
+  BookMarked,
+  ArrowUp,
+  Share2,
+} from "lucide-react";
+import { BootstrapData, LiveRoom, NavTab } from "@/types/app";
+import { getAiEngine, hasPersonalApiKey, isPuterSignedIn } from "@/lib/ai-client";
+import { isEffectsMuted, setEffectsMuted } from "@/lib/confetti";
+import GroupLoginScreen from "./GroupLoginScreen";
+import HomeTab from "./HomeTab";
+import PracticeHub, { PracticeLaunchConfig } from "./PracticeHub";
+import SummariesModule from "./SummariesModule";
+import TutorAndLabsTab from "./TutorAndLabsTab";
+import GroupChatTab from "./GroupChatTab";
+import SettingsModal from "./SettingsModal";
+import QuickSearchModal from "./QuickSearchModal";
+import AdminPanel from "./AdminPanel";
+import WelcomeTourModal from "./WelcomeTourModal";
+import { ChangelogAndHelpModal, FloatingScratchpad, GlossaryDrawerModal } from "./ScratchpadAndGlossary";
+import { useUiFeedback } from "./UiFeedback";
+
+interface BiologyCommandCenterProps {
+  initialData: BootstrapData;
+}
+
+const AVATAR_COLORS = [
+  "bg-teal-600",
+  "bg-indigo-600",
+  "bg-emerald-600",
+  "bg-sky-600",
+  "bg-violet-600",
+];
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  return parts.length >= 2 ? `${parts[0][0]}${parts[1][0]}` : name.slice(0, 2);
+}
+
+export default function BiologyCommandCenter({ initialData }: BiologyCommandCenterProps) {
+  const { toast, confirm } = useUiFeedback();
+  const [activeTab, setActiveTab] = useState<NavTab>("home");
+  const [player, setPlayer] = useState<string>(initialData.player);
+  const [data, setData] = useState<BootstrapData>(initialData);
+  const [darkMode, setDarkMode] = useState(false);
+  const [fontScale, setFontScale] = useState<"sm" | "md" | "lg">("md");
+  const [fxMuted, setFxMuted] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+
+  // One-time Group Login & explicit identity check (saved permanently in localStorage)
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [loggedIn, setLoggedIn] = useState<boolean>(false);
+
+  // Practice launch handoff
+  const [practiceLaunch, setPracticeLaunch] = useState<PracticeLaunchConfig | null>(null);
+
+  // Modals, Tour, Profile Popover
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement>(null);
+
+  const selectTab = useCallback(
+    (tab: NavTab) => {
+      setActiveTab(tab);
+      try {
+        localStorage.setItem(`biohq_active_tab_${player}`, tab);
+      } catch {
+        // ignore
+      }
+    },
+    [player]
+  );
+
+  // Real AI status indicator dot: "ready" (green), "amber" (Puter 1-click), "missing" (red)
+  const [aiStatus, setAiStatus] = useState<"ready" | "amber" | "missing">("amber");
+
+  // Unread Group Chat counter
+  const [unreadChat, setUnreadChat] = useState(0);
+  const lastSeenChatIdRef = useRef<string>("");
+
+  const sc = data.siteConfig;
+
+  const navItems: Array<{
+    id: NavTab;
+    label: string;
+    shortLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: "home", label: "ראשי ומסלול לימוד", shortLabel: "ראשי", icon: Home },
+    { id: "practice", label: "תרגול, בגרויות ומתכונות", shortLabel: "תרגול", icon: BrainCircuit },
+    { id: "summaries", label: "ספריית סיכומים", shortLabel: "סיכומים", icon: BookOpenText },
+    {
+      id: "tutor",
+      label: sc.featureFlags.labs ? "מורה AI ומעבדות" : "מורה AI",
+      shortLabel: "מורה AI",
+      icon: MessageSquareCode,
+    },
+    ...(sc.featureFlags.chat
+      ? [{ id: "chat" as const, label: "צ׳אט המגמה ומובילים", shortLabel: "צ׳אט", icon: MessagesSquare }]
+      : []),
+  ];
+
+  const refreshAiStatus = useCallback(async () => {
+    try {
+      const eng = getAiEngine(sc.defaultAiEngine);
+      if (eng === "puter") {
+        const signed = await isPuterSignedIn();
+        setAiStatus(signed ? "ready" : "amber");
+        return;
+      }
+      if (hasPersonalApiKey(eng)) {
+        setAiStatus("ready");
+        return;
+      }
+      const res = await fetch("/api/settings", { cache: "no-store" });
+      if (!res.ok) {
+        setAiStatus("missing");
+        return;
+      }
+      const j = await res.json();
+      const has = eng === "groq" ? Boolean(j.hasGroqKey) : Boolean(j.hasKey);
+      setAiStatus(has ? "ready" : "missing");
+    } catch {
+      setAiStatus("amber");
+    }
+  }, [sc.defaultAiEngine]);
+
+  const fetchBootstrap = useCallback(async (targetPlayer: string) => {
+    try {
+      const res = await fetch(`/api/bootstrap?player=${encodeURIComponent(targetPlayer)}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const json: BootstrapData = await res.json();
+      setData(json);
+    } catch {
+      // keep existing state when offline
+    }
+  }, []);
+
+  // Apply global CSS accent variable whenever siteConfig.accentColor changes
+  useEffect(() => {
+    document.documentElement.setAttribute("data-accent", sc.accentColor || "teal");
+  }, [sc.accentColor]);
+
+  // Initial client hydration & Welcome Tour
+  useEffect(() => {
+    try {
+      setDarkMode(document.documentElement.classList.contains("dark"));
+      const savedScale = localStorage.getItem("biohq_font_scale") as "sm" | "md" | "lg" | null;
+      if (savedScale === "sm" || savedScale === "md" || savedScale === "lg") {
+        setFontScale(savedScale);
+      }
+      setFxMuted(isEffectsMuted());
+
+      const savedAuth = localStorage.getItem("biohq_group_auth_v2") === "1";
+      const savedPlayer = localStorage.getItem("biohq_player");
+      const hasValidSavedPlayer = Boolean(savedPlayer && initialData.players.includes(savedPlayer));
+
+      // Even if pinEnabled is false, require explicit name selection when no saved player exists
+      if (hasValidSavedPlayer && (!initialData.pinEnabled || savedAuth)) {
+        setLoggedIn(true);
+        setPlayer(savedPlayer!);
+        if (savedPlayer !== initialData.player) void fetchBootstrap(savedPlayer!);
+        const savedTab = localStorage.getItem(`biohq_active_tab_${savedPlayer}`) as NavTab | null;
+        if (savedTab && ["home", "practice", "summaries", "tutor", "chat"].includes(savedTab)) {
+          setActiveTab(savedTab);
+        }
+        if (localStorage.getItem("biohq_tour_seen_v3") !== "1") {
+          setTourOpen(true);
+          localStorage.setItem("biohq_tour_seen_v3", "1");
+        }
+      } else {
+        setLoggedIn(false);
+      }
+      lastSeenChatIdRef.current = localStorage.getItem("biohq_last_chat_id") || "";
+    } catch {
+      setLoggedIn(false);
+    } finally {
+      setAuthChecked(true);
+    }
+    void refreshAiStatus();
+  }, [fetchBootstrap, initialData.pinEnabled, initialData.player, initialData.players, refreshAiStatus]);
+
+  // Show Back-to-Top button after scrolling
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 380);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Offline / Online detector
+  useEffect(() => {
+    setIsOffline(!navigator.onLine);
+    const goOff = () => setIsOffline(true);
+    const goOn = () => setIsOffline(false);
+    window.addEventListener("offline", goOff);
+    window.addEventListener("online", goOn);
+    return () => {
+      window.removeEventListener("offline", goOff);
+      window.removeEventListener("online", goOn);
+    };
+  }, []);
+
+  // Close profile menu on outside click
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, []);
+
+  // Poll chat lightly for unread badge when on other tabs
+  useEffect(() => {
+    if (!loggedIn || !sc.featureFlags.chat) return;
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/chat", { cache: "no-store" });
+        if (!res.ok) return;
+        const j = await res.json();
+        const msgs: Array<{ id: string; playerName: string }> = j.messages || [];
+        if (msgs.length === 0) return;
+        const newest = msgs[msgs.length - 1];
+        if (activeTab === "chat") {
+          lastSeenChatIdRef.current = newest.id;
+          try {
+            localStorage.setItem("biohq_last_chat_id", newest.id);
+          } catch {}
+          setUnreadChat(0);
+          return;
+        }
+        const seenId = lastSeenChatIdRef.current;
+        if (!seenId) {
+          lastSeenChatIdRef.current = newest.id;
+          return;
+        }
+        const seenIdx = msgs.findIndex((m) => m.id === seenId);
+        const newOnes = seenIdx >= 0 ? msgs.slice(seenIdx + 1) : [newest];
+        const fromOthers = newOnes.filter((m) => m.playerName !== player).length;
+        setUnreadChat(fromOthers);
+      } catch {
+        // ignore offline
+      }
+    };
+    void poll();
+    const t = window.setInterval(() => void poll(), 15000);
+    return () => window.clearInterval(t);
+  }, [activeTab, loggedIn, player, sc.featureFlags.chat]);
+
+  // Clear unread counter on entering chat tab
+  useEffect(() => {
+    if (activeTab === "chat") {
+      setUnreadChat(0);
+    }
+  }, [activeTab]);
+
+  // Global keyboard shortcuts (Ctrl+K, Ctrl+M, Alt+Z, Alt+1..5, ?, Esc)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      const isTyping =
+        targetEl &&
+        (targetEl.tagName === "INPUT" ||
+          targetEl.tagName === "TEXTAREA" ||
+          targetEl.tagName === "SELECT" ||
+          targetEl.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K" || e.key === "ל")) {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === "m" || e.key === "M" || e.key === "צ")) {
+        e.preventDefault();
+        setAdminOpen((v) => !v);
+      } else if (e.altKey && (e.key === "z" || e.key === "Z" || e.key === "ז")) {
+        e.preventDefault();
+        setZenMode((v) => !v);
+      } else if (e.altKey && e.key >= "1" && e.key <= "5") {
+        const idx = Number(e.key) - 1;
+        const target = navItems[idx];
+        if (target) {
+          e.preventDefault();
+          selectTab(target.id);
+        }
+      } else if (e.key === "?" && !isTyping) {
+        e.preventDefault();
+        setChangelogOpen((v) => !v);
+      } else if (e.key === "Escape") {
+        setProfileMenuOpen(false);
+        setTourOpen(false);
+        setGlossaryOpen(false);
+        setChangelogOpen(false);
+        setSettingsOpen(false);
+        setSearchOpen(false);
+        setAdminOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  const handleShareToFriends = async () => {
+    setProfileMenuOpen(false);
+    const appUrl = typeof window !== "undefined" ? window.location.origin : "";
+    const msg = `היי! מוזמנים להצטרף אליי ל"${sc.title}" — מערכת הלמידה שלנו לבגרות 5 יח״ל בביולוגיה (שאלון 043381 + קמפוס IL): ${appUrl}`;
+    try {
+      await navigator.clipboard.writeText(msg);
+      toast("הזמנת WhatsApp וקישור האתר הועתקו! אפשר להדביק ולשלוח לחברים.", "success");
+    } catch {
+      toast(`העתק ושלח לחברים: ${appUrl}`, "info");
+    }
+  };
+
+  const toggleDarkMode = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    document.documentElement.classList.toggle("dark", next);
+    try {
+      localStorage.setItem("biohq_theme", next ? "dark" : "light");
+    } catch {}
+  };
+
+  const changeFontScale = (next: "sm" | "md" | "lg") => {
+    setFontScale(next);
+    document.documentElement.setAttribute("data-font-scale", next);
+    try {
+      localStorage.setItem("biohq_font_scale", next);
+    } catch {}
+  };
+
+  const toggleMuteFx = () => {
+    const next = !fxMuted;
+    setFxMuted(next);
+    setEffectsMuted(next);
+    toast(next ? "צלילים ואפקטים הושתקו" : "צלילים ואפקטים הופעלו", "info");
+  };
+
+  const handleSelectPlayerWithConfirm = async (name: string) => {
+    if (name === player) return;
+    setProfileMenuOpen(false);
+    const ok = await confirm({
+      title: "החלפת משתמש פעיל",
+      message: `האם לעבור לפרופיל של ${name}? התרגול, בנק הטעויות וההודעות בצ׳אט יירשמו על שם ${name}.`,
+      confirmLabel: `עבור אל ${name}`,
+    });
+    if (!ok) return;
+
+    setPlayer(name);
+    try {
+      localStorage.setItem("biohq_player", name);
+    } catch {}
+    await fetchBootstrap(name);
+    toast(`הוחלף משתמש ל-${name}`, "success");
+  };
+
+  const handleGroupLoginSuccess = (chosenPlayer: string) => {
+    try {
+      localStorage.setItem("biohq_group_auth_v2", "1");
+      localStorage.setItem("biohq_player", chosenPlayer);
+      if (localStorage.getItem("biohq_tour_seen_v3") !== "1") {
+        setTourOpen(true);
+        localStorage.setItem("biohq_tour_seen_v3", "1");
+      }
+    } catch {}
+    setLoggedIn(true);
+    setPlayer(chosenPlayer);
+    void fetchBootstrap(chosenPlayer);
+  };
+
+  const handleJoinLiveRoom = (room: LiveRoom) => {
+    setPracticeLaunch({
+      section: "smart",
+      liveRoomId: room.id,
+      liveRoomQuestionIds: room.questionIds,
+      liveRoomTitle: room.title,
+    });
+    setActiveTab("practice");
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="app-canvas flex min-h-screen items-center justify-center p-6">
+        <div className="w-full max-w-md space-y-4 rounded-3xl border border-slate-200/80 bg-white/90 p-7 shadow-xl dark:border-slate-800 dark:bg-[#111b2e]/95">
+          <div className="mx-auto h-14 w-14 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+          <div className="mx-auto h-6 w-48 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" />
+          <div className="grid grid-cols-2 gap-2 pt-2">
+            <div className="h-12 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
+            <div className="h-12 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
+          </div>
+          <div className="h-12 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!loggedIn) {
+    return (
+      <GroupLoginScreen
+        title={sc.title}
+        subtitle={sc.subtitle}
+        welcomeMessage={sc.welcomeMessage}
+        players={data.players}
+        pinEnabled={data.pinEnabled}
+        onSuccess={handleGroupLoginSuccess}
+      />
+    );
+  }
+
+  const activeNav = navItems.find((n) => n.id === activeTab);
+  const ActiveIcon = activeNav?.icon || Home;
+  const playerIdx = Math.max(0, data.players.indexOf(player));
+  const avatarColor = AVATAR_COLORS[playerIdx % AVATAR_COLORS.length];
+
+  const mySubchaptersDone = data.units
+    .flatMap((u) => u.subchapters)
+    .filter((s) => (data.subchapterDoneBy[s.id] || []).includes(player)).length;
+
+  const aiDotColor =
+    aiStatus === "ready" ? "bg-emerald-500" : aiStatus === "amber" ? "bg-amber-500" : "bg-rose-500";
+  const aiDotLabel =
+    aiStatus === "ready"
+      ? "מנוע AI מחובר"
+      : aiStatus === "amber"
+        ? "מנוע AI חינמי מוכן להפעלה"
+        : "נדרש מפתח API";
+
+  return (
+    <div className="app-canvas flex min-h-screen text-slate-900 dark:text-slate-100">
+      {zenMode && (
+        <button
+          type="button"
+          onClick={() => setZenMode(false)}
+          className="no-print fixed top-3 left-3 z-40 inline-flex items-center gap-1.5 rounded-full border border-brand bg-white/95 px-3.5 py-2 text-xs font-extrabold text-brand shadow-lg backdrop-blur-md dark:bg-slate-900/95 cursor-pointer"
+        >
+          <Minimize2 className="h-3.5 w-3.5" />
+          <span>יציאה ממצב מיקוד</span>
+        </button>
+      )}
+
+      {/* Clean Desktop Sidebar (w-[272px], Full Unclipped Title) */}
+      {!zenMode && (
+        <aside className="no-print sticky top-3 m-3 hidden h-[calc(100vh-1.5rem)] w-[272px] shrink-0 flex-col overflow-hidden rounded-[1.75rem] border border-white/70 bg-white/90 shadow-md backdrop-blur-xl lg:flex dark:border-white/10 dark:bg-[#111b2e]/95">
+          <div className="flex items-center gap-3 border-b border-slate-200/80 px-4 py-4 dark:border-white/10">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl btn-brand shadow-xs">
+              <Dna className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[15px] leading-tight font-black tracking-tight">{sc.title}</span>
+                <button
+                  type="button"
+                  onClick={() => setChangelogOpen(true)}
+                  title="מה חדש ב-v3.2 וקיצורי מקלדת (?)"
+                  className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
+                >
+                  v{sc.version}
+                </button>
+              </div>
+              <div className="mt-0.5 text-[11px] font-semibold text-brand">{sc.subtitle}</div>
+            </div>
+          </div>
+
+          <nav className="flex-1 space-y-1.5 px-3 py-4">
+            {navItems.map((item, idx) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  id={`nav-${item.id}`}
+                  type="button"
+                  title={`Alt+${idx + 1}`}
+                  onClick={() => selectTab(item.id)}
+                  className={`flex w-full items-center justify-between rounded-2xl px-4 py-3 text-sm font-bold transition cursor-pointer ${
+                    active
+                      ? "btn-brand shadow-md"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.id === "practice" && data.stats.wrongBankCount > 0 && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                        active ? "bg-white/20 text-white" : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                      }`}
+                    >
+                      {data.stats.wrongBankCount}
+                    </span>
+                  )}
+                  {item.id === "chat" && unreadChat > 0 && (
+                    <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
+                      {unreadChat}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="space-y-2 border-t border-slate-200/80 p-3 dark:border-white/10">
+            <button
+              type="button"
+              onClick={() => setGlossaryOpen(true)}
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <BookMarked className="h-4 w-4 text-brand" />
+                <span>מילון מושגי בגרות</span>
+              </span>
+              <span className="text-[10px] text-slate-400">חיפוש מהיר</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              title={aiDotLabel}
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-700 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Settings className="h-4 w-4 text-brand" />
+                <span>הגדרות מנוע AI</span>
+              </span>
+              <span className={`h-2.5 w-2.5 rounded-full ${aiDotColor}`} title={aiDotLabel} />
+            </button>
+          </div>
+        </aside>
+      )}
+
+      {/* Main Content */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {!zenMode && (
+          <header className="no-print sticky top-3 z-30 mx-3 mt-3 flex items-center justify-between gap-2 rounded-2xl border border-white/70 bg-white/85 px-3 py-2 shadow-sm backdrop-blur-xl sm:mx-6 lg:mr-0 dark:border-white/10 dark:bg-[#111b2e]/90">
+            {/* Right: Active Screen Title */}
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand-soft text-brand lg:hidden">
+                <Dna className="h-4 w-4" />
+              </div>
+              <ActiveIcon className="hidden h-4 w-4 text-brand lg:inline" />
+              <span className="text-xs font-black text-slate-800 sm:text-sm dark:text-white">
+                {activeNav?.label || sc.title}
+              </span>
+            </div>
+
+            {/* Center: Command Search Bar */}
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              title="חיפוש מהיר (Ctrl+K)"
+              className="hidden max-w-sm flex-1 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-brand md:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-400 cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Search className="h-3.5 w-3.5 text-brand" />
+                <span>חיפוש שאלות, מושגים ובגרויות...</span>
+              </span>
+              <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-300" dir="ltr">
+                Ctrl+K
+              </kbd>
+            </button>
+
+            {/* Left: Search (mobile) + Glossary (mobile) + Profile Avatar Pill + Dark Mode + Help + Admin */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="חיפוש מהיר"
+                className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand md:hidden dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
+              >
+                <Search className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setGlossaryOpen(true)}
+                title="מילון מושגים"
+                aria-label="מילון מושגים"
+                className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand lg:hidden dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
+              >
+                <BookMarked className="h-4 w-4" />
+              </button>
+
+              {/* Profile Avatar Pill + Safe Switch Popover */}
+              <div className="relative" ref={profileRef}>
+                <button
+                  type="button"
+                  onClick={() => setProfileMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pr-1 pl-2.5 text-xs font-bold text-slate-800 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-100 cursor-pointer"
+                >
+                  <span className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-black text-white ${avatarColor}`}>
+                    {getInitials(player)}
+                  </span>
+                  <span className="hidden sm:inline">{player}</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                </button>
+
+                {profileMenuOpen && (
+                  <div className="absolute left-0 top-full z-40 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-[#111b2e]">
+                    <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3 dark:border-white/10">
+                      <span className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-black text-white ${avatarColor}`}>
+                        {getInitials(player)}
+                      </span>
+                      <div>
+                        <div className="text-sm font-black">{player}</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {mySubchaptersDone} תתי-פרקים • שיא רצף: {data.stats.bestSurvivalStreak}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Accessibility: Font Size & FX Mute */}
+                    <div className="mt-3 space-y-2.5 border-b border-slate-100 pb-3 dark:border-white/10">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-600 dark:text-slate-300">גודל גופן:</span>
+                        <div className="flex gap-1">
+                          {(
+                            [
+                              { id: "sm", label: "א-" },
+                              { id: "md", label: "א" },
+                              { id: "lg", label: "א+" },
+                            ] as const
+                          ).map((fs) => (
+                            <button
+                              key={fs.id}
+                              type="button"
+                              onClick={() => changeFontScale(fs.id)}
+                              className={`rounded-lg px-2.5 py-1 text-xs font-extrabold cursor-pointer ${
+                                fontScale === fs.id
+                                  ? "btn-brand"
+                                  : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                              }`}
+                            >
+                              {fs.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-600 dark:text-slate-300">צלילים ואנימציות:</span>
+                        <button
+                          type="button"
+                          onClick={toggleMuteFx}
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                        >
+                          {fxMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                          <span>{fxMuted ? "מושתק" : "פעיל"}</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          setZenMode(true);
+                        }}
+                        className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
+                      >
+                        <span>מצב מיקוד נקי (Alt+Z)</span>
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleShareToFriends()}
+                        className="flex w-full items-center justify-between rounded-xl bg-brand-soft px-3 py-1.5 text-xs font-extrabold text-brand hover:opacity-90 cursor-pointer"
+                      >
+                        <span>שתף לחברים (WhatsApp)</span>
+                        <Share2 className="h-3.5 w-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          setTourOpen(true);
+                        }}
+                        className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
+                      >
+                        <span>סיור היכרות מהיר</span>
+                        <HelpCircle className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Explicit Safe User Switch */}
+                    <div className="mt-3">
+                      <div className="mb-1.5 flex items-center gap-1 text-[11px] font-extrabold text-slate-500 dark:text-slate-400">
+                        <UserCheck className="h-3.5 w-3.5" />
+                        <span>החלף משתמש (באישור):</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {data.players
+                          .filter((p) => p !== player)
+                          .map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              onClick={() => void handleSelectPlayerWithConfirm(p)}
+                              className="truncate rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold hover:border-brand dark:border-slate-700 dark:bg-[#172338] cursor-pointer"
+                            >
+                              {p}
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={toggleDarkMode}
+                title={darkMode ? "מצב בהיר" : "מצב כהה"}
+                aria-label="החלף מצב תאורה"
+                className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
+              >
+                {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setChangelogOpen(true)}
+                title="עזרה, קיצורים ומה חדש ב-v3.2 (?)"
+                aria-label="עזרה ומה חדש"
+                className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAdminOpen(true)}
+                title="כניסת מנהל (Ctrl+M)"
+                aria-label="כניסת מנהל"
+                className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-400 transition hover:border-indigo-400 hover:text-indigo-600 dark:border-slate-700 dark:bg-[#172338] dark:text-slate-400 dark:hover:text-indigo-300 cursor-pointer"
+              >
+                <Lock className="h-4 w-4" />
+              </button>
+            </div>
+          </header>
+        )}
+
+        <main className={`mx-auto w-full flex-1 p-4 pb-24 sm:p-6 lg:pb-8 ${zenMode ? "max-w-5xl pt-14" : "max-w-6xl"}`}>
+          {isOffline && (
+            <div className="no-print mb-4 flex items-center gap-2 rounded-2xl border border-amber-300 bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-900 dark:text-amber-200">
+              <WifiOff className="h-4 w-4 shrink-0" />
+              <span>אין כרגע חיבור לאינטרנט — סיכומים וכרטיסיות שנשמרו במכשיר ממשיכים לעבוד כרגיל.</span>
+            </div>
+          )}
+
+          {sc.announcement && !zenMode && (
+            <div className="no-print mb-4 flex items-center gap-2 rounded-2xl border border-brand bg-brand-soft px-4 py-2.5 text-xs font-bold text-brand">
+              <Megaphone className="h-4 w-4 shrink-0" />
+              <span>{sc.announcement}</span>
+            </div>
+          )}
+
+          {activeTab === "home" && (
+            <HomeTab
+              data={data}
+              player={player}
+              onStartUnit={(unitId, subchapterId) => {
+                setPracticeLaunch({ section: "smart", unitId, subchapterId });
+                selectTab("practice");
+              }}
+              onStartSprint={() => {
+                setPracticeLaunch({ section: "smart", sprint: true });
+                selectTab("practice");
+              }}
+              onNavigateTab={(t) => selectTab(t)}
+              onDataChanged={() => fetchBootstrap(player)}
+            />
+          )}
+
+          {activeTab === "practice" && (
+            <PracticeHub
+              data={data}
+              player={player}
+              launchConfig={practiceLaunch}
+              onClearLaunch={() => setPracticeLaunch(null)}
+              onDataChanged={() => fetchBootstrap(player)}
+              onGoToChat={() => selectTab("chat")}
+            />
+          )}
+
+          {activeTab === "summaries" && (
+            <SummariesModule player={player} onQuestionsGenerated={() => fetchBootstrap(player)} />
+          )}
+
+          {activeTab === "tutor" && (
+            <TutorAndLabsTab
+              aiConfigured={data.aiConfigured}
+              labsEnabled={sc.featureFlags.labs}
+              onQuestionSaved={() => fetchBootstrap(player)}
+              player={player}
+              units={data.units}
+            />
+          )}
+
+          {activeTab === "chat" && sc.featureFlags.chat && (
+            <GroupChatTab data={data} player={player} onJoinLiveRoom={handleJoinLiveRoom} />
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Navigation Bar with Safe Area & Unread Badge */}
+      {!zenMode && (
+        <nav className="no-print pb-safe-nav fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 pt-2 backdrop-blur-md lg:hidden dark:border-white/10 dark:bg-[#111b2e]/95">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => selectTab(item.id)}
+                className={`relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-2.5 py-1 text-[10px] font-extrabold ${
+                  active ? "text-brand" : "text-slate-500 dark:text-slate-400"
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+                <span>{item.shortLabel}</span>
+                {item.id === "chat" && unreadChat > 0 && (
+                  <span className="absolute top-0.5 right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white tabular-nums">
+                    {unreadChat}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      {/* Floating Scratchpad & Back to Top */}
+      {!zenMode && <FloatingScratchpad player={player} />}
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          title="חזרה לראש הדף"
+          aria-label="חזרה לראש הדף"
+          className="fixed bottom-16 left-4 z-30 rounded-full border border-slate-300 bg-white/90 p-2.5 text-slate-700 shadow-lg backdrop-blur-xs hover:border-brand dark:border-slate-700 dark:bg-[#111b2e]/90 dark:text-slate-200 cursor-pointer"
+        >
+          <ArrowUp className="h-4 w-4" />
+        </button>
+      )}
+
+      {/* Modals */}
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onSettingsChanged={async () => {
+          await fetchBootstrap(player);
+          await refreshAiStatus();
+        }}
+      />
+      <QuickSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onJump={(tab, unitId) => {
+          if (tab === "practice" && unitId) {
+            setPracticeLaunch({ section: "smart", unitId });
+          }
+          selectTab(tab);
+        }}
+      />
+      <AdminPanel open={adminOpen} onClose={() => setAdminOpen(false)} onChanged={() => void fetchBootstrap(player)} />
+      <WelcomeTourModal open={tourOpen} onClose={() => setTourOpen(false)} />
+      <GlossaryDrawerModal open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
+      <ChangelogAndHelpModal open={changelogOpen} onClose={() => setChangelogOpen(false)} />
+    </div>
+  );
+}

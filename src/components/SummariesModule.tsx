@@ -1,0 +1,958 @@
+"use client";
+import { aiFetch } from "@/lib/ai-client";
+import MiniMarkdown from "./MiniMarkdown";
+import { downloadAsWordDoc } from "@/lib/guyai-links";
+
+import React, { useEffect, useState } from "react";
+import {
+  FileText,
+  Upload,
+  Eye,
+  Download,
+  Sparkles,
+  Trash2,
+  X,
+  Loader2,
+  BookMarked,
+  CheckCircle2,
+  FlaskConical,
+  Layers,
+  LineChart,
+} from "lucide-react";
+import { CAMPUS_IL_UNITS, getUnitById } from "@/lib/curriculum";
+import { COMMAND_WORDS } from "@/lib/bagrut-guide";
+import { BAGRUT_PHRASING_BANK } from "@/lib/phrasing-bank";
+import { SummaryItem } from "@/types/app";
+import BioText from "./BioText";
+import { useUiFeedback } from "./UiFeedback";
+
+interface SummariesModuleProps {
+  player: string;
+  onQuestionsGenerated: () => Promise<void>;
+}
+
+export default function SummariesModule({ player, onQuestionsGenerated }: SummariesModuleProps) {
+  const { toast, confirm } = useUiFeedback();
+  const [subTab, setSubTab] = useState<"library" | "cheatsheet" | "generator" | "phrasing">("library");
+  const [phrasingTopic, setPhrasingTopic] = useState<string>("הכל");
+  const [quizBlankMode, setQuizBlankMode] = useState(false);
+  const [revealedBlanks, setRevealedBlanks] = useState<Record<string, boolean>>({});
+  const [genUnits, setGenUnits] = useState<number[]>([4]);
+  const [genTopic, setGenTopic] = useState("");
+  const [genStyle, setGenStyle] = useState<"full" | "cheatsheet" | "compare" | "qa">("full");
+  const [genMarkdown, setGenMarkdown] = useState("");
+  const [genBusy, setGenBusy] = useState(false);
+  const [savingGen, setSavingGen] = useState(false);
+
+  const handleGenerateSummary = async () => {
+    setGenBusy(true);
+    setStatusBanner(null);
+    try {
+      const res = await aiFetch("/api/ai/solve", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "generate_summary",
+          unitIds: genUnits.length > 0 ? genUnits : [4],
+          topic: genTopic,
+          style: genStyle,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "שגיאה ביצירת הסיכום.");
+      setGenMarkdown(json.markdown || "");
+    } catch (err) {
+      setStatusBanner({ type: "err", text: err instanceof Error ? err.message : "שגיאה ביצירת סיכום." });
+    } finally {
+      setGenBusy(false);
+    }
+  };
+
+  const handleSaveGeneratedToLibrary = async () => {
+    if (!genMarkdown.trim()) return;
+    setSavingGen(true);
+    try {
+      const unitLabel = genUnits.length === 1 ? `יחידה ${genUnits[0]}` : `יחידות ${genUnits.join(",")}`;
+      const title = genTopic.trim() ? `${genTopic.trim()} (${unitLabel})` : `סיכום AI – ${unitLabel}`;
+      const file = new File([genMarkdown], `summary-ai-${Date.now()}.md`, { type: "text/markdown" });
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("title", title);
+      fd.append("unitId", String(genUnits.length === 1 ? genUnits[0] : 0));
+      fd.append("uploaderName", player);
+      const res = await fetch("/api/summaries", { method: "POST", body: fd });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "שמירת הסיכום נכשלה.");
+      setStatusBanner({ type: "ok", text: `הסיכום "${title}" נשמר בספרייה! כעת ניתן ללחוץ "נתח והוסף שאלות לחידונים".` });
+      await loadSummaries();
+      setSubTab("library");
+    } catch (err) {
+      setStatusBanner({ type: "err", text: err instanceof Error ? err.message : "שגיאה בשמירה." });
+    } finally {
+      setSavingGen(false);
+    }
+  };
+  const [summaries, setSummaries] = useState<SummaryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filterUnit, setFilterUnit] = useState<number>(0);
+
+  // Upload state
+  const [uploadTitle, setUploadTitle] = useState("");
+  const [uploadUnitId, setUploadUnitId] = useState<number>(0);
+  const [uploadSubchapterId, setUploadSubchapterId] = useState<string>("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+
+  // Viewer modal state
+  const [viewingSummary, setViewingSummary] = useState<SummaryItem | null>(null);
+  const [textPreview, setTextPreview] = useState<string>("");
+
+  // AI generation from file state
+  const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const loadSummaries = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/summaries");
+      const json = await res.json();
+      if (res.ok) setSummaries(json.summaries || []);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadSummaries();
+  }, []);
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uploadFile) {
+      setStatusBanner({ type: "err", text: "יש לבחור קובץ (PDF, TXT, MD או תמונה)." });
+      return;
+    }
+
+    setUploading(true);
+    setStatusBanner(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", uploadFile);
+      formData.append("unitId", String(uploadUnitId));
+      if (uploadSubchapterId) formData.append("subchapterId", uploadSubchapterId);
+      formData.append("title", uploadTitle.trim());
+      formData.append("uploaderName", player);
+
+      const res = await fetch("/api/summaries", {
+        method: "POST",
+        body: formData,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "שגיאה בהעלאת הקובץ.");
+
+      setUploadTitle("");
+      setUploadSubchapterId("");
+      setUploadFile(null);
+      setStatusBanner({ type: "ok", text: `הסיכום "${json.summary.title}" הועלה. ה-AI מנתח אותו...` });
+      await loadSummaries();
+      await ingestSummary(json.summary);
+    } catch (err) {
+      setStatusBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "שגיאה בהעלאה.",
+      });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleOpenViewer = async (item: SummaryItem) => {
+    setViewingSummary(item);
+    setTextPreview("");
+    if (
+      item.mimeType.startsWith("text/") ||
+      item.originalFilename.endsWith(".txt") ||
+      item.originalFilename.endsWith(".md")
+    ) {
+      try {
+        const res = await fetch(item.fileUrl);
+        setTextPreview(await res.text());
+      } catch {
+        setTextPreview("שגיאה בטעינת תוכן הטקסט.");
+      }
+    }
+  };
+
+  const ingestSummary = async (item: Pick<SummaryItem, "id" | "title">) => {
+    setGeneratingId(item.id);
+    try {
+      const res = await aiFetch("/api/ai/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ summaryId: item.id }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "ניתוח הסיכום נכשל.");
+      setStatusBanner({
+        type: "ok",
+        text: `ה-AI ניתח את \"${item.title}\": נוספו ${json.addedQuestions} שאלות לחידונים ו-${json.addedCards} כרטיסיות מושגים.`,
+      });
+      await loadSummaries();
+      await onQuestionsGenerated();
+    } catch (err) {
+      setStatusBanner({ type: "err", text: err instanceof Error ? err.message : "שגיאה בניתוח הסיכום." });
+    } finally {
+      setGeneratingId(null);
+    }
+  };
+
+  const handleGenerateQuestionsFromSummary = (item: SummaryItem) => ingestSummary(item);
+
+  const handleDeleteSummary = async (id: string) => {
+    const ok = await confirm({
+      title: "מחיקת סיכום",
+      message: "האם למחוק סיכום זה מהספרייה המשותפת?",
+      confirmLabel: "מחק",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await fetch(`/api/summaries/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        setSummaries((prev) => prev.filter((s) => s.id !== id));
+        await onQuestionsGenerated();
+        toast("הסיכום הוסר מהספרייה", "info");
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const filteredSummaries =
+    filterUnit === 0 ? summaries : summaries.filter((s) => s.unitId === filterUnit);
+
+  return (
+    <div className="space-y-6">
+      {/* Header + Tabs */}
+      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:flex-row lg:items-center lg:justify-between dark:border-white/10 dark:bg-[#111b2e]">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+            ספריית סיכומים, ניסוחים מנצחים וטבלאות לבגרות
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            סיכומי קבוצה משותפים, יצירת שאלות AI ישירות מסיכום, בנק 25 תבניות הניסוח המנצחות ודף מרוכז לבגרות.
+          </p>
+        </div>
+
+        <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-[#172338]">
+          <button
+            id="tab-summaries-library"
+            type="button"
+            onClick={() => setSubTab("library")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+              subTab === "library"
+                ? "btn-brand shadow-xs"
+                : "text-slate-600 dark:text-slate-300"
+            }`}
+          >
+            <FileText className="h-4 w-4" />
+            <span>ספריית סיכומים ({summaries.length})</span>
+          </button>
+          <button
+            id="tab-phrasing-bank"
+            type="button"
+            onClick={() => setSubTab("phrasing")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+              subTab === "phrasing"
+                ? "btn-brand shadow-xs"
+                : "text-slate-600 dark:text-slate-300"
+            }`}
+          >
+            <BookMarked className="h-4 w-4" />
+            <span>בנק הניסוחים (25)</span>
+          </button>
+          <button
+            id="tab-summary-generator"
+            type="button"
+            onClick={() => setSubTab("generator")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+              subTab === "generator"
+                ? "btn-brand shadow-xs"
+                : "text-slate-600 dark:text-slate-300"
+            }`}
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>מחולל סיכומים (AI)</span>
+          </button>
+          <button
+            id="tab-bagrut-cheatsheet"
+            type="button"
+            onClick={() => setSubTab("cheatsheet")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+              subTab === "cheatsheet"
+                ? "btn-brand shadow-xs"
+                : "text-slate-600 dark:text-slate-300"
+            }`}
+          >
+            <Layers className="h-4 w-4" />
+            <span>טבלאות וגרפים</span>
+          </button>
+        </div>
+      </div>
+
+      {statusBanner && (
+        <div
+          className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium ${
+            statusBanner.type === "ok"
+              ? "border-emerald-300 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
+              : "border-rose-300 bg-rose-500/15 text-rose-800 dark:text-rose-200"
+          }`}
+        >
+          {statusBanner.type === "ok" && <CheckCircle2 className="h-4 w-4 shrink-0" />}
+          <span>{statusBanner.text}</span>
+        </div>
+      )}
+
+      {subTab === "phrasing" && (() => {
+        const topics = ["הכל", ...Array.from(new Set(BAGRUT_PHRASING_BANK.map((p) => p.topic)))];
+        const items =
+          phrasingTopic === "הכל"
+            ? BAGRUT_PHRASING_BANK
+            : BAGRUT_PHRASING_BANK.filter((p) => p.topic === phrasingTopic);
+
+        const renderTemplateText = (itemId: string, tpl: string, blanks: string[]) => {
+          if (!quizBlankMode || blanks.length === 0) {
+            return <BioText text={tpl} />;
+          }
+          const rx = new RegExp(`(${blanks.map((b) => b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+          const parts = tpl.split(rx);
+          return (
+            <span>
+              {parts.map((part, idx) => {
+                if (!blanks.includes(part)) {
+                  return <BioText key={idx} text={part} enableGlossary={false} />;
+                }
+                const key = `${itemId}-${idx}`;
+                const shown = Boolean(revealedBlanks[key]);
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setRevealedBlanks((p) => ({ ...p, [key]: !p[key] }))}
+                    className={`mx-1 inline-block rounded-lg border px-2 py-0.5 text-xs font-extrabold transition cursor-pointer ${
+                      shown
+                        ? "border-emerald-400 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
+                        : "border-dashed border-brand bg-brand-soft text-brand hover:opacity-80"
+                    }`}
+                  >
+                    {shown ? part : "לחץ לגילוי מונח..."}
+                  </button>
+                );
+              })}
+            </span>
+          );
+        };
+
+        return (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
+              <div className="flex flex-wrap gap-1.5">
+                {topics.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setPhrasingTopic(t)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-extrabold cursor-pointer ${
+                      phrasingTopic === t
+                        ? "btn-brand"
+                        : "border border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300"
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuizBlankMode((v) => !v);
+                  setRevealedBlanks({});
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer ${
+                  quizBlankMode
+                    ? "bg-amber-600 text-white"
+                    : "border border-brand bg-brand-soft text-brand"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{quizBlankMode ? "מצב בחן אותי פעיל (חזור לתצוגה רגילה)" : "בחן אותי (השלם את החסר)"}</span>
+              </button>
+            </div>
+
+            {/* Command-Verb Decoder ("מפענח מילות הוראה לבגרות") */}
+            <div className="rounded-2xl border border-teal-200/80 bg-brand-soft p-4 dark:border-teal-800/60">
+              <div className="text-xs font-black text-brand">🔍 מפענח מילות הוראה בבגרות — מה בודק המעריך?</div>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {COMMAND_WORDS.map((cw) => (
+                  <div key={cw.word} className="rounded-xl bg-white/90 p-2.5 text-[11px] dark:bg-slate-900/90">
+                    <div className="font-black text-brand">{cw.word}</div>
+                    <p className="mt-0.5 font-semibold text-slate-700 dark:text-slate-200">{cw.meaning}</p>
+                    <p className="mt-0.5 text-[10px] text-teal-700 dark:text-teal-300">📌 {cw.example}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              {items.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111b2e]"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-lg bg-brand-soft px-2.5 py-0.5 text-[11px] font-extrabold text-brand">
+                        {item.topic} • יחידה {item.unitId}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(item.template);
+                          toast("תבנית הניסוח הועתקה!", "success");
+                        }}
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:border-brand hover:text-brand dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                      >
+                        העתק תבנית
+                      </button>
+                    </div>
+                    <h3 className="mt-2.5 text-sm font-black text-slate-900 dark:text-white">{item.title}</h3>
+                    <div className="mt-2 max-w-[72ch] text-sm leading-7 text-slate-700 dark:text-slate-300">
+                      {renderTemplateText(item.id, item.template, item.blanks)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
+      {subTab === "generator" && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
+          <h2 className="flex items-center gap-2 text-base font-extrabold">
+            <Sparkles className="h-4 w-4 text-teal-600" />
+            <span>מחולל סיכומים חכם לבגרות (בסגנון GuyAI)</span>
+          </h2>
+          <p className="text-xs text-slate-500">
+            בחר יחידות קמפוס IL, סגנון ונושא ממוקד – ה-AI יבנה סיכום מסודר (כולל שילוב הדגשים מהסיכומים שהעלית) שניתן לשמור ישר לספרייה או לייצא ל-Word.
+          </p>
+
+          <div className="flex flex-wrap gap-1.5">
+            {CAMPUS_IL_UNITS.map((u) => {
+              const active = genUnits.includes(u.id);
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() =>
+                    setGenUnits((prev) =>
+                      prev.includes(u.id) ? prev.filter((x) => x !== u.id) : [...prev, u.id].sort((a, b) => a - b)
+                    )
+                  }
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    active
+                      ? "bg-teal-600 text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  {u.id}. {u.shortTitle}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <input
+              type="text"
+              value={genTopic}
+              onChange={(e) => setGenTopic(e.target.value)}
+              placeholder="מיקוד אופציונלי (למשל: דנטורציה וגורם מגביל)"
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm sm:col-span-2 dark:border-slate-700 dark:bg-slate-900"
+            />
+            <select
+              aria-label="סגנון סיכום"
+              value={genStyle}
+              onChange={(e) => setGenStyle(e.target.value as "full" | "cheatsheet" | "compare" | "qa")}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="full">סיכום מלא לבגרות</option>
+              <option value="cheatsheet">דף מושגים מרוכז בעמוד אחד</option>
+              <option value="compare">טבלת השוואה מסודרת</option>
+              <option value="qa">שאלות ותשובות לחזרה פעילה</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            disabled={genBusy}
+            onClick={handleGenerateSummary}
+            className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-extrabold text-white hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+          >
+            {genBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            <span>{genBusy ? "יוצר סיכום..." : "צור סיכום עם AI"}</span>
+          </button>
+
+          {genMarkdown && (
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/60">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => void navigator.clipboard.writeText(genMarkdown)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800 cursor-pointer"
+                >
+                  העתק טקסט
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadAsWordDoc(`summary-u${genUnits.join("-")}.doc`, genTopic || "סיכום ביולוגיה", genMarkdown)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" /> הורד Word (.doc)
+                </button>
+                <button
+                  type="button"
+                  disabled={savingGen}
+                  onClick={handleSaveGeneratedToLibrary}
+                  className="rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {savingGen ? "שומר..." : "שמור לספריית הסיכומים"}
+                </button>
+              </div>
+              <div className="rounded-xl bg-white p-4 text-sm leading-relaxed dark:bg-slate-950">
+                <MiniMarkdown text={genMarkdown} />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 1: SUMMARIES LIBRARY                                          */}
+      {/* ================================================================= */}
+      {subTab === "library" && (
+        <div className="space-y-6">
+          {/* Upload Box */}
+          <form
+            onSubmit={handleUpload}
+            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#111c2e]"
+          >
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+              <Upload className="h-4 w-4 text-teal-600" />
+              <span>העלאת סיכום חדש (PDF, TXT, MD או תמונה)</span>
+            </h2>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  כותרת הסיכום
+                </label>
+                <input
+                  type="text"
+                  value={uploadTitle}
+                  onChange={(e) => setUploadTitle(e.target.value)}
+                  placeholder="למשל: סיכום אנזימים – שיעור 4"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  יחידת לימוד
+                </label>
+                <select
+                  value={uploadUnitId}
+                  onChange={(e) => { setUploadUnitId(Number(e.target.value)); setUploadSubchapterId(""); }}
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <option value={0}>כל היחידות – זיהוי אוטומטי (מומלץ לסיכום כולל)</option>
+                  {["cell", "human", "ecology", "deepening"].map((cid) => {
+                    const cUnits = CAMPUS_IL_UNITS.filter((u) => u.courseId === cid);
+                    const cTitle = cid === "cell" ? "התא (1–12)" : cid === "human" ? "גוף האדם (101–108)" : cid === "ecology" ? "אקולוגיה (201–206)" : "נושאי העמקה (301–323)";
+                    return (
+                      <optgroup key={cid} label={cTitle}>
+                        {cUnits.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            יחידה {u.id}: {u.shortTitle}
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  קובץ (עד 15MB)
+                </label>
+                <input
+                  type="file"
+                  accept=".pdf,.txt,.md,.png,.jpg,.jpeg,.webp"
+                  onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs file:ml-2 file:rounded-lg file:border-0 file:bg-teal-700 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-white dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={uploading || !uploadFile}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-50 cursor-pointer"
+                >
+                  {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                  <span>{uploading ? "מעלה..." : `העלה כ-${player}`}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {/* Filter Strip */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-slate-500">סינון לפי יחידה:</span>
+            <button
+              type="button"
+              onClick={() => setFilterUnit(0)}
+              className={`rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                filterUnit === 0
+                  ? "bg-slate-900 text-white dark:bg-teal-600"
+                  : "bg-white text-slate-600 border border-slate-200 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300"
+              }`}
+            >
+              הכול ({summaries.length})
+            </button>
+            {CAMPUS_IL_UNITS.map((u) => {
+              const cnt = summaries.filter((s) => s.unitId === u.id).length;
+              if (cnt === 0) return null;
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => setFilterUnit(u.id)}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                    filterUnit === u.id
+                      ? "bg-teal-700 text-white"
+                      : "bg-white text-slate-600 border border-slate-200 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300"
+                  }`}
+                >
+                  יח׳ {u.id} ({cnt})
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Summaries Grid */}
+          {loading ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-44 animate-pulse rounded-2xl border border-slate-200 bg-white/80 p-4 dark:border-white/10 dark:bg-[#111b2e]" />
+              ))}
+            </div>
+          ) : filteredSummaries.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-10 text-center dark:border-slate-700 dark:bg-[#111c2e]/50">
+              <FileText className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
+              <h3 className="mt-3 text-base font-bold text-slate-800 dark:text-slate-200">
+                אין עדיין סיכומים בספרייה
+              </h3>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                העלה סיכום PDF, תמונה או טקסט למעלה — וה-AI ינתח אותו וייצור שאלות וכרטיסיות מותאמות לחידונים של יחידות 1–4. אפשר גם להניח קבצים בתיקיית content/summaries.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {filteredSummaries.map((item) => {
+                const unit = getUnitById(item.unitId);
+                return (
+                  <div
+                    key={item.id}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#111c2e]"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="rounded-md bg-teal-50 px-2 py-0.5 text-[11px] font-bold text-teal-800 dark:bg-teal-950/60 dark:text-teal-300">
+                          {item.unitId === 0 ? "כל היחידות (זיהוי אוטומטי)" : `יחידה ${item.unitId}: ${unit?.shortTitle}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSummary(item.id)}
+                          title="מחק סיכום"
+                          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <h3 className="mt-2 text-base font-bold text-slate-900 dark:text-white">
+                        {item.title}
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        הועלה ע״י <strong>{item.uploaderName}</strong> •{" "}
+                        {(item.sizeBytes / 1024).toFixed(0)} KB
+                      </p>
+                    </div>
+
+                    <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                      <button
+                        type="button"
+                        disabled={generatingId === item.id}
+                        onClick={() => handleGenerateQuestionsFromSummary(item)}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60 cursor-pointer"
+                      >
+                        {generatingId === item.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {generatingId === item.id
+                            ? "מפיק שאלות מהקובץ..."
+                            : item.ingested ? "נתח שוב והוסף שאלות" : "נתח והוסף שאלות לחידונים"}
+                        </span>
+                      </button>
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenViewer(item)}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>צפייה</span>
+                        </button>
+                        <a
+                          href={`${item.fileUrl}?download=1`}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>הורדה</span>
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 2: BUILT-IN BAGRUT CHEAT SHEETS                               */}
+      {/* ================================================================= */}
+      {subTab === "cheatsheet" && (
+        <div className="space-y-6">
+          {/* Table 1: Lab Indicators */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
+            <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-white">
+              <FlaskConical className="h-5 w-5 text-teal-600" />
+              <span>1. טבלת אינדיקטורים במעבדה (יחידה 2)</span>
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-right text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                    <th className="p-3">אינדיקטור</th>
+                    <th className="p-3">חומר מזוהה</th>
+                    <th className="p-3">צבע שלילי (התחלתי)</th>
+                    <th className="p-3">תוצאה חיובית</th>
+                    <th className="p-3">תנאי מעבדה / הערת בגרות</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs dark:divide-slate-800">
+                  <tr>
+                    <td className="p-3 font-bold">תמיסת יוד (לוגול)</td>
+                    <td className="p-3">עמילן (רב-סוכר)</td>
+                    <td className="p-3">חום-צהוב / כתום</td>
+                    <td className="p-3 font-bold text-indigo-700 dark:text-indigo-300">כחול-שחור כהה</td>
+                    <td className="p-3">ללא צורך בחימום. לא מזהה גלוקוז או סוכרוז!</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold">תמיסת בנדיקט</td>
+                    <td className="p-3">חד-סוכרים (כגון גלוקוז) וסוכרים מחזרים</td>
+                    <td className="p-3">תכלת / כחול צלול</td>
+                    <td className="p-3 font-bold text-orange-600 dark:text-orange-400">ירוק ← צהוב ← כתום-אדום לבנים</td>
+                    <td className="p-3">חובה לחמם באמבט מים רותחים (~80–100°C)! סוכרוז אינו מגיב.</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold">תמיסת ביורט</td>
+                    <td className="p-3">חלבונים (קשרים פפטידיים)</td>
+                    <td className="p-3">תכלת בהיר</td>
+                    <td className="p-3 font-bold text-fuchsia-700 dark:text-fuchsia-300">סגול</td>
+                    <td className="p-3">ללא חימום. מזהה גם אנזימים חלבוניים (גם אחרי דנטורציה!).</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold">פנול אדום / מי סיד צלולים</td>
+                    <td className="p-3">פחמן דו-חמצני (CO₂) / סביבה חומצית</td>
+                    <td className="p-3">פנול: אדום-ורוד | מי סיד: צלול</td>
+                    <td className="p-3 font-bold text-amber-600 dark:text-amber-400">פנול: צהוב | מי סיד: עכור לבן</td>
+                    <td className="p-3">CO₂ מתמוסס במים לחומצה פחמתית ומוריד את ה-pH.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Table 2: Membrane Transport */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
+            <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-white">
+              <Layers className="h-5 w-5 text-teal-600" />
+              <span>2. השוואת מנגנוני מעבר דרך קרום התא (יחידה 3)</span>
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-right text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                    <th className="p-3">מנגנון מעבר</th>
+                    <th className="p-3">כיוון ביחס למפל הריכוזים</th>
+                    <th className="p-3">צריכת ATP</th>
+                    <th className="p-3">תיווך חלבוני קרום</th>
+                    <th className="p-3">דוגמאות אופייניות</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs dark:divide-slate-800">
+                  <tr>
+                    <td className="p-3 font-bold">דיפוזיה פשוטה</td>
+                    <td className="p-3">במורד המפל (מגבוה לנמוך)</td>
+                    <td className="p-3 text-emerald-700 dark:text-emerald-400 font-semibold">לא (סביל)</td>
+                    <td className="p-3">לא (ישירות דרך שכבת הפוספוליפידים)</td>
+                    <td className="p-3">O₂, CO₂, מולקולות קטנות ולא-טעונות / מסיסות בשומן</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold">דיפוזיה מזורזת (תעלות ונשאים)</td>
+                    <td className="p-3">במורד המפל (מגבוה לנמוך)</td>
+                    <td className="p-3 text-emerald-700 dark:text-emerald-400 font-semibold">לא (סביל)</td>
+                    <td className="p-3">כן – תעלות / נשאים ספציפיים (יש רוויה!)</td>
+                    <td className="p-3">גלוקוז, חומצות אמינו, יונים (דרך תעלות), מים (אקוופורינים)</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold">העברה פעילה (משאבות)</td>
+                    <td className="p-3 font-semibold text-amber-700 dark:text-amber-400">נגד המפל (מנמוך לגבוה)</td>
+                    <td className="p-3 font-bold text-rose-600 dark:text-rose-400">כן (דורש נשימה תאית!)</td>
+                    <td className="p-3">כן – משאבות חלבוניות ייחודיות</td>
+                    <td className="p-3">משאבת נתרן-אשלגן (Na⁺/K⁺), קליטת מינרלים ביונקות שורש</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold">אנדוציטוזה ואקסוציטוזה</td>
+                    <td className="p-3">אינו תלוי במפל ריכוזים</td>
+                    <td className="p-3 font-bold text-rose-600 dark:text-rose-400">כן</td>
+                    <td className="p-3">שלפוחיות קרומיות (איחוי/התקפלות קרום)</td>
+                    <td className="p-3">הפרשת אינסולין, אנזימי עיכול, בליעת חיידקים (פגוציטוזה)</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Table 3: Graph Reading Rules */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
+            <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-white">
+              <LineChart className="h-5 w-5 text-teal-600" />
+              <span>3. כללי ברזל לקריאת גרפים בבגרות (הבחנה קריטית ביחידה 4)</span>
+            </h2>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 dark:border-teal-900/70 dark:bg-teal-950/20">
+                <h3 className="text-sm font-extrabold text-teal-900 dark:text-teal-300">
+                  סוג א׳: ציר Y = קצב תגובה | ציר X = ריכוז סובסטרט
+                </h3>
+                <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                  <li>• <strong>חלק עולה:</strong> ריכוז הסובסטרט הוא הגורם המגביל (עדיין יש אתרים פעילים פנויים).</li>
+                  <li>• <strong>חלק אופקי (התיישרות):</strong> התגובה <strong>ממשיכה בקצב מרבי קבוע!</strong> היא לא נעצרה!</li>
+                  <li>• <strong>הסיבה להתיישרות:</strong> רוויה — כל מולקולות האנזים תפוסות. ריכוז האנזים (או טמפ׳/pH) הפך לגורם המגביל.</li>
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 dark:border-amber-900/70 dark:bg-amber-950/20">
+                <h3 className="text-sm font-extrabold text-amber-900 dark:text-amber-300">
+                  סוג ב׳: ציר Y = כמות תוצר מצטברת | ציר X = זמן
+                </h3>
+                <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                  <li>• <strong>שיפוע העקומה:</strong> מייצג את קצב התגובה בכל רגע. בתחילה השיפוע חד (ריכוז סובסטרט גבוה).</li>
+                  <li>• <strong>חלק אופקי (התיישרות):</strong> קצב התגובה ירד ל-0 — <strong>התגובה נעצרה לחלוטין!</strong></li>
+                  <li>• <strong>הסיבה להתיישרות:</strong> כל הסובסטרט במבחנה אזל והפך לתוצר (מיצוי סובסטרט) — לא בגלל שהאנזים &ldquo;התכלה&rdquo;!</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Inline File Viewer Modal */}
+      {viewingSummary && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setViewingSummary(null);
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setViewingSummary(null);
+          }}
+        >
+          <div className="flex h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#111c2e]">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {viewingSummary.title}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {viewingSummary.originalFilename} • הועלה ע״י {viewingSummary.uploaderName}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`${viewingSummary.fileUrl}?download=1`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>הורד</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setViewingSummary(null)}
+                  aria-label="סגור צפייה"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-auto bg-slate-100 p-4 dark:bg-slate-950">
+              {viewingSummary.mimeType.startsWith("image/") ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={viewingSummary.fileUrl}
+                  alt={viewingSummary.title}
+                  className="mx-auto max-h-full rounded-xl object-contain shadow-sm"
+                />
+              ) : viewingSummary.mimeType.includes("pdf") ? (
+                <iframe
+                  src={viewingSummary.fileUrl}
+                  title={viewingSummary.title}
+                  className="h-full w-full rounded-xl border border-slate-200 bg-white dark:border-slate-800"
+                />
+              ) : textPreview ? (
+                <pre className="mx-auto max-w-3xl whitespace-pre-wrap rounded-xl border border-slate-200 bg-white p-6 font-sans text-sm leading-relaxed text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+                  {textPreview}
+                </pre>
+              ) : (
+                <div className="mx-auto max-w-3xl space-y-3 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="h-4 w-2/3 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-4 w-full animate-pulse rounded bg-slate-100 dark:bg-slate-800/70" />
+                  <div className="h-4 w-5/6 animate-pulse rounded bg-slate-100 dark:bg-slate-800/70" />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
