@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { getPlayersList, readDbAsync, updateDbAsync } from "@/lib/db";
-import { getSupabaseServer, loadChatFromSupabase } from "@/lib/supabase";
+import { getSupabaseServer, insertChatRow, loadChatFromSupabase, logSupabaseError } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
 import { CAMPUS_IL_UNITS } from "@/lib/curriculum";
 import type { ChatMessage, StudySessionState } from "@/types/app";
@@ -207,9 +207,8 @@ export async function POST(req: NextRequest) {
         return item;
       });
 
-      const sb = getSupabaseServer();
-      if (sb) {
-        await sb.from("chat_messages").insert({
+      {
+        await insertChatRow({
           id: digestMsg.id,
           player_name: digestMsg.playerName,
           text: digestMsg.text,
@@ -263,9 +262,8 @@ export async function POST(req: NextRequest) {
       return item;
     });
 
-    const sb = getSupabaseServer();
-    if (sb) {
-      await sb.from("chat_messages").insert({
+    {
+      await insertChatRow({
         id: msg.id,
         player_name: msg.playerName,
         text: msg.text,
@@ -280,7 +278,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, message: msg });
-  } catch {
+  } catch (err) {
+    console.error("[chat] POST failed:", err);
     return NextResponse.json({ error: "שגיאה בשליחת הודעה." }, { status: 400 });
   }
 }
@@ -298,7 +297,10 @@ export async function PATCH(req: NextRequest) {
     });
 
     const sb = getSupabaseServer();
-    if (sb) await sb.from("chat_messages").update({ pinned }).eq("id", id);
+    if (sb) {
+      const { error } = await sb.from("chat_messages").update({ pinned }).eq("id", id);
+      if (error) logSupabaseError("update chat_messages", error);
+    }
 
     return NextResponse.json({ ok: true });
   } catch {
@@ -324,7 +326,10 @@ export async function DELETE(req: NextRequest) {
   if (!removed) return NextResponse.json({ error: "אין הרשאה למחוק הודעה זו." }, { status: 403 });
 
   const sb = getSupabaseServer();
-  if (sb) await sb.from("chat_messages").delete().eq("id", id);
+  if (sb) {
+    const { error } = await sb.from("chat_messages").delete().eq("id", id);
+    if (error) logSupabaseError("delete chat_messages", error);
+  }
 
   return NextResponse.json({ ok: true });
 }

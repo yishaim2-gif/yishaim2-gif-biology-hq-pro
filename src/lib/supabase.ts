@@ -4,28 +4,55 @@ import type { ChatMessage, LiveRoom } from "@/types/app";
 let cachedServerClient: SupabaseClient | null = null;
 let cachedBrowserClient: SupabaseClient | null = null;
 
+/** Strip whitespace, newlines and wrapping quotes that often sneak into Vercel env values. */
+function cleanEnv(v: string | undefined): string {
+  return (v || "").replace(/[\r\n]/g, "").trim().replace(/^["']|["']$/g, "").trim();
+}
+
+function getSupabaseEnv(): { url: string; key: string } | null {
+  const url = cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL).replace(/\/+$/, "").replace(/\/rest\/v1$/, "");
+  const key = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY) || cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  if (!url || !key) return null;
+  return { url, key };
+}
+
 export function isSupabaseConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
-      (process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim())
+  return getSupabaseEnv() !== null;
+}
+
+/** Log a Supabase error loudly so it shows up in Vercel Runtime Logs. */
+export function logSupabaseError(where: string, error: unknown): void {
+  const e = error as { message?: string; code?: string; details?: string; hint?: string } | null;
+  console.error(
+    `[supabase] ${where} FAILED: ${e?.message || String(error)} | code=${e?.code || "-"} | details=${e?.details || "-"} | hint=${e?.hint || "-"}`
   );
 }
 
+/** fetch that never uses the Next.js data cache (otherwise reads return stale data and writes may be deduped). */
+const noStoreFetch: typeof fetch = (input, init) => fetch(input, { ...init, cache: "no-store" });
+
 /** Server-side Supabase client (uses service role key if provided, otherwise anon key). */
 export function getSupabaseServer(): SupabaseClient | null {
-  if (!isSupabaseConfigured()) return null;
   if (cachedServerClient) return cachedServerClient;
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!.trim();
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!.trim();
-  cachedServerClient = createClient(url, key, { auth: { persistSession: false } });
+  const env = getSupabaseEnv();
+  if (!env) return null;
+  try {
+    cachedServerClient = createClient(env.url, env.key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: noStoreFetch },
+    });
+  } catch (err) {
+    logSupabaseError("createClient", err);
+    return null;
+  }
   return cachedServerClient;
 }
 
 /** Browser-side Supabase client for Realtime subscriptions (chat_messages & live_rooms). */
 export function getSupabaseBrowser(): SupabaseClient | null {
   if (typeof window === "undefined") return null;
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const url = cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const key = cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
   if (!url || !key) return null;
   if (cachedBrowserClient) return cachedBrowserClient;
   cachedBrowserClient = createClient(url, key);
@@ -48,10 +75,14 @@ export async function uploadToSupabaseStorage(
       contentType,
       upsert: true,
     });
-    if (error) return null;
+    if (error) {
+      logSupabaseError("storage.upload", error);
+      return null;
+    }
     const { data } = client.storage.from("summaries").getPublicUrl(safePath);
     return data?.publicUrl || null;
-  } catch {
+  } catch (err) {
+    logSupabaseError("select live_rooms (exception)", err);
     return null;
   }
 }
@@ -66,8 +97,13 @@ export async function upsertStateRow(id: string, payload: unknown): Promise<bool
       payload,
       updated_at: new Date().toISOString(),
     });
-    return !error;
-  } catch {
+    if (error) {
+      logSupabaseError(`upsert biohq_state[${id}]`, error);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    logSupabaseError(`upsert biohq_state[${id}] (exception)`, err);
     return false;
   }
 }
@@ -77,9 +113,11 @@ export async function loadStateRow<T>(id: string): Promise<T | null> {
   if (!client) return null;
   try {
     const { data, error } = await client.from("biohq_state").select("payload").eq("id", id).maybeSingle();
+    if (error) logSupabaseError(`select biohq_state[${id}]`, error);
     if (error || !data?.payload) return null;
     return data.payload as T;
-  } catch {
+  } catch (err) {
+    logSupabaseError(`select biohq_state[${id}] (exception)`, err);
     return null;
   }
 }
@@ -94,11 +132,13 @@ export async function listStateRows<T>(prefix: string): Promise<Array<{ id: stri
       .select("id,payload")
       .like("id", `${prefix}%`)
       .limit(500);
+    if (error) logSupabaseError(`list biohq_state[${prefix}*]`, error);
     if (error || !Array.isArray(data)) return [];
     return data
       .filter((r) => r && typeof r.id === "string" && r.payload)
       .map((r) => ({ id: String(r.id), payload: r.payload as T }));
-  } catch {
+  } catch (err) {
+    logSupabaseError("list biohq_state (exception)", err);
     return [];
   }
 }
@@ -118,10 +158,11 @@ export async function loadChatFromSupabase(): Promise<ChatMessage[] | null> {
     const { data, error } = await client
       .from("chat_messages")
       .select("*")
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
       .limit(120);
+    if (error) logSupabaseError("select chat_messages", error);
     if (error || !Array.isArray(data)) return null;
-    return data.map((r) => ({
+    return data.reverse().map((r) => ({
       id: String(r.id),
       playerName: String(r.player_name || ""),
       text: String(r.text || ""),
@@ -133,8 +174,26 @@ export async function loadChatFromSupabase(): Promise<ChatMessage[] | null> {
       pinned: Boolean(r.pinned),
       createdAt: String(r.created_at || new Date().toISOString()),
     }));
-  } catch {
+  } catch (err) {
+    logSupabaseError("select chat_messages (exception)", err);
     return null;
+  }
+}
+
+/** Insert/upsert a chat row and LOG any error (supabase-js returns {error}, it does not throw). */
+export async function insertChatRow(row: Record<string, unknown>): Promise<boolean> {
+  const client = getSupabaseServer();
+  if (!client) return false;
+  try {
+    const { error } = await client.from("chat_messages").upsert(row);
+    if (error) {
+      logSupabaseError("insert chat_messages", error);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    logSupabaseError("insert chat_messages (exception)", err);
+    return false;
   }
 }
 
@@ -147,6 +206,7 @@ export async function loadLiveRoomsFromSupabase(): Promise<LiveRoom[] | null> {
       .select("*")
       .order("created_at", { ascending: false })
       .limit(20);
+    if (error) logSupabaseError("select live_rooms", error);
     if (error || !Array.isArray(data)) return null;
     return data.map((r) => ({
       id: String(r.id),
@@ -158,7 +218,8 @@ export async function loadLiveRoomsFromSupabase(): Promise<LiveRoom[] | null> {
       status: r.status === "closed" ? "closed" : "open",
       createdAt: String(r.created_at || new Date().toISOString()),
     }));
-  } catch {
+  } catch (err) {
+    logSupabaseError("select live_rooms (exception)", err);
     return null;
   }
 }
