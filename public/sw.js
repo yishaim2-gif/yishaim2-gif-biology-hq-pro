@@ -1,5 +1,5 @@
-const APP_VERSION = "3.3";
-const CACHE_NAME = "biohq-pro-v3.3";
+const APP_VERSION = "3.4";
+const CACHE_NAME = "biohq-pro-v3.4";
 const STATIC_ASSETS = ["/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

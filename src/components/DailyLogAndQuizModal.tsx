@@ -333,6 +333,7 @@ export default function DailyLogAndQuizModal({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               action: "quiz_today_log",
+              playerName: player,
               unitIds: unitsForQuiz,
               subchapterIds: subsForQuiz,
               summaryText: textForQuiz,

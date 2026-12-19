@@ -4,7 +4,16 @@ import crypto from "crypto";
 import fs from "fs";
 import { QuestionDTO, readDbAsync, resolveStoredPath, updateDbAsync } from "@/lib/db";
 import { extractPdfTextFromBuffer, findQuestionText, parseQuestionRef, resolveExamTextIndex } from "@/lib/exam-texts";
-import { getOrderedCourses, getOrderedUnits, getUnitById, getValidUnitIds } from "@/lib/curriculum";
+import {
+  getOrderedCourses,
+  getOrderedUnits,
+  getSubchapterById,
+  getUnitById,
+  getValidUnitIds,
+  resolveStageMatch,
+} from "@/lib/curriculum";
+import { getCellCourseContext } from "@/lib/cell-course-data";
+import { UNSEEN_PARKINSON_12_2 } from "@/lib/open-bank";
 import { buildKnowledgeSystemPrompt } from "@/lib/bagrut-knowledge";
 import {
   ACADEMIC_GUARDRAIL,
@@ -31,6 +40,70 @@ function parseDataUrl(dataUrl?: string | null): InlineAttachment | null {
     mimeType: match[1],
     data: match[2],
   };
+}
+
+function resolvePlayerStageFallback(
+  db: Awaited<ReturnType<typeof readDbAsync>>,
+  body: Record<string, unknown>
+): {
+  targetPlayer: string;
+  savedStage?: { stageText: string; unitId?: number; subchapterId?: string; courseId?: string };
+  unitId: number;
+  subchapterId?: string;
+} {
+  const rawPlayer =
+    (typeof body.playerName === "string" && body.playerName.trim()) ||
+    (typeof body.player === "string" && body.player.trim()) ||
+    "";
+  const targetPlayer = rawPlayer || db.settings.default_player || "דוד מזרחי";
+  const savedStage = db.playerStages?.[targetPlayer];
+
+  const explicitSub = typeof body.subchapterId === "string" ? body.subchapterId.trim() : "";
+  const explicitUnitRaw = Number(body.unitId);
+  const hasExplicitUnit =
+    Number.isInteger(explicitUnitRaw) && explicitUnitRaw > 0 && Boolean(getUnitById(explicitUnitRaw));
+
+  let subchapterId: string | undefined = explicitSub || undefined;
+  let unitId = hasExplicitUnit ? explicitUnitRaw : 0;
+
+  if (subchapterId && !unitId) {
+    const subMatch = getSubchapterById(subchapterId);
+    if (subMatch) unitId = subMatch.unit.id;
+  }
+  if (!unitId && savedStage?.unitId && getUnitById(savedStage.unitId)) {
+    unitId = savedStage.unitId;
+  }
+  if (!subchapterId && savedStage?.subchapterId) {
+    if (!hasExplicitUnit || savedStage.unitId === unitId) {
+      subchapterId = savedStage.subchapterId;
+    }
+  }
+  if (!unitId) unitId = 4;
+
+  return { targetPlayer, savedStage, unitId, subchapterId };
+}
+
+function buildCellKnowledgeBlock(unitId?: number, subchapterId?: string, extraHintText = ""): string {
+  const resolvedSub = subchapterId?.trim() || undefined;
+  const subUnit = resolvedSub ? Number(resolvedSub.split(".")[0]) : NaN;
+  const effectiveUnit =
+    typeof unitId === "number" && unitId >= 1 && unitId <= 12
+      ? unitId
+      : Number.isInteger(subUnit) && subUnit >= 1 && subUnit <= 12
+        ? subUnit
+        : undefined;
+
+  if (!effectiveUnit) return "";
+  let ctx = getCellCourseContext(effectiveUnit, resolvedSub);
+
+  if (
+    resolvedSub === "12.2" ||
+    (effectiveUnit === 12 && /12\.2|פרקינסון|דופמין|תאי גזע|אנסין|substantia/i.test(extraHintText))
+  ) {
+    ctx += `\n\n[נתוני אנסין 12.2 — פרקינסון ותאי גזע (043002 קיץ תשס״ט)]\n• רקע ושיטה: ${UNSEEN_PARKINSON_12_2.background} ${UNSEEN_PARKINSON_12_2.method}\n• ניסוי 1: ${UNSEEN_PARKINSON_12_2.experiment1.keyTakeaway}\n• ניסוי 2: ${UNSEEN_PARKINSON_12_2.experiment2.hypothesisA} | ${UNSEEN_PARKINSON_12_2.experiment2.hypothesisB} | ${UNSEEN_PARKINSON_12_2.experiment2.keyTakeaway}`;
+  }
+
+  return `\n\n${ctx.slice(0, 4600)}`;
 }
 
 async function summaryContext(): Promise<string> {
@@ -63,7 +136,8 @@ async function handlePost(req: NextRequest): Promise<Response> {
     // 1. AUTO-GROWING AI QUESTION GENERATOR (From Unit OR From Uploaded Summary)
     // =========================================================================
     if (action === "generate_questions") {
-      const unitId = Number(body.unitId) || 4;
+      const db = await readDbAsync();
+      const { unitId, subchapterId } = resolvePlayerStageFallback(db, body);
       const unit = getUnitById(unitId);
       if (!unit) {
         return NextResponse.json({ error: "יחידת לימוד לא תקינה." }, { status: 400 });
@@ -72,13 +146,13 @@ async function handlePost(req: NextRequest): Promise<Response> {
       const difficulty: "standard" | "bagrut" = body.difficulty === "bagrut" ? "bagrut" : "standard";
       const focusTopic = typeof body.focusTopic === "string" ? body.focusTopic.trim() : "";
       const summaryId = typeof body.summaryId === "string" ? body.summaryId.trim() : "";
+      const cellKnowledgeBlock = buildCellKnowledgeBlock(unitId, subchapterId, focusTopic);
 
       const parts: GeminiContentPart[] = [];
       let sourceType = "ai";
 
       if (summaryId) {
         sourceType = "summary";
-        const db = await readDbAsync();
         const summary = db.summaries.find((s) => s.id === summaryId);
 
         if (!summary) {
@@ -128,12 +202,14 @@ async function handlePost(req: NextRequest): Promise<Response> {
             ? 'רמת קושי: "מוקש בגרות – גרפים וניסויים" (שאלות חשיבה גבוהה הכוללות תיאור ניסוי, בקרה, משתנה בלתי תלוי/תלוי, גורם מגביל, ניתוח עקומה או מסיחים חכמים הבוחנים הבנה מעמיקה).'
             : 'רמת קושי: "רגיל – קמפוס IL" (שאלות ממוקדות הבוחנות הבנה מדויקת של מושגי היחידה לפי תכנית קמפוס IL).';
 
+        const subInfo = subchapterId ? getSubchapterById(subchapterId)?.subchapter : undefined;
         parts.push({
           text: `צור בדיוק 5 שאלות רב-ברירה חדשות, מקוריות ומדויקות מדעית בעברית לבגרות בביולוגיה 5 יח"ל (שאלון 043381).
 יחידת לימוד: יחידה ${unit.id} – ${unit.title}.
+${subInfo ? `תת-פרק ממוקד: ${subInfo.id} – ${subInfo.title}.` : ""}
 נושאי ליבה ביחידה: ${unit.focusTopics.join(", ")}.
 ${focusTopic ? `מיקוד ספציפי מבוקש: ${focusTopic}` : ""}
-${diffInstruction}
+${diffInstruction}${cellKnowledgeBlock}
 
 החזר אך ורק מערך JSON תקין במבנה הבא (ללא טקסט נוסף):
 [
@@ -149,7 +225,7 @@ ${diffInstruction}
 
       if (summaryId) {
         parts.push({
-          text: `החזר אך ורק מערך JSON תקין של 5 שאלות במבנה הבא:
+          text: `${cellKnowledgeBlock}\n\nהחזר אך ורק מערך JSON תקין של 5 שאלות במבנה הבא:
 [
   {
     "question": "נוסח השאלה המלא בעברית",
@@ -163,7 +239,7 @@ ${diffInstruction}
 
       const aiRes = await callGemini({
         apiKeyOverride,
-        systemInstruction: `${ACADEMIC_GUARDRAIL}\nהקפד על דיוק ביולוגי מוחלט. אל תיצור שתי תשובות נכונות באותה שאלה. ודא ש-correctIndex הוא מספר שלם בין 0 ל-3 התואם במדויק לתשובה הנכונה.`,
+        systemInstruction: `${ACADEMIC_GUARDRAIL}\nהקפד על דיוק ביולוגי מוחלט לפי תכנית קמפוס IL ושאלון 043381. אל תיצור שתי תשובות נכונות באותה שאלה. ודא ש-correctIndex הוא מספר שלם בין 0 ל-3 התואם במדויק לתשובה הנכונה.`,
         contents: [{ role: "user", parts }],
         jsonMode: true,
         temperature: 0.45,
@@ -183,6 +259,7 @@ ${diffInstruction}
       const savedQuestions: QuestionDTO[] = validated.map((q) => ({
         id: `${sourceType}-${unitId}-${crypto.randomBytes(5).toString("hex")}`,
         unitId,
+        subchapterId,
         question: q.question,
         options: [...q.options],
         correctIndex: q.correctIndex,
@@ -317,9 +394,35 @@ ${recentLogs ? `• תיעוד לימוד אחרון: ${recentLogs}` : ""}`;
       const baseSys = buildKnowledgeSystemPrompt(tutorMode, dbNow.siteConfig?.customTechFaq);
       const summaryCtx = tutorMode === "tech" ? "" : await summaryContext();
 
+      // Inject official Campus IL Cell course knowledge when the student's question or saved stage belongs to Course 1 (units 1–12)
+      let cellKnowledgeBlock = "";
+      if (tutorMode !== "tech") {
+        const msgStageMatch = userMessage ? resolveStageMatch(userMessage, orderedUnits) : null;
+        const explicitUnitRaw = Number(body.unitId);
+        const explicitSub = typeof body.subchapterId === "string" ? body.subchapterId.trim() : "";
+        const effUnitId =
+          (Number.isInteger(explicitUnitRaw) && explicitUnitRaw >= 1 && explicitUnitRaw <= 12 ? explicitUnitRaw : undefined) ??
+          (msgStageMatch && msgStageMatch.unit.id >= 1 && msgStageMatch.unit.id <= 12 ? msgStageMatch.unit.id : undefined) ??
+          (savedStageEntry?.unitId && savedStageEntry.unitId >= 1 && savedStageEntry.unitId <= 12
+            ? savedStageEntry.unitId
+            : undefined);
+        const effSubId =
+          explicitSub ||
+          (msgStageMatch && msgStageMatch.unit.id >= 1 && msgStageMatch.unit.id <= 12
+            ? msgStageMatch.subchapter.id
+            : undefined) ||
+          (savedStageEntry?.unitId && savedStageEntry.unitId >= 1 && savedStageEntry.unitId <= 12
+            ? savedStageEntry.subchapterId
+            : undefined);
+
+        if (effUnitId) {
+          cellKnowledgeBlock = buildCellKnowledgeBlock(effUnitId, effSubId, userMessage);
+        }
+      }
+
       const aiRes = await callGemini({
         apiKeyOverride,
-        systemInstruction: `${baseSys}${modeInstruction}${quickInstruction}${liveContextBlock}${summaryCtx}${examContextBlock}`,
+        systemInstruction: `${baseSys}${modeInstruction}${quickInstruction}${liveContextBlock}${cellKnowledgeBlock}${summaryCtx}${examContextBlock}`,
         contents,
         jsonMode: false,
         temperature: 0.4,
@@ -414,11 +517,14 @@ ${aiReply}
     // 4. OPEN-ENDED BAGRUT QUESTION GENERATOR (Parts B & C)
     // =========================================================================
     if (action === "generate_open_question") {
-      const unitId = Number(body.unitId) || 4;
+      const db = await readDbAsync();
+      const { unitId, subchapterId } = resolvePlayerStageFallback(db, body);
       const unit = getUnitById(unitId);
       if (!unit) {
         return NextResponse.json({ error: "יחידה לא תקינה." }, { status: 400 });
       }
+      const subInfo = subchapterId ? getSubchapterById(subchapterId)?.subchapter : undefined;
+      const cellKnowledgeBlock = buildCellKnowledgeBlock(unitId, subchapterId);
 
       const aiRes = await callGemini({
         apiKeyOverride,
@@ -428,8 +534,8 @@ ${aiReply}
             role: "user",
             parts: [
               {
-                text: `צור שאלה פתוחה אחת בסגנון פרקים ב' ו-ג' של בגרות בביולוגיה 5 יח"ל (שאלון 043381) עבור יחידה ${unit.id}: ${unit.title} (נושאים: ${unit.focusTopics.join(", ")}).
-השאלה צריכה לכלול תיאור קצר של תופעה ביולוגית או ניסוי מעבדה (2–4 משפטים) ולאחריו סעיף פתוח הדורש הסבר סיבתי מדויק ושימוש במושגים ביולוגיים.
+                text: `צור שאלה פתוחה אחת בסגנון פרקים ב' ו-ג' של בגרות בביולוגיה 5 יח"ל (שאלון 043381) עבור יחידה ${unit.id}: ${unit.title}${subInfo ? ` (תת-פרק ממוקד: ${subInfo.id} – ${subInfo.title})` : ""} (נושאים: ${unit.focusTopics.join(", ")}).
+השאלה צריכה לכלול תיאור קצר של תופעה ביולוגית או ניסוי מעבדה (2–4 משפטים) ולאחריו סעיף פתוח הדורש הסבר סיבתי מדויק ושימוש במושגים ביולוגיים.${cellKnowledgeBlock}
 
 החזר אך ורק JSON תקין במבנה:
 {
@@ -467,10 +573,16 @@ ${aiReply}
     // 5. OPEN-ENDED BAGRUT "X-RAY" GRADER (Cause -> Mechanism -> Result)
     // =========================================================================
     if (action === "grade_open_answer") {
-      const unitId = Number(body.unitId) || 4;
+      const db = await readDbAsync();
+      const { unitId, subchapterId } = resolvePlayerStageFallback(db, body);
       const unit = getUnitById(unitId);
       const question = typeof body.question === "string" ? body.question.trim() : "";
       const studentAnswer = typeof body.studentAnswer === "string" ? body.studentAnswer.trim() : "";
+      const expectedConcepts: string[] = Array.isArray(body.expectedConcepts)
+        ? body.expectedConcepts.map((c: unknown) => String(c || "").trim()).filter(Boolean)
+        : [];
+      const researchContext =
+        typeof body.researchContext === "string" ? body.researchContext.trim().slice(0, 3500) : "";
 
       if (!question || !studentAnswer) {
         return NextResponse.json(
@@ -479,20 +591,33 @@ ${aiReply}
         );
       }
 
+      const cellKnowledgeBlock = buildCellKnowledgeBlock(
+        unitId,
+        subchapterId,
+        `${question} ${researchContext}`
+      );
+      const expectedConceptsBlock =
+        expectedConcepts.length > 0
+          ? `\n\n[מושגי חובה במחוון לשאלה זו — בדוק במפורש אילו מהם הופיעו בתשובת התלמיד ואילו חסרים]:\n${expectedConcepts.map((c) => `- ${c}`).join("\n")}`
+          : "";
+      const researchBlock = researchContext
+        ? `\n\n[נתוני המחקר / האנסין שעליהם מבוססת השאלה — אמת את דיוק הנתונים המספריים והמסקנות בתשובת התלמיד]:\n${researchContext}`
+        : "";
+
       const aiRes = await callGemini({
         apiKeyOverride,
         systemInstruction: `${ACADEMIC_GUARDRAIL}
-אתה בודק תשובה פתוחה בבחינת הבגרות בביולוגיה (שאלון 043381) לפי מחוון קפדני של משרד החינוך ושיטת "רנטגן":
+אתה בודק תשובה פתוחה בבחינת הבגרות בביולוגיה (שאלון 043381) לפי מחוון קפדני של משרד החינוך, חומר קמפוס IL ושיטת "רנטגן":
 1. גורם / שינוי התחלתי (Cause)
 2. מנגנון ביולוגי מוסבר (Mechanism)
 3. תוצאה מדודה / השפעה סופית (Result)
-אל תעניק 100 אם חסרה חוליה אחת בשרשרת הסיבתית או מושג חיוני.`,
+אם סופקו מושגי חובה למחוון או נתוני מחקר/אנסין, חובה לבדוק את הופעתם המדויקת בתשובת התלמיד, לכלול מושגים שנענו נכון ב-hitKeywords ומושגים/נתונים שחסרו ב-missingLinks, ולא להעניק 100 אם חסרה חוליה סיבתית או מושג מפתח.`,
         contents: [
           {
             role: "user",
             parts: [
               {
-                text: `יחידת לימוד: ${unit ? `${unit.id}. ${unit.title}` : "ביולוגיה של התא"}
+                text: `יחידת לימוד: ${unit ? `${unit.id}. ${unit.title}` : "ביולוגיה של התא"}${subchapterId ? ` (תת-פרק ${subchapterId})` : ""}${cellKnowledgeBlock}${researchBlock}${expectedConceptsBlock}
 
 נוסח השאלה:
 ${question}
@@ -785,6 +910,7 @@ ${topic ? `מיקוד: ${topic}` : ""}
     if (action === "quiz_today_log") {
       const db = await readDbAsync();
       const validSet = new Set(getValidUnitIds());
+      const stageFallback = resolvePlayerStageFallback(db, body);
       const unitIds: number[] = Array.isArray(body.unitIds)
         ? body.unitIds.map(Number).filter((n: number) => validSet.has(n))
         : [];
@@ -794,14 +920,34 @@ ${topic ? `מיקוד: ${topic}` : ""}
       const summaryText = typeof body.summaryText === "string" ? body.summaryText.trim() : "";
       const desiredCount = Math.min(8, Math.max(5, Number(body.questionCount) || 6));
 
+      // Fall back to student's saved personal stage if neither unitIds nor subchapterIds were explicitly sent
+      if (unitIds.length === 0 && subchapterIds.length === 0) {
+        if (stageFallback.savedStage?.unitId && validSet.has(stageFallback.savedStage.unitId)) {
+          unitIds.push(stageFallback.savedStage.unitId);
+        }
+        if (stageFallback.savedStage?.subchapterId) {
+          subchapterIds.push(stageFallback.savedStage.subchapterId);
+        }
+      }
+
       // Derive unitIds from subchapterIds if only subchapters were provided
       const derivedUnitSet = new Set<number>(unitIds);
       for (const sc of subchapterIds) {
         const uNum = Number(sc.split(".")[0]);
         if (validSet.has(uNum)) derivedUnitSet.add(uNum);
       }
-      if (derivedUnitSet.size === 0) derivedUnitSet.add(4);
+      if (derivedUnitSet.size === 0) derivedUnitSet.add(stageFallback.unitId || 4);
       const effectiveUnits = Array.from(derivedUnitSet);
+
+      // Build Campus IL Cell course context for any Cell units (1–12) in this study session
+      const cellUnitsInLog = effectiveUnits.filter((uid) => uid >= 1 && uid <= 12).slice(0, 2);
+      const cellKnowledgeBlock = cellUnitsInLog
+        .map((uid) => {
+          const matchingSub = subchapterIds.find((sc) => Number(sc.split(".")[0]) === uid);
+          return buildCellKnowledgeBlock(uid, matchingSub, summaryText);
+        })
+        .join("")
+        .slice(0, 4200);
 
       // Pull matching curated DB questions first (exact subchapter match -> unit match)
       const activePool = db.questions.filter((q) => !q.flagged);
@@ -829,7 +975,7 @@ ${topic ? `מיקוד: ${topic}` : ""}
       try {
         const aiRes = await callGemini({
           apiKeyOverride,
-          systemInstruction: `${ACADEMIC_GUARDRAIL}\nהתמקד אך ורק בנושאים שהתלמיד דיווח שלמד היום.`,
+          systemInstruction: `${ACADEMIC_GUARDRAIL}\nהתמקד אך ורק בנושאים שהתלמיד דיווח שלמד היום לפי תכנית קמפוס IL ושאלון 043381.`,
           contents: [
             {
               role: "user",
@@ -838,7 +984,7 @@ ${topic ? `מיקוד: ${topic}` : ""}
                   text: `התלמיד סיים כרגע סשן לימוד ודיווח:
 יחידות: ${topicNames}
 תתי-פרקים: ${subchapterIds.join(", ") || "כללי ליחידות שנבחרו"}
-סיכום חופשי של התלמיד ("מה למדתי היום?"): ${summaryText || "למידה שוטפת בקמפוס IL"}
+סיכום חופשי של התלמיד ("מה למדתי היום?"): ${summaryText || "למידה שוטפת בקמפוס IL"}${cellKnowledgeBlock}
 
 צור בדיוק ${needAiCount} שאלות רב-ברירה (אמריקאיות, 4 אפשרויות, תשובה אחת נכונה ב-100%) ממוקדות במה שהתלמיד למד היום, PLUS שאלה פתוחה אחת בסגנון פרק ב׳ לבגרות עם 3 נקודות מחוון קצרות.
 החזר JSON בלבד:

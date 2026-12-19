@@ -16,7 +16,7 @@ interface Grade {
 }
 
 export default function OpenQuestionCard({ unitId }: { unitId: number }) {
-  const uid = unitId >= 1 && unitId <= 4 ? unitId : 4;
+  const uid = unitId >= 1 && unitId <= 12 ? unitId : 4;
   const [q, setQ] = useState<OpenQ>(() => pickOpenQuestion(uid));
   const [answer, setAnswer] = useState("");
   const [grade, setGrade] = useState<Grade | null>(null);
@@ -84,7 +84,16 @@ export default function OpenQuestionCard({ unitId }: { unitId: number }) {
     setBusy(true);
     setErr("");
     try {
-      setGrade(await call({ action: "grade_open_answer", unitId: uid, question: q.question, studentAnswer: answer }));
+      setGrade(
+        await call({
+          action: "grade_open_answer",
+          unitId: uid,
+          subchapterId: q.subchapterId,
+          question: q.question,
+          studentAnswer: answer,
+          expectedConcepts: q.expectedConcepts,
+        })
+      );
     } catch (e) {
       setErr(e instanceof Error ? e.message : "שגיאה");
     } finally {

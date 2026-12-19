@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Sparkles,
   ClipboardCheck,
@@ -12,16 +12,29 @@ import {
   BookOpen,
   ArrowLeft,
   XCircle,
+  FlaskConical,
+  MapPin,
+  Eye,
+  EyeOff,
+  FileText,
+  BarChart3,
 } from "lucide-react";
 import { aiFetch } from "@/lib/ai-client";
 import { compressImageFile } from "@/lib/image-compress";
 import { CAMPUS_IL_UNITS } from "@/lib/curriculum";
+import {
+  getOpenQuestionsForUnit,
+  OPEN_QUESTION_BANK,
+  OpenQ,
+  UNSEEN_PARKINSON_12_2,
+} from "@/lib/open-bank";
 import TrapText from "./TrapText";
 import BioText from "./BioText";
 
 interface OpenGraderModuleProps {
   aiConfigured: boolean;
   defaultUnitId?: number;
+  defaultSubchapterId?: string;
   stageLabel?: string;
 }
 
@@ -46,23 +59,130 @@ interface EvaluationResult {
   modelUsed?: string;
 }
 
-const SAMPLE_OPEN_QUESTION =
-  "בניסוי מעבדה הוסיפו תמצית כבד (המכילה את האנזים קטלאז) לשתי מבחנות עם מי חמצן (H₂O₂). מבחנה א׳ הודגרה ב-37°C, ומבחנה ב׳ הורתחה מראש ב-95°C למשך 10 דקות ואז קוררה ל-37°C לפני הוספת מי החמצן. במבחנה א׳ נצפתה פליטה מהירה של בועות חמצן, ואילו במבחנה ב׳ כמעט לא נוצרו בועות. הסבר תוצאות אלו ברמה המולקולרית.";
+export default function OpenGraderModule({
+  aiConfigured,
+  defaultUnitId,
+  defaultSubchapterId,
+  stageLabel,
+}: OpenGraderModuleProps) {
+  const initialUnit = defaultUnitId && OPEN_QUESTION_BANK[defaultUnitId] ? defaultUnitId : defaultUnitId || 4;
+  const initialBank = getOpenQuestionsForUnit(initialUnit);
+  const startInUnseen = defaultSubchapterId === "12.2";
 
-export default function OpenGraderModule({ aiConfigured, defaultUnitId, stageLabel }: OpenGraderModuleProps) {
-  const [unitId, setUnitId] = useState<number>(defaultUnitId || 4);
-  const [questionText, setQuestionText] = useState<string>(SAMPLE_OPEN_QUESTION);
+  const [mode, setMode] = useState<"bank" | "unseen_12_2">(startInUnseen ? "unseen_12_2" : "bank");
+  const [unitId, setUnitId] = useState<number>(startInUnseen ? 12 : initialUnit);
+  const [selectedBankIdx, setSelectedBankIdx] = useState<number>(0);
+  const [unseenQNum, setUnseenQNum] = useState<number>(1);
+  const [questionText, setQuestionText] = useState<string>(
+    startInUnseen ? UNSEEN_PARKINSON_12_2.questions[0].question : initialBank[0].question
+  );
+  const [activeExpectedConcepts, setActiveExpectedConcepts] = useState<string[]>(
+    startInUnseen ? UNSEEN_PARKINSON_12_2.questions[0].expectedConcepts : initialBank[0].expectedConcepts
+  );
+  const [showConceptsHint, setShowConceptsHint] = useState<boolean>(false);
   const [studentAnswer, setStudentAnswer] = useState<string>("");
   const [generating, setGenerating] = useState(false);
   const [grading, setGrading] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
+  const lastStageSyncRef = useRef<string>("");
+
+  const unitBankQuestions: OpenQ[] = useMemo(
+    () => OPEN_QUESTION_BANK[unitId] || [],
+    [unitId]
+  );
+
+  const activeUnseenQ = useMemo(
+    () => UNSEEN_PARKINSON_12_2.questions.find((q) => q.number === unseenQNum) || UNSEEN_PARKINSON_12_2.questions[0],
+    [unseenQNum]
+  );
 
   useEffect(() => {
-    if (defaultUnitId) setUnitId(defaultUnitId);
-  }, [defaultUnitId]);
-  void stageLabel;
+    const key = `${defaultUnitId || ""}|${defaultSubchapterId || ""}`;
+    if (lastStageSyncRef.current === key) return;
+    lastStageSyncRef.current = key;
+
+    if (defaultSubchapterId === "12.2") {
+      setMode("unseen_12_2");
+      setUnitId(12);
+      setUnseenQNum(1);
+      setQuestionText(UNSEEN_PARKINSON_12_2.questions[0].question);
+      setActiveExpectedConcepts(UNSEEN_PARKINSON_12_2.questions[0].expectedConcepts);
+      setEvaluation(null);
+      setShowConceptsHint(false);
+    } else if (defaultUnitId) {
+      setUnitId(defaultUnitId);
+      const bank = OPEN_QUESTION_BANK[defaultUnitId];
+      if (bank && bank.length > 0) {
+        setSelectedBankIdx(0);
+        setQuestionText(bank[0].question);
+        setActiveExpectedConcepts(bank[0].expectedConcepts);
+        setEvaluation(null);
+        setShowConceptsHint(false);
+      }
+    }
+  }, [defaultUnitId, defaultSubchapterId]);
+
+  const handleSelectUnit = (nextUnitId: number) => {
+    setUnitId(nextUnitId);
+    setErrorMsg("");
+    setEvaluation(null);
+    setShowConceptsHint(false);
+    const bank = OPEN_QUESTION_BANK[nextUnitId];
+    if (bank && bank.length > 0) {
+      setSelectedBankIdx(0);
+      setQuestionText(bank[0].question);
+      setActiveExpectedConcepts(bank[0].expectedConcepts);
+      setStudentAnswer("");
+    }
+  };
+
+  const handleSelectBankQuestion = (idx: number) => {
+    const q = unitBankQuestions[idx];
+    if (!q) return;
+    setSelectedBankIdx(idx);
+    setQuestionText(q.question);
+    setActiveExpectedConcepts(q.expectedConcepts);
+    setStudentAnswer("");
+    setEvaluation(null);
+    setErrorMsg("");
+    setShowConceptsHint(false);
+  };
+
+  const handleSwitchMode = (nextMode: "bank" | "unseen_12_2") => {
+    setMode(nextMode);
+    setErrorMsg("");
+    setEvaluation(null);
+    setShowConceptsHint(false);
+    if (nextMode === "unseen_12_2") {
+      setUnitId(12);
+      const q = UNSEEN_PARKINSON_12_2.questions.find((x) => x.number === unseenQNum) || UNSEEN_PARKINSON_12_2.questions[0];
+      setQuestionText(q.question);
+      setActiveExpectedConcepts(q.expectedConcepts);
+      setStudentAnswer("");
+    } else {
+      const targetUnit = OPEN_QUESTION_BANK[unitId] ? unitId : (defaultUnitId && OPEN_QUESTION_BANK[defaultUnitId] ? defaultUnitId : 4);
+      setUnitId(targetUnit);
+      const bank = getOpenQuestionsForUnit(targetUnit);
+      setSelectedBankIdx(0);
+      setQuestionText(bank[0].question);
+      setActiveExpectedConcepts(bank[0].expectedConcepts);
+      setStudentAnswer("");
+    }
+  };
+
+  const handleSelectUnseenQuestion = (num: number) => {
+    const q = UNSEEN_PARKINSON_12_2.questions.find((x) => x.number === num);
+    if (!q) return;
+    setUnseenQNum(num);
+    setQuestionText(q.question);
+    setActiveExpectedConcepts(q.expectedConcepts);
+    setStudentAnswer("");
+    setEvaluation(null);
+    setErrorMsg("");
+    setShowConceptsHint(false);
+  };
 
   const transcribeHandwriting = async (file: File) => {
     setTranscribing(true);
@@ -100,6 +220,7 @@ export default function OpenGraderModule({ aiConfigured, defaultUnitId, stageLab
     setGenerating(true);
     setErrorMsg("");
     setEvaluation(null);
+    setShowConceptsHint(false);
     try {
       const res = await aiFetch("/api/ai", {
         method: "POST",
@@ -107,11 +228,14 @@ export default function OpenGraderModule({ aiConfigured, defaultUnitId, stageLab
         body: JSON.stringify({
           action: "generate_open_question",
           unitId,
+          subchapterId: defaultSubchapterId || undefined,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "שגיאה ביצירת שאלה פתוחה.");
+      setSelectedBankIdx(-1);
       setQuestionText(json.question);
+      setActiveExpectedConcepts(Array.isArray(json.expectedConcepts) ? json.expectedConcepts : []);
       setStudentAnswer("");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "שגיאה בלתי צפויה.");
@@ -130,14 +254,28 @@ export default function OpenGraderModule({ aiConfigured, defaultUnitId, stageLab
     setGrading(true);
     setErrorMsg("");
     try {
+      const researchContext =
+        mode === "unseen_12_2"
+          ? `${UNSEEN_PARKINSON_12_2.title} (${UNSEEN_PARKINSON_12_2.sourceNote})\nרקע: ${UNSEEN_PARKINSON_12_2.background}\nשיטה: ${UNSEEN_PARKINSON_12_2.method}\nניסוי 1: ${UNSEEN_PARKINSON_12_2.experiment1.keyTakeaway}\nניסוי 2: ${UNSEEN_PARKINSON_12_2.experiment2.hypothesisA} | ${UNSEEN_PARKINSON_12_2.experiment2.hypothesisB} | ${UNSEEN_PARKINSON_12_2.experiment2.keyTakeaway}`
+          : undefined;
+      const activeSubId =
+        mode === "unseen_12_2"
+          ? "12.2"
+          : (selectedBankIdx >= 0 ? unitBankQuestions[selectedBankIdx]?.subchapterId : undefined) ||
+            defaultSubchapterId ||
+            undefined;
+
       const res = await aiFetch("/api/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "grade_open_answer",
-          unitId,
+          unitId: mode === "unseen_12_2" ? 12 : unitId,
+          subchapterId: activeSubId,
           question: questionText,
           studentAnswer,
+          expectedConcepts: activeExpectedConcepts.length > 0 ? activeExpectedConcepts : undefined,
+          researchContext,
         }),
       });
       const json = await res.json();
@@ -157,47 +295,292 @@ export default function OpenGraderModule({ aiConfigured, defaultUnitId, stageLab
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:flex-row sm:items-center sm:justify-between dark:border-white/10 dark:bg-[#111b2e]">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-            בודק רנטגן לתשובה פתוחה (גורם ➔ מנגנון ➔ תוצאה)
-          </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            מפרק את התשובה שלך ל-3 חוליות המחוון הרשמי של משרד החינוך ומסמן בדיוק היכן יורדות נקודות.
-          </p>
+    <div className="space-y-6" dir="rtl">
+      {/* Header + Mode Switcher */}
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+                בודק רנטגן לתשובה פתוחה (גורם ➔ מנגנון ➔ תוצאה)
+              </h1>
+              {stageLabel && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-3 py-1 text-xs font-extrabold text-brand">
+                  <MapPin className="h-3.5 w-3.5" />
+                  השלב שלך: {stageLabel}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              24 שאלות פתוחות מובנות לכל 12 יחידות התא, מצב אנסין 12.2 (פרקינסון ותאי גזע — 7 שאלות) ופירוק רנטגן לפי מחוון משרד החינוך.
+            </p>
+          </div>
+
+          <div className="inline-flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-[#172338]">
+            <button
+              type="button"
+              onClick={() => handleSwitchMode("bank")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition cursor-pointer ${
+                mode === "bank" ? "btn-brand shadow-xs" : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              <FileText className="h-4 w-4" />
+              <span>מאגר שאלות פתוחות (1–12)</span>
+            </button>
+            <button
+              id="btn-unseen-12-2"
+              type="button"
+              onClick={() => handleSwitchMode("unseen_12_2")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-extrabold transition cursor-pointer ${
+                mode === "unseen_12_2"
+                  ? "bg-indigo-600 text-white shadow-xs"
+                  : "text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/50"
+              }`}
+            >
+              <FlaskConical className="h-4 w-4" />
+              <span>אנסין 12.2 — פרקינסון ותאי גזע (7 שאלות)</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={unitId}
-            onChange={(e) => setUnitId(Number(e.target.value))}
-            className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-[#172338] dark:text-slate-100"
-          >
-            {CAMPUS_IL_UNITS.map((u) => (
-              <option key={u.id} value={u.id}>
-                יחידה {u.id}: {u.shortTitle}
-              </option>
-            ))}
-          </select>
+        {/* Unit & Bank Selector (Bank Mode) */}
+        {mode === "bank" && (
+          <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">יחידה:</label>
+                <select
+                  value={unitId}
+                  onChange={(e) => handleSelectUnit(Number(e.target.value))}
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-[#172338] dark:text-slate-100"
+                >
+                  {CAMPUS_IL_UNITS.map((u) => {
+                    const bankCount = OPEN_QUESTION_BANK[u.id]?.length || 0;
+                    return (
+                      <option key={u.id} value={u.id}>
+                        יחידה {u.id}: {u.shortTitle}{bankCount > 0 ? ` (${bankCount} שאלות במאגר)` : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
 
-          <button
-            id="btn-generate-open-q"
-            type="button"
-            disabled={generating}
-            onClick={handleGenerateQuestion}
-            className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
-          >
-            {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            <span>צור שאלה פתוחה לבגרות</span>
-          </button>
-        </div>
+              <button
+                id="btn-generate-open-q"
+                type="button"
+                disabled={generating}
+                onClick={handleGenerateQuestion}
+                className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
+              >
+                {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                <span>צור שאלה פתוחה חדשה (AI)</span>
+              </button>
+            </div>
+
+            {unitBankQuestions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                  בחר שאלה ממאגר יחידה {unitId}:
+                </span>
+                {unitBankQuestions.map((q, idx) => (
+                  <button
+                    key={q.title}
+                    type="button"
+                    onClick={() => handleSelectBankQuestion(idx)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                      selectedBankIdx === idx
+                        ? "border-teal-600 bg-teal-600 text-white shadow-xs"
+                        : "border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-400 dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200"
+                    }`}
+                  >
+                    {q.subchapterId && (
+                      <span className="font-mono text-[10px] opacity-85">{q.subchapterId}</span>
+                    )}
+                    <span>{q.title}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Unseen 12.2 7-Question Selector */}
+        {mode === "unseen_12_2" && (
+          <div className="space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-indigo-800 dark:text-indigo-200">
+                בחר שאלה מתוך 7 שאלות אנסין 12.2 ({UNSEEN_PARKINSON_12_2.sourceNote}):
+              </span>
+              <span className="text-[11px] font-bold text-slate-500">
+                שאלה {activeUnseenQ.number} מתוך {UNSEEN_PARKINSON_12_2.questions.length}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {UNSEEN_PARKINSON_12_2.questions.map((q) => (
+                <button
+                  key={q.number}
+                  type="button"
+                  onClick={() => handleSelectUnseenQuestion(q.number)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    unseenQNum === q.number
+                      ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200"
+                  }`}
+                >
+                  <span className="font-mono text-[11px] font-black">#{q.number}</span>
+                  <span>{q.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* Unseen 12.2 Full Research Passage & Data Panel */}
+      {mode === "unseen_12_2" && (
+        <section className="space-y-5 rounded-2xl border-2 border-indigo-200/90 bg-white p-6 shadow-xs dark:border-indigo-800/70 dark:bg-[#111b2e]">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-3 py-1 text-[11px] font-extrabold text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-200">
+              <FlaskConical className="h-3.5 w-3.5" />
+              {UNSEEN_PARKINSON_12_2.sourceNote}
+            </span>
+            <h2 className="mt-2 text-xl font-black text-slate-900 dark:text-white">
+              {UNSEEN_PARKINSON_12_2.title}
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs leading-relaxed text-slate-800 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200">
+              <h3 className="mb-1.5 text-sm font-extrabold text-slate-900 dark:text-white">רקע מדעי</h3>
+              <BioText text={UNSEEN_PARKINSON_12_2.background} />
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs leading-relaxed text-slate-800 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200">
+              <h3 className="mb-1.5 text-sm font-extrabold text-slate-900 dark:text-white">שיטת המחקר</h3>
+              <BioText text={UNSEEN_PARKINSON_12_2.method} />
+            </div>
+          </div>
+
+          {/* Experiment 1 & Experiment 2 Side by Side */}
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            {/* Experiment 1 */}
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-700 dark:bg-slate-900/50">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-teal-800 dark:text-teal-300">
+                <BarChart3 className="h-4 w-4" />
+                <span>{UNSEEN_PARKINSON_12_2.experiment1.title}</span>
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {UNSEEN_PARKINSON_12_2.experiment1.description}
+              </p>
+
+              <div className="mt-3 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-1.5 text-[11px] font-extrabold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+                <span>קו ייחוס עכברים בריאים: מדד תפקוד תנועתי = {UNSEEN_PARKINSON_12_2.experiment1.healthyReferenceIndex}</span>
+                <span>שיא בניסוי ≈ 60 (ללא ריפוי מלא)</span>
+              </div>
+
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full border-collapse text-right text-[11px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                      <th className="p-1.5">מספר תאים</th>
+                      <th className="p-1.5">מדד תנועתי (מתוך 100)</th>
+                      <th className="p-1.5">סטיית תקן</th>
+                      <th className="p-1.5">דגש מחקרי</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                    {UNSEEN_PARKINSON_12_2.experiment1.points.map((pt) => (
+                      <tr
+                        key={pt.cells}
+                        className={
+                          pt.cells === 6000
+                            ? "bg-teal-50/80 font-bold dark:bg-teal-950/30"
+                            : pt.cells === 1000
+                              ? "bg-amber-50/70 dark:bg-amber-950/20"
+                              : ""
+                        }
+                      >
+                        <td className="p-1.5 font-mono font-bold">{pt.cells.toLocaleString()}</td>
+                        <td className="p-1.5">
+                          <div className="flex items-center gap-2">
+                            <span className="w-7 font-mono font-extrabold">{pt.motorIndex}</span>
+                            <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                              <div
+                                className={`h-full rounded-full ${
+                                  pt.cells >= 5000 && pt.cells <= 7000
+                                    ? "bg-teal-600"
+                                    : pt.cells >= 8000
+                                      ? "bg-amber-500"
+                                      : "bg-sky-500"
+                                }`}
+                                style={{ width: `${pt.motorIndex}%` }}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="p-1.5 font-mono">±{pt.sd}</td>
+                        <td className="p-1.5 text-slate-600 dark:text-slate-300">{pt.highlight || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Experiment 2 */}
+            <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/50 p-4 dark:border-slate-700 dark:bg-slate-900/50">
+              <div className="space-y-3">
+                <h3 className="flex items-center gap-2 text-sm font-extrabold text-indigo-800 dark:text-indigo-300">
+                  <BarChart3 className="h-4 w-4" />
+                  <span>{UNSEEN_PARKINSON_12_2.experiment2.title}</span>
+                </h3>
+
+                <div className="grid gap-2 text-xs">
+                  <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-[#111b2e]">
+                    <BioText text={UNSEEN_PARKINSON_12_2.experiment2.hypothesisA} />
+                  </div>
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-2.5 dark:border-indigo-800/60 dark:bg-indigo-950/30">
+                    <BioText text={UNSEEN_PARKINSON_12_2.experiment2.hypothesisB} />
+                  </div>
+                </div>
+
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  {UNSEEN_PARKINSON_12_2.experiment2.description}
+                </p>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-right text-[11px]">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                        <th className="p-1.5">מספר תאים מושתלים</th>
+                        <th className="p-1.5 text-teal-700 dark:text-teal-300">קבוצת ND (ללא הזרקת דופמין)</th>
+                        <th className="p-1.5 text-rose-700 dark:text-rose-300">קבוצת D (עם הזרקת דופמין)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                      {UNSEEN_PARKINSON_12_2.experiment2.points.map((pt) => (
+                        <tr key={pt.cells}>
+                          <td className="p-1.5 font-mono font-bold">{pt.cells.toLocaleString()}</td>
+                          <td className="p-1.5 font-mono font-bold text-teal-800 dark:text-teal-300">{pt.ndMotorIndex}</td>
+                          <td className="p-1.5 font-mono font-bold text-rose-700 dark:text-rose-300">{pt.dMotorIndex}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] font-semibold text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-100">
+                <strong>מסקנת גרף 2: </strong>
+                {UNSEEN_PARKINSON_12_2.experiment2.keyTakeaway}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {!aiConfigured && (
         <div className="rounded-xl border border-amber-300 bg-amber-500/15 px-4 py-3 text-xs font-medium text-amber-900 dark:text-amber-200">
-          ניתן להפעיל AI חינמי (בלי מפתח) דרך חלון הגדרות המנוע.
+          ניתן להפעיל AI חינמי (בלי מפתח) דרך חלון הגדרות המנוע. גם ללא AI, ניתן לתרגל מול מאגר 24 השאלות ואנסין 12.2 ולבדוק את מושגי המחוון.
         </div>
       )}
 
@@ -212,20 +595,55 @@ export default function OpenGraderModule({ aiConfigured, defaultUnitId, stageLab
         <form onSubmit={handleGradeAnswer} className="space-y-4 xl:col-span-6">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
             <label className="mb-2 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
-              <span>נוסח השאלה הפתוחה</span>
-              <span className="font-normal text-slate-400">יחידה {unitId}</span>
+              <span>
+                {mode === "unseen_12_2"
+                  ? `אנסין 12.2 — שאלה ${activeUnseenQ.number}: ${activeUnseenQ.title}`
+                  : "נוסח השאלה הפתוחה"}
+              </span>
+              <span className="font-normal text-slate-400">
+                {mode === "unseen_12_2" ? "תת-פרק 12.2" : `יחידה ${unitId}`}
+              </span>
             </label>
             <textarea
               rows={5}
               value={questionText}
               onChange={(e) => setQuestionText(e.target.value)}
-              placeholder="הדבק כאן שאלה פתוחה מבגרות או לחץ על 'צור שאלה פתוחה לבגרות'..."
+              placeholder="הדבק כאן שאלה פתוחה מבגרות, בחר מהמאגר או לחץ על 'צור שאלה פתוחה חדשה (AI)'..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm leading-relaxed text-slate-900 focus:border-brand focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#172338] dark:text-slate-100"
             />
             {questionText.trim() && (
               <div className="mt-2 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-700 dark:bg-[#172338] dark:text-slate-300">
                 <span className="ml-1.5 font-bold text-slate-400">זיהוי מוקשים ומושגים:</span>
                 <TrapText text={questionText} />
+              </div>
+            )}
+
+            {activeExpectedConcepts.length > 0 && (
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowConceptsHint((v) => !v)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 hover:underline dark:text-indigo-300 cursor-pointer"
+                >
+                  {showConceptsHint ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  <span>
+                    {showConceptsHint
+                      ? "הסתר מושגי מחוון צפויים"
+                      : `הצג מושגי מחוון מומלצים לתשובה (${activeExpectedConcepts.length})`}
+                  </span>
+                </button>
+                {showConceptsHint && (
+                  <div className="mt-2 flex flex-wrap gap-1.5 rounded-xl border border-indigo-200/80 bg-indigo-50/60 p-3 dark:border-indigo-800/60 dark:bg-indigo-950/30">
+                    {activeExpectedConcepts.map((c, i) => (
+                      <span
+                        key={i}
+                        className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-900 shadow-2xs dark:bg-[#111b2e] dark:text-indigo-200"
+                      >
+                        • {c}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -427,7 +845,9 @@ export default function OpenGraderModule({ aiConfigured, defaultUnitId, stageLab
                 <BookOpen className="h-6 w-6" />
               </div>
               <h3 className="mt-4 text-base font-bold text-slate-900 dark:text-white">
-                סורק הרנטגן לשאלות פתוחות
+                {mode === "unseen_12_2"
+                  ? "סורק רנטגן לאנסין 12.2 (פרקינסון ותאי גזע)"
+                  : "סורק הרנטגן לשאלות פתוחות"}
               </h3>
               <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                 כתבו תשובה ולחצו על &ldquo;בדוק עם רנטגן בגרות&rdquo; — תקבלו פירוק חזותי של שלוש חוליות הניקוד:{" "}

@@ -664,6 +664,7 @@ function inferSubchapter(q: SeedQuestion, idx: number): string {
 }
 
 import { SEED_QUESTIONS_V3 } from "./seed-questions-v3";
+import { SEED_QUESTIONS_V4_CELL } from "./seed-questions-v4-cell";
 import { LEGACY_SUBCHAPTER_MAP, LEGACY_UNIT_MAP } from "./curriculum";
 
 function mapLegacySeedQuestion(q: SeedQuestion): SeedQuestion {
@@ -687,4 +688,5 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
   })),
   ...SEED_QUESTIONS_V2.map(mapLegacySeedQuestion),
   ...SEED_QUESTIONS_V3,
+  ...SEED_QUESTIONS_V4_CELL,
 ];

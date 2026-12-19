@@ -2,6 +2,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { CONTENT_EXAMS_DIR, CONTENT_SUMMARIES_DIR, readDb, updateDb } from "./db";
+import { getSubchapterById, getValidUnitIds, LEGACY_SUBCHAPTER_MAP, LEGACY_UNIT_MAP } from "./curriculum";
 
 const MIME: Record<string, string> = {
   ".pdf": "application/pdf",
@@ -22,8 +23,8 @@ function listFiles(dir: string): string[] {
 }
 
 /**
- * Automatically detects Campus IL unitId (1–15) and optional subchapterId (e.g. "4.3")
- * from summary filenames such as "Unit_1_cell.pdf", "יחידה 3 - קרום התא.pdf", "4.2_enzymes.pdf".
+ * Automatically detects any valid curriculum unitId (1–12, 101–108, 201–206, 301–323, plus legacy 13–15)
+ * and optional subchapterId (e.g. "4.3", "12.2", "102.1") from summary filenames.
  * Returns unitId=0 for general/schedule files.
  */
 export function parseSummaryMetadataFromFilename(filename: string): { unitId: number; subchapterId?: string } {
@@ -31,20 +32,40 @@ export function parseSummaryMetadataFromFilename(filename: string): { unitId: nu
   if (/לוח|schedule|לוז|לו״ז|תכנית|תוכנית|roadmap/i.test(filename)) {
     return { unitId: 0 };
   }
-  // Subchapter match like 4.3 or 13.2
-  const subMatch = filename.match(/(?:^|[\s_\-.])(1[0-5]|[1-9])\.([1-9])(?:$|[\s_\-.])/);
+  const validUnits = new Set(getValidUnitIds());
+
+  // Subchapter match like 4.3, 12.2, 102.1, 204.2, 312.1 (or legacy 13.2)
+  const subMatch = filename.match(/(?:^|[\s_\-.])(\d{1,3})\.(\d{1,2})(?:$|[\s_\-.])/);
   if (subMatch) {
-    return {
-      unitId: Number(subMatch[1]),
-      subchapterId: `${subMatch[1]}.${subMatch[2]}`,
-    };
+    const rawSub = `${Number(subMatch[1])}.${Number(subMatch[2])}`;
+    const mappedSub = LEGACY_SUBCHAPTER_MAP[rawSub] ?? rawSub;
+    const foundSub = getSubchapterById(mappedSub);
+    if (foundSub) {
+      return {
+        unitId: foundSub.unit.id,
+        subchapterId: foundSub.subchapter.id,
+      };
+    }
+    const rawUnit = Number(subMatch[1]);
+    const mappedUnit = LEGACY_UNIT_MAP[rawUnit] ?? rawUnit;
+    if (validUnits.has(mappedUnit)) {
+      return {
+        unitId: mappedUnit,
+        subchapterId: mappedSub,
+      };
+    }
   }
-  // Unit match: Unit_1, unit 4, יחידה 2, יח 3, u4
+
+  // Unit match: Unit_1, unit 104, יחידה 12, יח 203, פרק 301, u4
   const unitMatch =
-    filename.match(/(?:יחידה|יח׳|יח'|יח|פרק)\s*[-_]?\s*(1[0-5]|[1-9])(?:\D|$)/) ||
-    lower.match(/(?:unit|chapter|ch|u)[\s_\-]*(1[0-5]|[1-9])(?:\D|$)/);
+    filename.match(/(?:יחידה|יח׳|יח'|יח|פרק)\s*[-_]?\s*(\d{1,3})(?:\D|$)/) ||
+    lower.match(/(?:unit|chapter|ch|u)[\s_\-]*(\d{1,3})(?:\D|$)/);
   if (unitMatch) {
-    return { unitId: Number(unitMatch[1]) };
+    const rawUnit = Number(unitMatch[1]);
+    const mappedUnit = LEGACY_UNIT_MAP[rawUnit] ?? rawUnit;
+    if (validUnits.has(mappedUnit)) {
+      return { unitId: mappedUnit };
+    }
   }
   return { unitId: 0 };
 }

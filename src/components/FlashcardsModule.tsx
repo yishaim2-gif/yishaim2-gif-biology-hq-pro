@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Layers, Lightbulb, RotateCcw, Shuffle, X } from "lucide-react";
 import { CAMPUS_IL_UNITS, CORE_AND_DEEPENING_COURSES, CourseId, CurriculumCourse, CurriculumUnit } from "@/lib/curriculum";
 
 interface Card {
   id: string;
   unitId: number;
+  subchapterId?: string;
   term: string;
   definition: string;
   tip?: string;
@@ -21,6 +22,7 @@ export default function FlashcardsModule({
   units = CAMPUS_IL_UNITS,
   defaultCourseId,
   defaultUnitId,
+  defaultSubchapterId,
   stageLabel,
 }: {
   player: string;
@@ -28,21 +30,19 @@ export default function FlashcardsModule({
   units?: CurriculumUnit[];
   defaultCourseId?: CourseId;
   defaultUnitId?: number;
+  defaultSubchapterId?: string;
   stageLabel?: string;
 }) {
   const [cards, setCards] = useState<Card[]>([]);
   const [courseId, setCourseId] = useState<CourseId>(defaultCourseId || "cell");
   const [unit, setUnit] = useState<number>(defaultUnitId || 4);
+  const [subFilter, setSubFilter] = useState<string>("");
   const [onlyUnknown, setOnlyUnknown] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (defaultCourseId) setCourseId(defaultCourseId);
-    if (defaultUnitId) setUnit(defaultUnitId);
-  }, [defaultCourseId, defaultUnitId]);
+  const lastStageKeyRef = useRef<string>("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -59,20 +59,64 @@ export default function FlashcardsModule({
     void load();
   }, [load]);
 
+  // Sync automatically to the student's personal saved stage once cards have loaded (without snapping back on manual browse)
+  useEffect(() => {
+    if (loading) return;
+    const key = `${player}|${defaultCourseId || ""}|${defaultUnitId || ""}|${defaultSubchapterId || ""}`;
+    if (lastStageKeyRef.current === key) return;
+    lastStageKeyRef.current = key;
+
+    if (defaultCourseId) setCourseId(defaultCourseId);
+    if (defaultUnitId) setUnit(defaultUnitId);
+    if (defaultSubchapterId && cards.some((c) => c.subchapterId === defaultSubchapterId)) {
+      setSubFilter(defaultSubchapterId);
+    } else {
+      setSubFilter("");
+    }
+  }, [loading, player, defaultCourseId, defaultUnitId, defaultSubchapterId, cards]);
+
   const courseUnits = useMemo(
     () => units.filter((u) => u.courseId === courseId),
     [units, courseId]
   );
 
+  const selectedUnitObj = useMemo(
+    () => units.find((u) => u.id === unit),
+    [units, unit]
+  );
+
   const handleSelectCourse = (cid: CourseId) => {
     setCourseId(cid);
     const first = units.find((u) => u.courseId === cid);
-    if (first) setUnit(first.id);
+    if (first) {
+      setUnit(first.id);
+      setSubFilter("");
+    }
   };
 
+  const unitCards = useMemo(
+    () => cards.filter((c) => c.unitId === unit),
+    [cards, unit]
+  );
+
+  const subCardCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const c of unitCards) {
+      if (c.subchapterId) map[c.subchapterId] = (map[c.subchapterId] || 0) + 1;
+    }
+    return map;
+  }, [unitCards]);
+
+  const hasSubTaggedCardsInUnit = Object.keys(subCardCounts).length > 0;
+
+  const scopedCards = useMemo(
+    () => (subFilter ? unitCards.filter((c) => c.subchapterId === subFilter) : unitCards),
+    [unitCards, subFilter]
+  );
+
   const pool = useMemo(
-    () => cards.filter((c) => c.unitId === unit && (!onlyUnknown || !c.known)),
-    [cards, unit, onlyUnknown]
+    () => scopedCards.filter((c) => !onlyUnknown || !c.known),
+    [scopedCards, onlyUnknown]
   );
 
   const poolKey = pool.map((c) => c.id).join(",");
@@ -81,13 +125,12 @@ export default function FlashcardsModule({
     setIdx(0);
     setFlipped(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unit, onlyUnknown, cards.length]);
+  }, [unit, subFilter, onlyUnknown, cards.length]);
 
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const current = order[idx] ? byId.get(order[idx]) : undefined;
-  const unitCards = cards.filter((c) => c.unitId === unit);
-  const knownCount = unitCards.filter((c) => c.known).length;
-  const pct = unitCards.length ? Math.round((knownCount / unitCards.length) * 100) : 0;
+  const knownCount = scopedCards.filter((c) => c.known).length;
+  const pct = scopedCards.length ? Math.round((knownCount / scopedCards.length) * 100) : 0;
 
   const shuffle = () => {
     const arr = [...order];
@@ -131,9 +174,22 @@ export default function FlashcardsModule({
             </div>
           </div>
           {stageLabel && (
-            <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-extrabold text-brand">
+            <button
+              type="button"
+              onClick={() => {
+                if (defaultCourseId) setCourseId(defaultCourseId);
+                if (defaultUnitId) setUnit(defaultUnitId);
+                if (defaultSubchapterId && cards.some((c) => c.subchapterId === defaultSubchapterId)) {
+                  setSubFilter(defaultSubchapterId);
+                } else {
+                  setSubFilter("");
+                }
+              }}
+              className="rounded-full bg-brand-soft px-3 py-1 text-xs font-extrabold text-brand transition hover:opacity-85 cursor-pointer"
+              title="קפוץ ליחידה ולתת-הפרק השמורים שלך"
+            >
               📍 השלב שלך: {stageLabel}
-            </span>
+            </button>
           )}
         </div>
 
@@ -164,7 +220,10 @@ export default function FlashcardsModule({
               <button
                 key={info.id}
                 type="button"
-                onClick={() => setUnit(info.id)}
+                onClick={() => {
+                  setUnit(info.id);
+                  setSubFilter("");
+                }}
                 className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
                   unit === info.id
                     ? "bg-teal-600 text-white shadow-md shadow-teal-500/25"
@@ -179,10 +238,44 @@ export default function FlashcardsModule({
           })}
         </div>
 
+        {/* Optional Subchapter Filter */}
+        {selectedUnitObj && selectedUnitObj.subchapters.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              סינון לפי תת-פרק (אופציונלי):
+            </label>
+            <select
+              value={subFilter}
+              onChange={(e) => setSubFilter(e.target.value)}
+              className="max-w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            >
+              <option value="">כל תתי-הפרקים ביחידה ({unitCards.length} כרטיסיות)</option>
+              {selectedUnitObj.subchapters.map((sc) => {
+                const cnt = subCardCounts[sc.id] || 0;
+                if (hasSubTaggedCardsInUnit && cnt === 0) return null;
+                return (
+                  <option key={sc.id} value={sc.id}>
+                    {sc.id} – {sc.title} ({cnt})
+                  </option>
+                );
+              })}
+            </select>
+            {subFilter && (
+              <button
+                type="button"
+                onClick={() => setSubFilter("")}
+                className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+              >
+                נקה סינון
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
             <span className="font-bold">
-              שליטה ביחידה: {knownCount}/{unitCards.length} ({pct}%)
+              {subFilter ? `שליטה בתת-פרק ${subFilter}` : "שליטה ביחידה"}: {knownCount}/{scopedCards.length} ({pct}%)
             </span>
             <label className="flex items-center gap-1.5 cursor-pointer">
               <input
@@ -235,14 +328,27 @@ export default function FlashcardsModule({
       ) : order.length === 0 ? (
         <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-10 text-center dark:border-emerald-900 dark:bg-emerald-950/30">
           <p className="text-base font-bold text-emerald-800 dark:text-emerald-200">
-            {onlyUnknown ? "כל המושגים ביחידה זו סומנו כידועים! 🎉" : "אין כרטיסיות ביחידה זו עדיין."}
+            {onlyUnknown
+              ? "כל המושגים בסינון זה סומנו כידועים! 🎉"
+              : subFilter
+                ? `אין עדיין כרטיסיות משויכות ישירות לתת-פרק ${subFilter}.`
+                : "אין כרטיסיות ביחידה זו עדיין."}
           </p>
+          {subFilter && unitCards.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSubFilter("")}
+              className="mt-4 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700 cursor-pointer"
+            >
+              הצג את כל {unitCards.length} הכרטיסיות ביחידה {unit}
+            </button>
+          )}
         </div>
       ) : finished ? (
         <div className="rounded-3xl border border-teal-200 bg-white p-10 text-center shadow-sm dark:border-teal-900 dark:bg-[#111c2e]">
           <p className="text-xl font-extrabold text-slate-900 dark:text-white">סיימת את הסיבוב! 👏</p>
           <p className="mt-2 text-sm text-slate-500">
-            השליטה שלך ביחידה {unit} עומדת על {pct}%.
+            השליטה שלך {subFilter ? `בתת-פרק ${subFilter}` : `ביחידה ${unit}`} עומדת על {pct}%.
           </p>
           <button
             type="button"
@@ -275,7 +381,9 @@ export default function FlashcardsModule({
               }`}
             >
               <span className="mb-3 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
-                {flipped ? "הגדרה לבגרות" : `יחידה ${current.unitId} • מושג`}
+                {flipped
+                  ? `הגדרה לבגרות${current.subchapterId ? ` • תת-פרק ${current.subchapterId}` : ""}`
+                  : `יחידה ${current.unitId}${current.subchapterId ? ` • תת-פרק ${current.subchapterId}` : ""} • מושג`}
               </span>
               <div className="max-w-xl text-xl font-extrabold leading-relaxed text-slate-900 dark:text-white">
                 {flipped ? current.definition : current.term}

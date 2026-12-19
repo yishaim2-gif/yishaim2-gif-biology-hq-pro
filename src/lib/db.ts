@@ -166,7 +166,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   announcement: "",
   welcomeMessage: "ברוכים הבאים למרכז הלמידה העצמאי של מגמת הביולוגיה בישיבת נהורא! בחרו שם והמשיכו מאיפה שעצרתם.",
   accentColor: "teal",
-  version: "3.3",
+  version: "3.4",
   defaultAiEngine: "puter",
   aiSystemPrompt: "",
   customTechFaq: "",
@@ -400,8 +400,13 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
   const rawFlags =
     rawSite?.featureFlags && typeof rawSite.featureFlags === "object" ? rawSite.featureFlags : undefined;
 
-  const isPreV31 = !rawSite || (rawSite.version !== "3.1" && rawSite.version !== "3.2" && rawSite.version !== "3.3");
-  const isVersionUpgrade = !rawSite || rawSite.version !== "3.3";
+  const isPreV31 =
+    !rawSite ||
+    (rawSite.version !== "3.1" &&
+      rawSite.version !== "3.2" &&
+      rawSite.version !== "3.3" &&
+      rawSite.version !== "3.4");
+  const isVersionUpgrade = !rawSite || rawSite.version !== "3.4";
 
   const siteConfig: SiteConfig = {
     title: typeof rawSite?.title === "string" && rawSite.title.trim() ? rawSite.title : DEFAULT_SITE_CONFIG.title,
@@ -415,7 +420,7 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
         ? rawSite.welcomeMessage
         : DEFAULT_SITE_CONFIG.welcomeMessage,
     accentColor: rawSite?.accentColor || DEFAULT_SITE_CONFIG.accentColor,
-    version: "3.3",
+    version: "3.4",
     defaultAiEngine:
       rawSite?.defaultAiEngine === "groq" || rawSite?.defaultAiEngine === "gemini"
         ? rawSite.defaultAiEngine
@@ -508,9 +513,16 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
   const rawFlashcards = Array.isArray(parsed.flashcards) ? parsed.flashcards : [];
   const flashcards = rawFlashcards.map((fc) => {
     const seedMatch = SEED_FLASHCARDS.find((sfc) => sfc.id === fc.id);
-    if (seedMatch && fc.unitId !== seedMatch.unitId) {
+    if (seedMatch && (fc.unitId !== seedMatch.unitId || fc.subchapterId !== seedMatch.subchapterId)) {
       questionsMigrated = true;
-      return { ...fc, unitId: seedMatch.unitId, term: seedMatch.term, definition: seedMatch.definition, tip: seedMatch.tip };
+      return {
+        ...fc,
+        unitId: seedMatch.unitId,
+        subchapterId: seedMatch.subchapterId,
+        term: seedMatch.term,
+        definition: seedMatch.definition,
+        tip: seedMatch.tip,
+      };
     }
     if (LEGACY_UNIT_MAP[fc.unitId]) {
       questionsMigrated = true;

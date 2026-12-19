@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import { withAiBridge } from "@/lib/ai-bridge";
 import { readDbAsync, resolveStoredPath, updateDbAsync } from "@/lib/db";
-import { CAMPUS_IL_UNITS, getUnitById } from "@/lib/curriculum";
+import { CAMPUS_IL_UNITS, getSubchapterById, getUnitById } from "@/lib/curriculum";
+import { getCellCourseContext } from "@/lib/cell-course-data";
 import { extractPdfTextFromBuffer, resolveExamTextIndex } from "@/lib/exam-texts";
 import {
   ACADEMIC_GUARDRAIL,
@@ -188,21 +189,56 @@ async function handlePost(req: NextRequest): Promise<Response> {
       return NextResponse.json({ solution: ai.text, modelUsed: ai.modelUsed });
     }
 
-    // 3. GENERATE STUDY SUMMARY (GuyAI-style summary generator)
+    // 3. GENERATE STUDY SUMMARY (GuyAI-style summary generator anchored to Campus IL Cell course)
     if (action === "generate_summary") {
-      const unitIds: number[] = Array.isArray(body?.unitIds)
+      const rawPlayer =
+        (typeof body?.playerName === "string" && body.playerName.trim()) ||
+        (typeof body?.player === "string" && body.player.trim()) ||
+        "";
+      const targetPlayer = rawPlayer || db.settings.default_player || "דוד מזרחי";
+      const savedStage = db.playerStages?.[targetPlayer];
+
+      const explicitSub = typeof body?.subchapterId === "string" ? body.subchapterId.trim() : "";
+      const rawUnitIds: number[] = Array.isArray(body?.unitIds)
         ? body.unitIds.map(Number).filter((n: number) => Boolean(getUnitById(n)))
-        : [4];
+        : [];
+
+      const subObj = explicitSub ? getSubchapterById(explicitSub) : undefined;
+      const chosenUnits: number[] =
+        rawUnitIds.length > 0
+          ? rawUnitIds
+          : subObj
+            ? [subObj.unit.id]
+            : savedStage?.unitId && getUnitById(savedStage.unitId)
+              ? [savedStage.unitId]
+              : [4];
+
+      const effectiveSubId =
+        explicitSub ||
+        (chosenUnits.length === 1 && savedStage?.unitId === chosenUnits[0] ? savedStage.subchapterId || "" : "");
+      const effectiveSubObj = effectiveSubId ? getSubchapterById(effectiveSubId) : undefined;
+
       const topic = typeof body?.topic === "string" ? body.topic.trim() : "";
       const style = typeof body?.style === "string" ? body.style : "full";
 
-      const chosenUnits = unitIds.length > 0 ? unitIds : [4];
       const unitDesc = chosenUnits
         .map((id) => {
           const u = getUnitById(id) || CAMPUS_IL_UNITS[0];
           return `יחידה ${u.id} – ${u.title} (נושאי ליבה: ${u.focusTopics.join(", ")})`;
         })
         .join("\n");
+
+      // Inject structured Campus IL Cell course knowledge for any selected Cell units (1–12)
+      const cellUnitsSelected = chosenUnits.filter((id) => id >= 1 && id <= 12);
+      const cellKnowledgeContext = cellUnitsSelected
+        .slice(0, 3)
+        .map((id) => {
+          const matchedSubForUnit =
+            effectiveSubObj && effectiveSubObj.unit.id === id ? effectiveSubObj.subchapter.id : undefined;
+          return getCellCourseContext(id, matchedSubForUnit);
+        })
+        .join("\n\n")
+        .slice(0, 6500);
 
       const digests = db.summaries
         .filter((s) => s.digest)
@@ -211,7 +247,7 @@ async function handlePost(req: NextRequest): Promise<Response> {
         .slice(0, 5000);
 
       const styleMap: Record<string, string> = {
-        full: "סיכום לימודי מקיף, מאורגן בכותרות ונקודות, עם הדגשת מושגי חובה, מנגנונים ודוגמאות לבגרות.",
+        full: "סיכום לימודי מקיף, מאורגן בכותרות ונקודות, עם הדגשת מושגי חובה, מנגנונים, מוקשי בגרות וניסויי מפתח.",
         cheatsheet: "דף מושגים ונוסחאות מרוכז בעמוד אחד – תמציתי, חד, מוכן לחזרה של 5 דקות לפני מבחן.",
         compare: "טבלאות השוואה מסודרות (Markdown) בין המושגים והתהליכים המרכזיים לפי קריטריונים של בגרות.",
         qa: "רשימת 10–12 שאלות ותשובות קצרות לחזרה פעילה (Active Recall) בסגנון פרק א׳ ו-ב׳.",
@@ -220,8 +256,10 @@ async function handlePost(req: NextRequest): Promise<Response> {
       const prompt = `צור חומר לימוד מעולה בעברית לבגרות בביולוגיה 5 יח"ל (שאלון 043381, קמפוס IL):
 יחידות נבחרות:
 ${unitDesc}
+${effectiveSubObj ? `תת-פרק ממוקד: ${effectiveSubObj.subchapter.id} – ${effectiveSubObj.subchapter.title}` : ""}
 ${topic ? `מיקוד ספציפי: ${topic}` : ""}
 פורמט מבוקש: ${styleMap[style] || styleMap.full}
+${cellKnowledgeContext ? `\nבסיס הידע הרשמי של קמפוס IL (התבסס עליו בדייקנות ושלב מוקשים, טבלאות וניסויים רלוונטיים):\n${cellKnowledgeContext}` : ""}
 ${digests ? `\nהקשר מסיכומי הקבוצה (שלב מינוח תואם כשנכון מדעית):\n${digests}` : ""}
 
 החזר Markdown נקי וברור בעברית.`;

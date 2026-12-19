@@ -1,4 +1,4 @@
-import { normalizePlayer } from "@/lib/curriculum";
+import { getValidUnitIds, LEGACY_SUBCHAPTER_MAP, LEGACY_UNIT_MAP, normalizePlayer } from "@/lib/curriculum";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import fs from "fs";
@@ -35,8 +35,15 @@ export async function GET(req: NextRequest) {
     const unitIdParam = req.nextUrl.searchParams.get("unitId");
     const subParam = req.nextUrl.searchParams.get("subchapterId");
     let rows = db.summaries.slice();
-    if (unitIdParam) rows = rows.filter((s) => s.unitId === Number(unitIdParam));
-    if (subParam) rows = rows.filter((s) => s.subchapterId === subParam);
+    if (unitIdParam) {
+      const requestedUnit = Number(unitIdParam);
+      const mappedUnit = LEGACY_UNIT_MAP[requestedUnit] ?? requestedUnit;
+      rows = rows.filter((s) => s.unitId === mappedUnit);
+    }
+    if (subParam) {
+      const mappedSub = LEGACY_SUBCHAPTER_MAP[subParam] ?? subParam;
+      rows = rows.filter((s) => s.subchapterId === mappedSub);
+    }
     rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
     return NextResponse.json({ summaries: rows.map(mapSummary) });
@@ -76,14 +83,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const validUnits = new Set(getValidUnitIds());
     const parsedMeta = parseSummaryMetadataFromFilename(originalName);
-    const unitId =
+    const rawUnitId =
       unitRaw !== null && unitRaw !== "" && Number(unitRaw) > 0
         ? Number(unitRaw)
         : parsedMeta.unitId;
-    const subchapterId = subchapterRaw || parsedMeta.subchapterId || undefined;
+    const unitId = LEGACY_UNIT_MAP[rawUnitId] ?? rawUnitId;
+    const rawSub = subchapterRaw || parsedMeta.subchapterId || undefined;
+    const subchapterId = rawSub ? (LEGACY_SUBCHAPTER_MAP[rawSub] ?? rawSub) : undefined;
 
-    if (!Number.isInteger(unitId) || unitId < 0 || unitId > 15) {
+    if (!Number.isInteger(unitId) || (unitId !== 0 && !validUnits.has(unitId))) {
       return NextResponse.json({ error: "יחידת לימוד לא תקינה." }, { status: 400 });
     }
 

@@ -610,7 +610,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
-                  title="מה חדש ב-v3.3 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.4 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -938,7 +938,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               <button
                 type="button"
                 onClick={() => setChangelogOpen(true)}
-                title="עזרה, מדריך התחלה ומה חדש ב-v3.3 (?)"
+                title="עזרה, מדריך התחלה ומה חדש ב-v3.4 (?)"
                 aria-label="עזרה ומה חדש"
                 className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
               >

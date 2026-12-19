@@ -257,7 +257,7 @@ export function ChangelogAndHelpModal({
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 dark:text-white">
             <Sparkles className="h-5 w-5 text-brand" />
-            <span>מה חדש ב-v3.3 + מדריך מהיר</span>
+            <span>מה חדש ב-v3.4 + מדריך מהיר</span>
           </h2>
           <button type="button" onClick={onClose} aria-label="סגור חלון" className="rounded-xl p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -289,13 +289,13 @@ export function ChangelogAndHelpModal({
           <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
             <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
               <HelpCircle className="h-4 w-4" />
-              <span>חידושי גרסה 3.3</span>
+              <span>חידושי גרסה 3.4</span>
             </h3>
             <ul className="mt-2 list-disc space-y-1.5 pr-5">
-              <li><strong>תיקון פתיחה חוזרת באפליקציית Windows:</strong> ניקוי מלא של חלונות משנה וסשנים בסגירה, שמירת מיקום חלון בטוחה וטעינה מיידית בכל פתיחה מחדש.</li>
-              <li><strong>מדריך התחלה אינטראקטיבי מלא:</strong> מפת התמצאות בכל 5 הלשוניות, הסבר על מורה ה-AI וחיבור חינמי בקליק ישירות מתוך המדריך.</li>
-              <li><strong>בחירת שלב אישי בכניסה (לדוג׳ <code>3.4</code>) שנשמר לתמיד:</strong> כל תלמיד מזין את השלב שבו הוא עומד (תת-פרק או טקסט חופשי), והשלב נשמר לצמיתות בפרופיל ומסתנכרן בענן.</li>
-              <li><strong>סנכרון ענן נטול דריסות:</strong> כל תלמיד נשמר בשורה נפרדת בענן (<code>player:&lt;name&gt;</code>) כדי שתרגול במקביל לעולם לא ידרוס התקדמות של חבר אחר.</li>
+              <li><strong>קורס &lsquo;התא&rsquo; המלא של קמפוס IL (12 יחידות • 80 תתי-פרקים):</strong> סיכומים מובנים, 59 זרקורי ומוקשי בגרות, 16 טבלאות השוואה ו-19 ניסויי מפתח הנפתחים אוטומטית על השלב האישי שלך.</li>
+              <li><strong>מאגר המבחנים המסכמים וכרטיסיות מושגים:</strong> 80 שאלות בגרות חדשות ליחידות 5–12 (סה״כ 304 שאלות) ו-48 כרטיסיות מושגים חדשות עם סינון לפי תת-פרק.</li>
+              <li><strong>אנסין 12.2 (פרקינסון ותאי גזע) + 24 שאלות פתוחות:</strong> מצב אנסין מלא בבודק הרנטגן עם נתוני ניסויים 1 ו-2 וכל 7 שאלות הבגרות עם מושגי המחוון.</li>
+              <li><strong>חיבור מורה ה-AI ומחולל הסיכומים לקמפוס IL:</strong> הזרקה ישירה של חומר תת-הפרק, המוקשים והניסויים לכל תשובות ה-AI (גם במצב החינמי של Puter.js).</li>
             </ul>
           </div>
 

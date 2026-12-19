@@ -1073,6 +1073,7 @@ export default function PracticeHub({
               units={data.units}
               defaultCourseId={data.playerStage?.courseId}
               defaultUnitId={data.playerStage?.unitId}
+              defaultSubchapterId={data.playerStage?.subchapterId}
               stageLabel={data.playerStage?.stageText}
             />
           )}
@@ -1110,6 +1111,7 @@ export default function PracticeHub({
             <OpenGraderModule
               aiConfigured={data.aiConfigured}
               defaultUnitId={data.playerStage?.unitId}
+              defaultSubchapterId={data.playerStage?.subchapterId}
               stageLabel={data.playerStage?.stageText}
             />
           )}
