@@ -969,7 +969,7 @@ export function buildDynamicScheduleFromOrder(
         gregorianHint: "ישיבת נהורא • שלב 1 (בסיס התא)",
         goal: "התא חלק א׳ (יחידות 1–4): מבנה התא, חומרים בתא, קרום התא ואנזימים.",
         unitIds: [1, 2, 3, 4],
-        completedBy: prevById.get("nehora-v3-cell-a") ?? ["דוד מזרחי", "דוד לאלו", "ישי מנצר", "יהודה קפלן"],
+        completedBy: prevById.get("nehora-v3-cell-a") ?? ["ישי מנצר", "דוד מזרחי", "דוד לאלו"],
       });
       milestones.push({
         id: "nehora-v3-cell-b",
@@ -1048,7 +1048,7 @@ export const DEFAULT_SCHEDULE_5787: ScheduleMilestone[] = buildDynamicScheduleFr
   DEFAULT_CURRICULUM_CONFIG
 );
 
-export const PLAYERS = ["דוד מזרחי", "דוד לאלו", "ישי מנצר", "יהודה קפלן"];
+export const PLAYERS = ["ישי מנצר", "דוד מזרחי", "דוד לאלו"];
 export const DEFAULT_PLAYER = PLAYERS[0];
 
 export function normalizePlayer(name: unknown, allowedPlayers?: string[]): string {

@@ -20,6 +20,7 @@ import {
   type SavedStudyPlan,
   type StudyPathConfig,
 } from "@/lib/study-path";
+import { emitProgressChanged, PROGRESS_CHANGED_EVENT } from "@/lib/progress";
 import type { PlayerStageEntry } from "@/types/app";
 
 interface MyStudyPathModuleProps {
@@ -59,6 +60,16 @@ export default function MyStudyPathModule({
     void loadPlan();
   }, [loadPlan]);
 
+  useEffect(() => {
+    const onGlobalChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ reason?: string }>).detail;
+      if (detail?.reason === "study_plan_self") return;
+      void loadPlan();
+    };
+    window.addEventListener(PROGRESS_CHANGED_EVENT, onGlobalChange);
+    return () => window.removeEventListener(PROGRESS_CHANGED_EVENT, onGlobalChange);
+  }, [loadPlan]);
+
   const doneSet = useMemo(() => new Set(plan?.doneIds || []), [plan?.doneIds]);
 
   const pace = useMemo(
@@ -94,6 +105,7 @@ export default function MyStudyPathModule({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "toggle_item", playerName: player, itemId, done: nextDone }),
     });
+    emitProgressChanged({ player, reason: "study_plan_self" });
   };
 
   const saveOrRecalc = async (action: "save_config" | "recalculate_from_today") => {
@@ -114,6 +126,7 @@ export default function MyStudyPathModule({
           setPlan(json.plan);
           setDraftCfg(json.plan.config);
           setSettingsOpen(false);
+          emitProgressChanged({ player, reason: "study_plan_self" });
         }
       }
     } finally {

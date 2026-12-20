@@ -77,8 +77,32 @@ export async function POST(req: NextRequest) {
         const set = new Set(base.doneIds);
         if (done) set.add(itemId);
         else set.delete(itemId);
-        resultPlan = { ...base, doneIds: Array.from(set), updatedAt: new Date().toISOString() };
+        const now = new Date().toISOString();
+        resultPlan = { ...base, doneIds: Array.from(set), updatedAt: now };
         db.settings[key] = JSON.stringify(resultPlan);
+
+        // Single Source of Truth: sync parent subchapter completion to db.subchapterProgress
+        const allItems = base.sessions.flatMap((s) => s.items);
+        const toggledItem = allItems.find((it) => it.id === itemId);
+        if (toggledItem?.subchapterId) {
+          const parentSubId = toggledItem.subchapterId;
+          const siblingIds = allItems.filter((it) => it.subchapterId === parentSubId).map((it) => it.id);
+          const allDone = siblingIds.length > 0 && siblingIds.every((id) => set.has(id));
+          const subEntry = db.subchapterProgress.find(
+            (p) => p.playerName === player && p.subchapterId === parentSubId
+          );
+          if (subEntry) {
+            subEntry.completed = allDone;
+            subEntry.updatedAt = now;
+          } else if (allDone) {
+            db.subchapterProgress.push({
+              playerName: player,
+              subchapterId: parentSubId,
+              completed: true,
+              updatedAt: now,
+            });
+          }
+        }
         return;
       }
 

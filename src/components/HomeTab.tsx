@@ -36,6 +36,7 @@ import {
 import { BootstrapData, CourseId, DeepeningTrackId, PlayerStageEntry, SummaryItem } from "@/types/app";
 import { DEEPENING_COMPARISON } from "@/lib/bagrut-knowledge";
 import { formatHebrewDate } from "@/lib/hebrew-date";
+import { computeStudentProgress, emitProgressChanged } from "@/lib/progress";
 import { aiFetch } from "@/lib/ai-client";
 import { buildWeeklySlotIcsEvents, downloadScheduleIcs, printScheduleHtml } from "@/lib/ics-export";
 import WeeklySessionCard from "./WeeklySessionCard";
@@ -273,18 +274,15 @@ export default function HomeTab({
 
   const hebrewDate = useMemo(() => formatHebrewDate(new Date()), []);
 
-  // Progress ring: position of the student's saved stage among the 80 official cell-course subchapters
+  // Progress ring: Single Source of Truth across header, Hero, study path, summaries, and group board
   const cellProgress = useMemo(() => {
-    const all = data.units
-      .filter((u) => u.courseId === "cell")
-      .flatMap((u) => (u.subchapters || []).map((sc) => sc.id));
-    const total = all.length || 80;
-    const doneByMe = all.filter((id) => (data.subchapterDoneBy[id] || []).includes(player)).length;
-    const stageSub = data.playerStage?.subchapterId;
-    const stageIdx = stageSub ? all.indexOf(stageSub) : -1;
-    const reached = stageIdx >= 0 ? stageIdx : 0;
-    const done = Math.max(doneByMe, reached);
-    return { total, done, percent: (done / total) * 100 };
+    const p = computeStudentProgress({
+      player,
+      playerStage: data.playerStage,
+      subchapterDoneBy: data.subchapterDoneBy,
+      units: data.units,
+    });
+    return { total: p.totalCellSubchapters, done: p.completedCount, percent: p.percent };
   }, [data.units, data.subchapterDoneBy, data.playerStage, player]);
 
   const bagrutCountdownDays = useMemo(() => {
@@ -418,6 +416,7 @@ export default function HomeTab({
       body: JSON.stringify({ playerName: player, subchapterId, completed: !currentlyDone }),
     });
     await onDataChanged();
+    emitProgressChanged({ player, reason: "subchapter_toggle" });
   };
 
   const handleToggleMilestone = async (milestoneId: string) => {

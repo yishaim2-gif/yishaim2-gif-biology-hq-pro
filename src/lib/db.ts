@@ -624,6 +624,20 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
   if (!db.settings.players) {
     db.settings.players = JSON.stringify(DEFAULT_PLAYERS);
     mutated = true;
+  } else if (db.settings.migrated_players_348 !== "1") {
+    try {
+      const parsed = JSON.parse(db.settings.players);
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed
+          .map((p) => String(p).trim())
+          .filter((p) => p && p !== "יהודה קפלן");
+        db.settings.players = JSON.stringify(cleaned.length > 0 ? cleaned : DEFAULT_PLAYERS);
+      }
+    } catch {
+      db.settings.players = JSON.stringify(DEFAULT_PLAYERS);
+    }
+    db.settings.migrated_players_348 = "1";
+    mutated = true;
   }
   if (!db.settings.group_pin) {
     db.settings.group_pin = "1234";

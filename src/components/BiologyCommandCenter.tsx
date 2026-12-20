@@ -43,6 +43,8 @@ import HeaderDateBadge from "./HeaderDateBadge";
 import SyncStatusBadge from "./SyncStatusBadge";
 import ErrorBoundary from "./ErrorBoundary";
 import WhatsNewModal346 from "./WhatsNewModal346";
+import PersonalPinModal from "./PersonalPinModal";
+import { computeStudentProgress, emitProgressChanged, PROGRESS_CHANGED_EVENT } from "@/lib/progress";
 import QuickSearchModal from "./QuickSearchModal";
 import AdminPanel from "./AdminPanel";
 import WelcomeTourModal from "./WelcomeTourModal";
@@ -74,6 +76,12 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   const [darkMode, setDarkMode] = useState(false);
   const [fontScale, setFontScale] = useState<"sm" | "md" | "lg" | "xl">("md");
   const [whatsNew346Open, setWhatsNew346Open] = useState(false);
+  const [pinModal, setPinModal] = useState<{
+    mode: "setup" | "verify";
+    targetPlayer: string;
+    stageSelection?: LoginStageSelection;
+    fromLogin?: boolean;
+  } | null>(null);
   const [fxMuted, setFxMuted] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
 
@@ -425,6 +433,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setSettingsOpen(false);
         setSearchOpen(false);
         setAdminOpen(false);
+        setPinModal(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -467,22 +476,43 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     toast(next ? "צלילים ואפקטים הושתקו" : "צלילים ואפקטים הופעלו", "info");
   };
 
-  const handleSelectPlayerWithConfirm = async (name: string) => {
-    if (name === player) return;
-    setProfileMenuOpen(false);
-    const ok = await confirm({
-      title: "החלפת משתמש פעיל",
-      message: `האם לעבור לפרופיל של ${name}? התרגול, בנק הטעויות וההודעות בצ׳אט יירשמו על שם ${name}.`,
-      confirmLabel: `עבור אל ${name}`,
-    });
-    if (!ok) return;
+  useEffect(() => {
+    const onGlobalProgress = (e: Event) => {
+      const detail = (e as CustomEvent<{ reason?: string }>).detail;
+      if (detail?.reason === "bootstrap_refresh") return;
+      void fetchBootstrap(player);
+    };
+    window.addEventListener(PROGRESS_CHANGED_EVENT, onGlobalProgress);
+    return () => window.removeEventListener(PROGRESS_CHANGED_EVENT, onGlobalProgress);
+  }, [fetchBootstrap, player]);
 
+  const completeSwitchPlayer = async (name: string, promptSetupIfMissing: boolean) => {
     setPlayer(name);
     try {
       localStorage.setItem("biohq_player", name);
     } catch {}
     await fetchBootstrap(name);
     toast(`הוחלף משתמש ל-${name}`, "success");
+    if (promptSetupIfMissing) {
+      setPinModal({ mode: "setup", targetPlayer: name });
+    }
+  };
+
+  const handleSelectPlayerWithConfirm = async (name: string) => {
+    if (name === player) return;
+    setProfileMenuOpen(false);
+    const hasPin = Boolean(effectiveData.hasPinByPlayer?.[name]);
+    if (hasPin) {
+      setPinModal({ mode: "verify", targetPlayer: name });
+      return;
+    }
+    const ok = await confirm({
+      title: "החלפת משתמש פעיל",
+      message: `האם לעבור לפרופיל של ${name}? (${name} עדיין לא הגדיר קוד אישי — ייפתח חלון לבחירת קוד.)`,
+      confirmLabel: `עבור אל ${name}`,
+    });
+    if (!ok) return;
+    await completeSwitchPlayer(name, true);
   };
 
   const savePlayerStage = useCallback(
@@ -504,11 +534,12 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         }
       }
       await fetchBootstrap(targetPlayer);
+      emitProgressChanged({ player: targetPlayer, reason: "stage_saved" });
     },
     [fetchBootstrap]
   );
 
-  const handleGroupLoginSuccess = async (chosenPlayer: string, stageSelection?: LoginStageSelection) => {
+  const finalizeLogin = async (chosenPlayer: string, stageSelection?: LoginStageSelection, openPinSetup = false) => {
     try {
       localStorage.setItem("biohq_group_auth_v2", "1");
       localStorage.setItem("biohq_player", chosenPlayer);
@@ -525,12 +556,24 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       try {
         await savePlayerStage(chosenPlayer, stageSelection.stageText, stageSelection.syncSubchapters);
         toast(`ברוך הבא ${chosenPlayer}! השלב שלך (${stageSelection.stageText}) נשמר לתמיד.`, "success");
-        return;
       } catch {
-        // Fallback to normal bootstrap if offline
+        await fetchBootstrap(chosenPlayer);
       }
+    } else {
+      await fetchBootstrap(chosenPlayer);
     }
-    await fetchBootstrap(chosenPlayer);
+    if (openPinSetup) {
+      setPinModal({ mode: "setup", targetPlayer: chosenPlayer });
+    }
+  };
+
+  const handleGroupLoginSuccess = async (chosenPlayer: string, stageSelection?: LoginStageSelection) => {
+    const hasPin = Boolean(effectiveData.hasPinByPlayer?.[chosenPlayer]);
+    if (hasPin) {
+      setPinModal({ mode: "verify", targetPlayer: chosenPlayer, stageSelection, fromLogin: true });
+      return;
+    }
+    await finalizeLogin(chosenPlayer, stageSelection, true);
   };
 
   const handleReturnToLogin = () => {
@@ -566,27 +609,50 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   if (!loggedIn) {
     return (
-      <GroupLoginScreen
-        title={sc.title}
-        subtitle={sc.subtitle}
-        welcomeMessage={sc.welcomeMessage}
-        players={effectiveData.players}
-        pinEnabled={effectiveData.pinEnabled}
-        units={effectiveData.units}
-        playerStages={effectiveData.playerStages}
-        onSuccess={handleGroupLoginSuccess}
-      />
+      <>
+        <GroupLoginScreen
+          title={sc.title}
+          subtitle={sc.subtitle}
+          welcomeMessage={sc.welcomeMessage}
+          players={effectiveData.players}
+          pinEnabled={effectiveData.pinEnabled}
+          hasPinByPlayer={effectiveData.hasPinByPlayer}
+          units={effectiveData.units}
+          playerStages={effectiveData.playerStages}
+          onSuccess={handleGroupLoginSuccess}
+        />
+        <PersonalPinModal
+          open={Boolean(pinModal)}
+          mode={pinModal?.mode || "verify"}
+          playerName={pinModal?.targetPlayer || player}
+          onCancel={() => setPinModal(null)}
+          onSuccess={async () => {
+            const modal = pinModal;
+            setPinModal(null);
+            if (!modal) return;
+            if (modal.mode === "verify") {
+              await finalizeLogin(modal.targetPlayer, modal.stageSelection, false);
+            } else {
+              await fetchBootstrap(modal.targetPlayer);
+              toast("הקוד האישי נשמר בענן!", "success");
+            }
+          }}
+        />
+      </>
     );
   }
 
   const activeNav = navItems.find((n) => n.id === activeTab);
   const ActiveIcon = activeNav?.icon || Home;
-  const playerIdx = Math.max(0, data.players.indexOf(player));
+  const playerIdx = Math.max(0, effectiveData.players.indexOf(player));
   const avatarColor = AVATAR_COLORS[playerIdx % AVATAR_COLORS.length];
 
-  const mySubchaptersDone = data.units
-    .flatMap((u) => u.subchapters)
-    .filter((s) => (data.subchapterDoneBy[s.id] || []).includes(player)).length;
+  const myProgress = computeStudentProgress({
+    player,
+    playerStage: effectiveData.playerStage,
+    subchapterDoneBy: effectiveData.subchapterDoneBy,
+    units: effectiveData.units,
+  });
 
   const aiDotColor =
     aiStatus === "ready" ? "bg-emerald-500" : aiStatus === "amber" ? "bg-amber-500" : "bg-rose-500";
@@ -820,6 +886,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                       שלב {effectiveData.playerStage.stageText}
                     </span>
                   )}
+                  <span className="hidden rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700 tabular-nums lg:inline dark:text-emerald-300">
+                    {myProgress.percent}%
+                  </span>
                   <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                 </button>
 
@@ -832,7 +901,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                       <div className="min-w-0">
                         <div className="text-sm font-black">{player}</div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                          {mySubchaptersDone} תתי-פרקים • שיא רצף: {effectiveData.stats.bestSurvivalStreak}
+                          {myProgress.completedCount}/{myProgress.totalCellSubchapters} תתי-פרקים ({myProgress.percent}%) • שיא: {effectiveData.stats.bestSurvivalStreak}
                         </div>
                         <button
                           type="button"
@@ -892,6 +961,20 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         </button>
                       </div>
 
+                      {!effectiveData.hasPinByPlayer?.[player] && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileMenuOpen(false);
+                            setPinModal({ mode: "setup", targetPlayer: player });
+                          }}
+                          className="flex w-full items-center justify-between rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-900 hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer"
+                        >
+                          <span>הגדר קוד אישי (PIN) לפרופיל</span>
+                          <Lock className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {
@@ -930,21 +1013,25 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                     <div className="mt-3">
                       <div className="mb-1.5 flex items-center gap-1 text-[11px] font-extrabold text-slate-500 dark:text-slate-400">
                         <UserCheck className="h-3.5 w-3.5" />
-                        <span>החלף משתמש (באישור):</span>
+                        <span>החלף משתמש (מוגן בקוד אישי):</span>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
                         {effectiveData.players
                           .filter((p) => p !== player)
-                          .map((p) => (
-                            <button
-                              key={p}
-                              type="button"
-                              onClick={() => void handleSelectPlayerWithConfirm(p)}
-                              className="truncate rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold hover:border-brand dark:border-slate-700 dark:bg-[#172338] cursor-pointer"
-                            >
-                              {p}
-                            </button>
-                          ))}
+                          .map((p) => {
+                            const locked = Boolean(effectiveData.hasPinByPlayer?.[p]);
+                            return (
+                              <button
+                                key={p}
+                                type="button"
+                                onClick={() => void handleSelectPlayerWithConfirm(p)}
+                                className="flex items-center justify-center gap-1 truncate rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold hover:border-brand dark:border-slate-700 dark:bg-[#172338] cursor-pointer"
+                              >
+                                {locked && <Lock className="h-3 w-3 shrink-0 text-amber-500" />}
+                                <span className="truncate">{p}</span>
+                              </button>
+                            );
+                          })}
                       </div>
                       <button
                         type="button"
@@ -1128,7 +1215,14 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           selectTab(tab);
         }}
       />
-      <AdminPanel open={adminOpen} onClose={() => setAdminOpen(false)} onChanged={() => void fetchBootstrap(player)} />
+      <AdminPanel
+        open={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        onChanged={() => {
+          void fetchBootstrap(player);
+          emitProgressChanged({ player, reason: "bootstrap_refresh" });
+        }}
+      />
       <WelcomeTourModal
         open={tourOpen}
         initialStep={tourInitialStep}
@@ -1161,6 +1255,24 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             localStorage.setItem("biohq_seen_3_4_6", "1");
           } catch {
             // ignore
+          }
+        }}
+      />
+      <PersonalPinModal
+        open={Boolean(pinModal)}
+        mode={pinModal?.mode || "setup"}
+        playerName={pinModal?.targetPlayer || player}
+        onCancel={() => setPinModal(null)}
+        onSuccess={async () => {
+          const modal = pinModal;
+          setPinModal(null);
+          if (!modal) return;
+          if (modal.mode === "verify") {
+            await completeSwitchPlayer(modal.targetPlayer, false);
+          } else {
+            await fetchBootstrap(modal.targetPlayer);
+            emitProgressChanged({ player: modal.targetPlayer, reason: "bootstrap_refresh" });
+            toast("הקוד האישי נשמר ומוצפן בענן (SHA-256)!", "success");
           }
         }}
       />

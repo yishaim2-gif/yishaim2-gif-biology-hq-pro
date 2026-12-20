@@ -59,6 +59,18 @@ function buildBootstrap(db: DbSchema, playerInput?: string): BootstrapData {
   });
 
   const pinEnabled = db.settings.group_pin_enabled !== "false";
+  let parsedPins: Record<string, string> = {};
+  try {
+    parsedPins = JSON.parse(db.settings.user_pins || "{}") || {};
+  } catch {
+    parsedPins = {};
+  }
+  const hasPinByPlayer: Record<string, boolean> = {};
+  for (const p of players) {
+    hasPinByPlayer[p] = Boolean(parsedPins[p] && /^[a-f0-9]{64}$/i.test(parsedPins[p]));
+  }
+  const rawWeeklyGoal = Number(db.settings.weekly_goal_target || 0);
+  const weeklyGoalTarget = rawWeeklyGoal > 0 ? Math.round(rawWeeklyGoal) : Math.max(20, players.length * 7);
 
   const playerErrReasons = db.errorReasons?.[player] || { trap: 0, concept: 0, graph: 0 };
   const activeStudy =
@@ -103,6 +115,8 @@ function buildBootstrap(db: DbSchema, playerInput?: string): BootstrapData {
     },
     aiConfigured: true,
     pinEnabled,
+    hasPinByPlayer,
+    weeklyGoalTarget,
     storageMode: isSupabaseConfigured() ? "supabase" : "local",
     siteConfig: db.siteConfig,
   };
@@ -116,5 +130,5 @@ export function getBootstrapData(playerInput?: string): BootstrapData {
 export async function getBootstrapDataAsync(playerInput?: string): Promise<BootstrapData> {
   const db = await readDbAsync();
   syncContentFolders();
-  return buildBootstrap(readDb(), playerInput || db.settings.default_player);
+  return buildBootstrap(db, playerInput || db.settings.default_player);
 }

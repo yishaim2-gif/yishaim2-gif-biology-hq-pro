@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurriculumUnits, getPlayersList, readDbAsync, updateDbAsync } from "@/lib/db";
 import { CELL_COURSE_UNIT_LIST } from "@/lib/cell-course-data";
+import { computeStudentProgress } from "@/lib/progress";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,6 +79,8 @@ export async function GET() {
 
     const allCellSubIds = CELL_COURSE_UNIT_LIST.flatMap((u) => Object.keys(u.subchapters));
     const weekAgoIso = new Date(Date.now() - 7 * 86400000).toISOString();
+    const rawWeeklyGoal = Number(db.settings.weekly_goal_target || 0);
+    const weeklyGoalTarget = rawWeeklyGoal > 0 ? Math.round(rawWeeklyGoal) : Math.max(20, getPlayersList(db).length * 7);
 
     const calcStreak = (name: string) => {
       const dates = new Set(db.studyLogs.filter((l) => l.playerName === name).map((l) => l.dateIso));
@@ -102,14 +105,16 @@ export async function GET() {
       .map((p) => {
         const subCount = db.subchapterProgress.filter((s) => s.playerName === p.playerName && s.completed).length;
         const accuracy = p.totalAnswered > 0 ? Math.round((p.totalCorrect / p.totalAnswered) * 100) : 0;
-        const stageEntry = db.playerStages?.[p.playerName];
+        const stageEntry = db.playerStages?.[p.playerName] || null;
         const stageText = stageEntry?.stageText || "";
-        const stageIdx = stageEntry?.subchapterId ? allCellSubIds.indexOf(stageEntry.subchapterId) : -1;
-        const cellDone = Math.max(
-          db.subchapterProgress.filter((s) => s.playerName === p.playerName && s.completed && allCellSubIds.includes(s.subchapterId)).length,
-          stageIdx >= 0 ? stageIdx : 0
-        );
-        const cellPercent = Math.min(100, Math.round((cellDone / (allCellSubIds.length || 80)) * 100));
+        const doneSubchapterList = db.subchapterProgress
+          .filter((s) => s.playerName === p.playerName && s.completed && allCellSubIds.includes(s.subchapterId))
+          .map((s) => s.subchapterId);
+        const globalProg = computeStudentProgress({
+          player: p.playerName,
+          playerStage: stageEntry,
+          doneSubchapterList,
+        });
         const weeklyPractices =
           db.leaderboard.filter((l) => l.playerName === p.playerName && l.createdAt >= weekAgoIso).length +
           db.studyLogs.filter((l) => l.playerName === p.playerName && l.createdAt >= weekAgoIso).length;
@@ -123,7 +128,7 @@ export async function GET() {
           masteryPct: Math.min(100, Math.round((accuracy * 0.6) + Math.min(40, subCount))),
           bestStreak: p.bestStreak,
           stageText,
-          cellPercent,
+          cellPercent: globalProg.percent,
           studyStreakDays: calcStreak(p.playerName),
           weeklyPractices,
           kudosCount,
@@ -136,6 +141,7 @@ export async function GET() {
       recentScores,
       playerSummaries,
       totalUnits,
+      weeklyGoalTarget,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "שגיאה בטעינת טבלת המובילים.";

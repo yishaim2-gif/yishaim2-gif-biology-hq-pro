@@ -32,9 +32,25 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  const players = getPlayersList(db);
+  let pins: Record<string, string> = {};
+  try {
+    pins = JSON.parse(db.settings.user_pins || "{}") || {};
+  } catch {
+    pins = {};
+  }
+  const hasPinByPlayer: Record<string, boolean> = {};
+  for (const p of players) {
+    hasPinByPlayer[p] = Boolean(pins[p] && /^[a-f0-9]{64}$/i.test(pins[p]));
+  }
+  const rawWeeklyGoal = Number(db.settings.weekly_goal_target || 0);
+  const weeklyGoalTarget = rawWeeklyGoal > 0 ? Math.round(rawWeeklyGoal) : Math.max(20, players.length * 7);
+
   return NextResponse.json({
     siteConfig: db.siteConfig,
-    players: getPlayersList(db),
+    players,
+    hasPinByPlayer,
+    weeklyGoalTarget,
     groupPin: db.settings.group_pin || "1234",
     pinEnabled: db.settings.group_pin_enabled !== "false",
     curriculumConfig: db.curriculumConfig,
@@ -85,6 +101,38 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, siteConfig: updated });
     }
 
+    if (action === "update_announcement") {
+      const text = typeof body?.announcement === "string" ? body.announcement.trim().slice(0, 300) : "";
+      await updateDbAsync((db) => {
+        db.siteConfig = { ...db.siteConfig, announcement: text };
+      });
+      return NextResponse.json({ ok: true, announcement: text });
+    }
+
+    if (action === "update_weekly_goal") {
+      const target = Math.max(5, Math.min(500, Math.round(Number(body?.weeklyGoalTarget) || 21)));
+      await updateDbAsync((db) => {
+        db.settings.weekly_goal_target = String(target);
+      });
+      return NextResponse.json({ ok: true, weeklyGoalTarget: target });
+    }
+
+    if (action === "reset_user_pin") {
+      const targetPlayer = typeof body?.playerName === "string" ? body.playerName.trim() : "";
+      if (!targetPlayer) return NextResponse.json({ error: "חסר שם משתמש." }, { status: 400 });
+      await updateDbAsync((db) => {
+        let pins: Record<string, string> = {};
+        try {
+          pins = JSON.parse(db.settings.user_pins || "{}") || {};
+        } catch {
+          pins = {};
+        }
+        delete pins[targetPlayer];
+        db.settings.user_pins = JSON.stringify(pins);
+      });
+      return NextResponse.json({ ok: true, playerName: targetPlayer });
+    }
+
     if (action === "update_players") {
       const list = Array.isArray(body?.players)
         ? body.players.map((p: unknown) => String(p ?? "").trim()).filter((p: string) => p.length >= 2)
@@ -93,6 +141,16 @@ export async function POST(req: NextRequest) {
       const unique = Array.from(new Set<string>(list));
       await updateDbAsync((db) => {
         db.settings.players = JSON.stringify(unique);
+        // Clean up PIN entries for removed members
+        try {
+          const pins = JSON.parse(db.settings.user_pins || "{}") || {};
+          for (const k of Object.keys(pins)) {
+            if (!unique.includes(k)) delete pins[k];
+          }
+          db.settings.user_pins = JSON.stringify(pins);
+        } catch {
+          // ignore
+        }
       });
       return NextResponse.json({ ok: true, players: unique });
     }

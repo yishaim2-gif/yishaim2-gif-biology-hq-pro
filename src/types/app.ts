@@ -120,6 +120,8 @@ export interface BootstrapData {
   };
   aiConfigured: boolean;
   pinEnabled: boolean;
+  hasPinByPlayer?: Record<string, boolean>;
+  weeklyGoalTarget?: number;
   storageMode: "supabase" | "local";
   siteConfig: SiteConfig;
 }
@@ -235,4 +237,5 @@ export interface LeaderboardData {
     kudosCount?: number;
   }>;
   totalUnits?: number;
+  weeklyGoalTarget?: number;
 }

@@ -23,6 +23,8 @@ import { useUiFeedback } from "../UiFeedback";
 export interface CmsData {
   siteConfig: SiteConfig;
   players: string[];
+  hasPinByPlayer?: Record<string, boolean>;
+  weeklyGoalTarget?: number;
   groupPin: string;
   pinEnabled: boolean;
   curriculumConfig?: CurriculumConfig;
@@ -177,6 +179,8 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
   const { confirm } = useUiFeedback();
   const [newPlayer, setNewPlayer] = useState("");
   const [newAdminPw, setNewAdminPw] = useState("");
+  const [announcementDraft, setAnnouncementDraft] = useState(cms.siteConfig.announcement || "");
+  const [weeklyGoalDraft, setWeeklyGoalDraft] = useState(String(cms.weeklyGoalTarget || 21));
 
   const addPlayer = async () => {
     const trimmed = newPlayer.trim();
@@ -205,6 +209,98 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
       setCms((p) => (p ? { ...p, players: next } : p));
       notify(true, `התלמיד/ה "${name}" הוסר.`);
       onChanged();
+    }
+  };
+
+  const resetUserPin = async (name: string) => {
+    const ok = await confirm({
+      title: `איפוס קוד אישי ל-${name}`,
+      message: `לאפס את הקוד האישי של ${name}? בכניסה הבאה הוא יתבקש לבחור קוד חדש.`,
+      confirmLabel: "אפס קוד PIN",
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "reset_user_pin", playerName: name }),
+    });
+    if (res.ok) {
+      setCms((p) =>
+        p ? { ...p, hasPinByPlayer: { ...(p.hasPinByPlayer || {}), [name]: false } } : p
+      );
+      notify(true, `הקוד האישי של ${name} אופס בהצלחה.`);
+      onChanged();
+    }
+  };
+
+  const saveAnnouncement = async (text: string) => {
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "update_announcement", announcement: text }),
+    });
+    if (res.ok) {
+      setAnnouncementDraft(text);
+      setCms((p) => (p ? { ...p, siteConfig: { ...p.siteConfig, announcement: text } } : p));
+      notify(true, text ? "ההכרזה המוצמדת פורסמה בדף הבית!" : "ההכרזה המוצמדת הוסרה.");
+      onChanged();
+    }
+  };
+
+  const saveWeeklyGoal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = Math.max(5, Math.min(500, Number(weeklyGoalDraft) || 21));
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "update_weekly_goal", weeklyGoalTarget: num }),
+    });
+    if (res.ok) {
+      setWeeklyGoalDraft(String(num));
+      setCms((p) => (p ? { ...p, weeklyGoalTarget: num } : p));
+      notify(true, `היעד השבועי הקבוצתי עודכן ל-${num} תרגולים.`);
+      onChanged();
+    }
+  };
+
+  const exportCloudBackup = async () => {
+    const res = await adminFetch("/api/admin/cms?action=export_all");
+    if (!res.ok) {
+      notify(false, "ייצוא הגיבוי נכשל.");
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `biology-hq-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify(true, "גיבוי JSON מלא מהענן הורד בהצלחה.");
+  };
+
+  const importCloudBackup = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text());
+      const ok = await confirm({
+        title: "שחזור גיבוי JSON מלא",
+        message: "לשחזר את כל הנתונים מהקובץ לענן (biohq_state)? פעולה זו דורסת את המצב הנוכחי.",
+        confirmLabel: "שחזר גיבוי",
+        danger: true,
+      });
+      if (!ok) return;
+      const res = await adminFetch("/api/admin/cms", {
+        method: "POST",
+        body: JSON.stringify({ action: "import_full_db", db: parsed }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify(true, "הגיבוי שוחזר בהצלחה לענן!");
+        await reload();
+        onChanged();
+      } else {
+        notify(false, json.error || "שחזור הגיבוי נכשל.");
+      }
+    } catch {
+      notify(false, "קובץ JSON אינו תקין.");
     }
   };
 
@@ -257,22 +353,84 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
 
   return (
     <div className="space-y-6">
-      {/* Players */}
+      {/* Pinned Announcement for HomeTab */}
+      <div className="rounded-2xl border border-amber-300/70 bg-amber-50/40 p-4 dark:border-amber-800/60 dark:bg-amber-950/20">
+        <h4 className="flex items-center gap-1.5 text-sm font-extrabold text-amber-900 dark:text-amber-200">
+          <Pin className="h-4 w-4" /> הכרזה מוצמדת לדף הבית (מופיעה לכולם)
+        </h4>
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={announcementDraft}
+            onChange={(e) => setAnnouncementDraft(e.target.value)}
+            placeholder="כתוב הודעה קצרה שתוצמד בראש דף הבית לכל הקבוצה..."
+            className="min-w-[220px] flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+          />
+          <button
+            type="button"
+            onClick={() => void saveAnnouncement(announcementDraft.trim())}
+            className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-amber-700 cursor-pointer"
+          >
+            פרסם הכרזה
+          </button>
+          {cms.siteConfig.announcement && (
+            <button
+              type="button"
+              onClick={() => void saveAnnouncement("")}
+              className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+            >
+              מחק הכרזה
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Players & Personal PIN Reset */}
       <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
         <h4 className="flex items-center gap-1.5 text-sm font-extrabold">
-          <Users className="h-4 w-4 text-teal-600" /> ניהול תלמידי המגמה ({cms.players.length})
+          <Users className="h-4 w-4 text-teal-600" /> ניהול חברי הקבוצה וקודי PIN אישיים ({cms.players.length})
         </h4>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {cms.players.map((p) => (
-            <span key={p} className="inline-flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold dark:bg-slate-800">
-              <span>{p}</span>
-              {cms.players.length > 1 && (
-                <button type="button" onClick={() => void removePlayer(p)} className="text-rose-500 hover:text-rose-700 cursor-pointer">
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </span>
-          ))}
+        <div className="mt-3 space-y-2">
+          {cms.players.map((p) => {
+            const hasPin = Boolean(cms.hasPinByPlayer?.[p]);
+            return (
+              <div key={p} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold dark:bg-slate-800">
+                <div className="flex items-center gap-2">
+                  <span>{p}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                      hasPin
+                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                    }`}
+                  >
+                    {hasPin ? "🔐 קוד אישי פעיל" : "טרם הוגדר קוד"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {hasPin && (
+                    <button
+                      type="button"
+                      onClick={() => void resetUserPin(p)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" /> אפס PIN
+                    </button>
+                  )}
+                  {cms.players.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => void removePlayer(p)}
+                      title={`הסר את ${p}`}
+                      className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
         <div className="mt-3 flex gap-2">
           <input
@@ -285,6 +443,53 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
           <button type="button" onClick={() => void addPlayer()} className="inline-flex items-center gap-1 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white cursor-pointer">
             <Plus className="h-3.5 w-3.5" /> הוסף
           </button>
+        </div>
+      </div>
+
+      {/* Weekly Group Goal + Cloud JSON Backup/Restore */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <form onSubmit={(e) => void saveWeeklyGoal(e)} className="space-y-2 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+          <h4 className="text-sm font-extrabold">יעד שבועי קבוצתי</h4>
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min={5}
+              max={500}
+              value={weeklyGoalDraft}
+              onChange={(e) => setWeeklyGoalDraft(e.target.value)}
+              className="w-28 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold dark:border-slate-700 dark:bg-slate-900"
+            />
+            <button type="submit" className="rounded-xl bg-teal-600 px-4 py-1.5 text-xs font-bold text-white cursor-pointer">
+              שמור יעד
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-500">מספר תרגולים משותפים בשבוע בטבלת הקבוצה.</p>
+        </form>
+
+        <div className="space-y-2 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+          <h4 className="text-sm font-extrabold">גיבוי ושחזור JSON מלא מהענן</h4>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void exportCloudBackup()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" /> ייצא JSON
+            </button>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+              <Upload className="h-3.5 w-3.5" /> שחזר מגיבוי
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void importCloudBackup(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </div>
         </div>
       </div>
 

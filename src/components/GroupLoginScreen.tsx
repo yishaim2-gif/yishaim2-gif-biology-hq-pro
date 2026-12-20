@@ -16,6 +16,7 @@ interface GroupLoginScreenProps {
   welcomeMessage: string;
   players: string[];
   pinEnabled: boolean;
+  hasPinByPlayer?: Record<string, boolean>;
   units: StageUnitRef[];
   playerStages: Record<string, PlayerStageEntry>;
   onSuccess: (playerName: string, stageSelection?: LoginStageSelection) => Promise<void> | void;
@@ -27,6 +28,7 @@ export default function GroupLoginScreen({
   welcomeMessage,
   players,
   pinEnabled,
+  hasPinByPlayer = {},
   units,
   playerStages,
   onSuccess,
@@ -149,7 +151,7 @@ export default function GroupLoginScreen({
                       : "border-slate-200 bg-slate-50/70 text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                   }`}
                 >
-                  <div>👤 {p}</div>
+                  <div>{hasPinByPlayer[p] ? "🔒 " : "👤 "}{p}</div>
                   {pStage && (
                     <div className="mt-0.5 truncate text-[10px] font-semibold opacity-75">
                       שלב: {pStage}

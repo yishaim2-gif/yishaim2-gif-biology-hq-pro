@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Trophy, Flame, Users, Clock, Loader2, Medal } from "lucide-react";
 import { LeaderboardData, PlayerStageEntry } from "@/types/app";
+import { PROGRESS_CHANGED_EVENT } from "@/lib/progress";
 
 interface LeaderboardModuleProps {
   currentPlayer: string;
@@ -26,18 +27,25 @@ export default function LeaderboardModule({
   const [loading, setLoading] = useState(true);
   const [kudosBusy, setKudosBusy] = useState<string>("");
 
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      try {
-        const res = await fetch("/api/leaderboard", { cache: "no-store" });
-        if (res.ok) setData(await res.json());
-      } finally {
-        setLoading(false);
-      }
-    };
-    void load();
+  const load = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
+    try {
+      const res = await fetch("/api/leaderboard", { cache: "no-store" });
+      if (res.ok) setData(await res.json());
+    } finally {
+      if (showSpinner) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void load(true);
+  }, [load]);
+
+  useEffect(() => {
+    const onProgress = () => void load(false);
+    window.addEventListener(PROGRESS_CHANGED_EVENT, onProgress);
+    return () => window.removeEventListener(PROGRESS_CHANGED_EVENT, onProgress);
+  }, [load]);
 
   const sendKudos = async (targetPlayer: string) => {
     setKudosBusy(targetPlayer);
@@ -79,8 +87,10 @@ export default function LeaderboardModule({
     return <p className="text-sm text-slate-500">אין נתוני מובילים עדיין.</p>;
   }
   const totalWeekly = data.playerSummaries.reduce((acc, p) => acc + (p.weeklyPractices || 0), 0);
-  const weeklyGoal = Math.max(20, data.playerSummaries.length * 7);
-  const weeklyPct = Math.min(100, Math.round((totalWeekly / weeklyGoal) * 100));
+  const weeklyGoal = data.weeklyGoalTarget && data.weeklyGoalTarget > 0
+    ? data.weeklyGoalTarget
+    : Math.max(20, data.playerSummaries.length * 7);
+  const weeklyPct = Math.min(100, Math.round((totalWeekly / Math.max(1, weeklyGoal)) * 100));
   const weeklyLeaders = [...data.playerSummaries].sort(
     (a, b) => (b.weeklyPractices || 0) - (a.weeklyPractices || 0) || b.totalCorrect - a.totalCorrect
   );
