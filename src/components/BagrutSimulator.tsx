@@ -11,9 +11,11 @@ import {
   Flag,
   FlaskConical,
   Loader2,
+  Pause,
   Play,
   RotateCcw,
   Scissors,
+  Sparkles,
   Target,
   TrendingUp,
   XCircle,
@@ -22,6 +24,7 @@ import { CELL_COURSE_UNIT_LIST } from "@/lib/cell-course-data";
 import { OPEN_QUESTION_BANK, OpenQ, UNSEEN_PARKINSON_12_2 } from "@/lib/open-bank";
 import type { PlayerStageEntry, QuizQuestion } from "@/types/app";
 import type { SimHistoryEntry, SimUnitBreakdown, SimWeakSubchapter } from "@/lib/bagrut-traps";
+import { clearSession, loadSession, saveSession } from "@/lib/session-store";
 import BioText from "./BioText";
 import MiniGuideBanner from "./MiniGuideBanner";
 import TrapText from "./TrapText";
@@ -31,10 +34,28 @@ interface BagrutSimulatorProps {
   playerStage: PlayerStageEntry | null;
   onDataChanged: () => Promise<void>;
   onJumpToSubchapter?: (unitId: number, subchapterId?: string) => void;
+  autoStartAdaptive?: boolean;
+  onClearAutoStartAdaptive?: () => void;
 }
 
-type SimMode = "mini" | "full" | "unit";
+type SimMode = "mini" | "full" | "unit" | "adaptive";
 type SimPart = "A" | "B" | "C" | "D";
+
+interface SavedSimPayload {
+  mode: SimMode;
+  examLabel: string;
+  durationTotalSec: number;
+  secondsLeft: number;
+  activePart: SimPart;
+  mcqs: QuizQuestion[];
+  mcqIdx: number;
+  chosenMap: Record<string, number>;
+  eliminatedMap: Record<string, number[]>;
+  flaggedSet: Record<string, boolean>;
+  openItems: SimOpenItem[];
+  openDrafts: Record<string, string>;
+  checkedConcepts: Record<string, boolean>;
+}
 
 interface SimOpenItem {
   key: string;
@@ -174,12 +195,15 @@ export default function BagrutSimulator({
   playerStage,
   onDataChanged,
   onJumpToSubchapter,
+  autoStartAdaptive,
+  onClearAutoStartAdaptive,
 }: BagrutSimulatorProps) {
   const [phase, setPhase] = useState<"setup" | "running" | "debrief">("setup");
   const [mode, setMode] = useState<SimMode>("mini");
   const [selectedUnit, setSelectedUnit] = useState<number>(playerStage?.unitId || 1);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [paused, setPaused] = useState(false);
 
   // History from biohq_state
   const [history, setHistory] = useState<SimHistoryEntry[]>([]);
@@ -202,6 +226,32 @@ export default function BagrutSimulator({
   const [savingResult, setSavingResult] = useState(false);
   const [savedEntry, setSavedEntry] = useState<SimHistoryEntry | null>(null);
   const submittedRef = useRef(false);
+  const restoredRef = useRef(false);
+
+  // Restore saved simulator session automatically on mount (only if not auto-starting adaptive)
+  useEffect(() => {
+    if (restoredRef.current || autoStartAdaptive) return;
+    restoredRef.current = true;
+    const saved = loadSession<SavedSimPayload>(player, "simulator");
+    if (saved?.payload && Array.isArray(saved.payload.mcqs) && saved.payload.mcqs.length > 0) {
+      const p = saved.payload;
+      setMode(p.mode);
+      setExamLabel(p.examLabel);
+      setDurationTotalSec(p.durationTotalSec);
+      setSecondsLeft(p.secondsLeft);
+      setActivePart(p.activePart);
+      setMcqs(p.mcqs);
+      setMcqIdx(p.mcqIdx);
+      setChosenMap(p.chosenMap || {});
+      setEliminatedMap(p.eliminatedMap || {});
+      setFlaggedSet(p.flaggedSet || {});
+      setOpenItems(p.openItems || []);
+      setOpenDrafts(p.openDrafts || {});
+      setCheckedConcepts(p.checkedConcepts || {});
+      setPaused(true); // resume gently paused so student controls clock restart
+      setPhase("running");
+    }
+  }, [player, autoStartAdaptive]);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -233,78 +283,173 @@ export default function BagrutSimulator({
     return 4;
   }, [playerStage?.unitId]);
 
-  const startExam = async (chosenMode: SimMode) => {
-    setLoading(true);
-    setErrorMsg("");
-    submittedRef.current = false;
-    setSavedEntry(null);
-    setChosenMap({});
-    setEliminatedMap({});
-    setFlaggedSet({});
-    setOpenDrafts({});
-    setCheckedConcepts({});
-    setMcqIdx(0);
-    setActivePart("A");
+  const startExam = useCallback(
+    async (chosenMode: SimMode) => {
+      setLoading(true);
+      setErrorMsg("");
+      submittedRef.current = false;
+      setSavedEntry(null);
+      setChosenMap({});
+      setEliminatedMap({});
+      setFlaggedSet({});
+      setOpenDrafts({});
+      setCheckedConcepts({});
+      setMcqIdx(0);
+      setActivePart("A");
+      setPaused(false);
 
-    try {
-      let url = "";
-      let totalSec = 25 * 60;
-      let label = "";
+      try {
+        let url = "";
+        let totalSec = 25 * 60;
+        let label = "";
 
-      if (chosenMode === "mini") {
-        const unitIds = Array.from({ length: stageMaxUnit }, (_, i) => i + 1).join(",");
-        url = `/api/questions?mode=exam&unitIds=${unitIds}&limit=30&player=${encodeURIComponent(player)}`;
-        totalSec = 25 * 60;
-        label = `מיני-בגרות עד ${playerStage?.stageText || `יחידה ${stageMaxUnit}`}`;
-      } else if (chosenMode === "full") {
-        const unitIds = Array.from({ length: 12 }, (_, i) => i + 1).join(",");
-        url = `/api/questions?mode=exam&unitIds=${unitIds}&limit=20&player=${encodeURIComponent(player)}`;
-        totalSec = 90 * 60;
-        label = "בגרות מלאה 043381 (90 דק׳)";
-      } else {
-        url = `/api/questions?mode=single&unitId=${selectedUnit}&limit=10&player=${encodeURIComponent(player)}`;
-        totalSec = 15 * 60;
-        label = `מבחן יחידה ${selectedUnit}`;
+        if (chosenMode === "mini") {
+          const unitIds = Array.from({ length: stageMaxUnit }, (_, i) => i + 1).join(",");
+          url = `/api/questions?mode=exam&unitIds=${unitIds}&limit=30&player=${encodeURIComponent(player)}`;
+          totalSec = 25 * 60;
+          label = `מיני-בגרות עד ${playerStage?.stageText || `יחידה ${stageMaxUnit}`}`;
+        } else if (chosenMode === "adaptive") {
+          const unitIds = Array.from({ length: stageMaxUnit }, (_, i) => i + 1).join(",");
+          url = `/api/questions?mode=exam&unitIds=${unitIds}&limit=40&player=${encodeURIComponent(player)}`;
+          totalSec = 20 * 60;
+          label = `מתכונת תפורה עליי (עד ${playerStage?.stageText || `יחידה ${stageMaxUnit}`})`;
+        } else if (chosenMode === "full") {
+          const unitIds = Array.from({ length: 12 }, (_, i) => i + 1).join(",");
+          url = `/api/questions?mode=exam&unitIds=${unitIds}&limit=20&player=${encodeURIComponent(player)}`;
+          totalSec = 90 * 60;
+          label = "בגרות מלאה 043381 (90 דק׳)";
+        } else {
+          url = `/api/questions?mode=single&unitId=${selectedUnit}&limit=10&player=${encodeURIComponent(player)}`;
+          totalSec = 15 * 60;
+          label = `מבחן יחידה ${selectedUnit}`;
+        }
+
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error("לא ניתן לטעון שאלות כרגע.");
+        const json = await res.json();
+        let pool: QuizQuestion[] = Array.isArray(json.questions) ? json.questions : [];
+
+        if (chosenMode === "adaptive") {
+          // Prioritize wrong-bank questions & historical weak subchapters strictly up to playerStage
+          let wrongIds = new Set<string>();
+          try {
+            const wRes = await fetch(`/api/questions?mode=wrong_bank&player=${encodeURIComponent(player)}&limit=20`, { cache: "no-store" });
+            if (wRes.ok) {
+              const wJson = await wRes.json();
+              if (Array.isArray(wJson.questions)) {
+                wrongIds = new Set(wJson.questions.map((q: QuizQuestion) => q.id));
+                const existingIds = new Set(pool.map((q) => q.id));
+                for (const wq of wJson.questions as QuizQuestion[]) {
+                  if (wq.unitId <= stageMaxUnit && !existingIds.has(wq.id)) pool.unshift(wq);
+                }
+              }
+            }
+          } catch {
+            // ignore offline wrong-bank enrichment
+          }
+          const weakSubs = new Set(history.flatMap((h) => h.weakSubchapters.map((w) => w.subchapterId)));
+          if (stageMaxSubIdx >= 0) {
+            const allowedSubs = new Set(allCellSubOrder.slice(0, stageMaxSubIdx + 1));
+            const strict = pool.filter((q) => !q.subchapterId || allowedSubs.has(q.subchapterId));
+            if (strict.length >= 6) pool = strict;
+          }
+          pool = [...pool]
+            .sort((a, b) => {
+              const sa = (wrongIds.has(a.id) ? 4 : 0) + (a.subchapterId && weakSubs.has(a.subchapterId) ? 2 : 0) + (a.difficulty === "bagrut" ? 1 : 0);
+              const sb = (wrongIds.has(b.id) ? 4 : 0) + (b.subchapterId && weakSubs.has(b.subchapterId) ? 2 : 0) + (b.difficulty === "bagrut" ? 1 : 0);
+              return sb - sa;
+            })
+            .slice(0, 12);
+        } else if (chosenMode === "mini" && stageMaxSubIdx >= 0) {
+          const allowedSubs = new Set(allCellSubOrder.slice(0, stageMaxSubIdx + 1));
+          const strict = pool.filter((q) => !q.subchapterId || allowedSubs.has(q.subchapterId));
+          if (strict.length >= 6) pool = strict;
+          pool = pool.slice(0, 12);
+        } else if (chosenMode === "mini") {
+          pool = pool.slice(0, 12);
+        }
+
+        if (pool.length === 0) {
+          throw new Error("לא נמצאו שאלות מתאימות למצב זה.");
+        }
+
+        setMode(chosenMode);
+        setMcqs(pool);
+        setOpenItems(
+          chosenMode === "full" ? [...pickFullOpenQuestions(), ...buildUnseenPartC(), ...buildDeepeningPartD()] : []
+        );
+        setDurationTotalSec(totalSec);
+        setSecondsLeft(totalSec);
+        setExamLabel(label);
+        setPhase("running");
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "שגיאה בפתיחת הסימולציה.");
+      } finally {
+        setLoading(false);
       }
+    },
+    [allCellSubOrder, history, player, playerStage?.stageText, selectedUnit, stageMaxSubIdx, stageMaxUnit]
+  );
 
-      const res = await fetch(url, { cache: "no-store" });
-      if (!res.ok) throw new Error("לא ניתן לטעון שאלות כרגע.");
-      const json = await res.json();
-      let pool: QuizQuestion[] = Array.isArray(json.questions) ? json.questions : [];
+  // One-click adaptive mock trigger from HomeTab / PredictedScoreCard
+  useEffect(() => {
+    if (!autoStartAdaptive) return;
+    onClearAutoStartAdaptive?.();
+    void startExam("adaptive");
+  }, [autoStartAdaptive, onClearAutoStartAdaptive, startExam]);
 
-      // Strictly respect playerStage subchapter for mini-bagrut when available
-      if (chosenMode === "mini" && stageMaxSubIdx >= 0) {
-        const allowedSubs = new Set(allCellSubOrder.slice(0, stageMaxSubIdx + 1));
-        const strict = pool.filter((q) => !q.subchapterId || allowedSubs.has(q.subchapterId));
-        if (strict.length >= 6) pool = strict;
-        pool = pool.slice(0, 12);
-      } else if (chosenMode === "mini") {
-        pool = pool.slice(0, 12);
-      }
-
-      if (pool.length === 0) {
-        throw new Error("לא נמצאו שאלות מתאימות למצב זה.");
-      }
-
-      setMode(chosenMode);
-      setMcqs(pool);
-      setOpenItems(
-        chosenMode === "full" ? [...pickFullOpenQuestions(), ...buildUnseenPartC(), ...buildDeepeningPartD()] : []
-      );
-      setDurationTotalSec(totalSec);
-      setSecondsLeft(totalSec);
-      setExamLabel(label);
-      setPhase("running");
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "שגיאה בפתיחת הסימולציה.");
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Persist running exam state automatically to localStorage
+  useEffect(() => {
+    if (phase !== "running" || mcqs.length === 0) return;
+    const answeredCount = mcqs.filter((q) => typeof chosenMap[q.id] === "number").length;
+    saveSession<SavedSimPayload>({
+      kind: "simulator",
+      player,
+      label: examLabel || "סימולטור בגרות",
+      subtitle: `שאלה ${mcqIdx + 1}/${mcqs.length} • נענו ${answeredCount}`,
+      paused,
+      secondsLeft,
+      progressPct: Math.round(((answeredCount) / Math.max(1, mcqs.length)) * 100),
+      payload: {
+        mode,
+        examLabel,
+        durationTotalSec,
+        secondsLeft,
+        activePart,
+        mcqs,
+        mcqIdx,
+        chosenMap,
+        eliminatedMap,
+        flaggedSet,
+        openItems,
+        openDrafts,
+        checkedConcepts,
+      },
+    });
+  }, [
+    phase,
+    player,
+    mode,
+    examLabel,
+    durationTotalSec,
+    secondsLeft,
+    activePart,
+    mcqs,
+    mcqIdx,
+    chosenMap,
+    eliminatedMap,
+    flaggedSet,
+    openItems,
+    openDrafts,
+    checkedConcepts,
+    paused,
+  ]);
 
   const finishExam = useCallback(async () => {
     if (submittedRef.current) return;
     submittedRef.current = true;
+    clearSession(player, "simulator");
+    setPaused(false);
     setPhase("debrief");
     setSavingResult(true);
 
@@ -419,9 +564,9 @@ export default function BagrutSimulator({
     }
   }, [checkedConcepts, chosenMap, durationTotalSec, examLabel, mcqs, mode, onDataChanged, openItems, player, secondsLeft]);
 
-  // Live countdown timer with auto-submit at 0
+  // Live countdown timer with pause freeze + auto-submit at 0
   useEffect(() => {
-    if (phase !== "running") return;
+    if (phase !== "running" || paused) return;
     const id = window.setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -433,11 +578,11 @@ export default function BagrutSimulator({
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [phase, finishExam]);
+  }, [phase, paused, finishExam]);
 
   // Keyboard shortcuts: 1-4 select MCQ option during Part A
   useEffect(() => {
-    if (phase !== "running" || activePart !== "A") return;
+    if (phase !== "running" || activePart !== "A" || paused) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
@@ -454,7 +599,7 @@ export default function BagrutSimulator({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, activePart, mcqs, mcqIdx]);
+  }, [phase, activePart, mcqs, mcqIdx, paused]);
 
   const toggleEliminate = (qId: string, optIdx: number) => {
     setEliminatedMap((prev) => {
@@ -508,7 +653,30 @@ export default function BagrutSimulator({
             </div>
           )}
 
-          <div className="mt-5 grid gap-4 md:grid-cols-3">
+          <div className="mt-5 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {/* Mode 0: Adaptive Mock 20 min */}
+            <div className="flex flex-col justify-between rounded-2xl border border-teal-300/80 bg-gradient-to-br from-teal-50/80 to-emerald-50/40 p-4 dark:border-teal-700/60 dark:from-teal-950/35 dark:to-emerald-950/20">
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="rounded-full bg-teal-600 px-2.5 py-0.5 text-[10px] font-black text-white">אדפטיבי • 20 דק׳</span>
+                  <Sparkles className="h-4 w-4 text-teal-600 dark:text-teal-300" />
+                </div>
+                <h3 className="mt-3 text-base font-black text-slate-900 dark:text-white">מתכונת תפורה עליי</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  12 שאלות עד {playerStage?.stageText || `יחידה ${stageMaxUnit}`} בעדיפות לחולשות, שגיאות פתוחות ומוקשים.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void startExam("adaptive")}
+                className="btn-brand mt-4 inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-black cursor-pointer disabled:opacity-50"
+              >
+                {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                <span>התחל מתכונת אישית</span>
+              </button>
+            </div>
+
             {/* Mode 1: Mini-Bagrut 25 min */}
             <div className="flex flex-col justify-between rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-800/50 dark:bg-emerald-950/20">
               <div>
@@ -628,18 +796,29 @@ export default function BagrutSimulator({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div
               className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-black tabular-nums ${
-                isWarningTime
-                  ? "animate-pulse bg-rose-600 text-white"
-                  : "bg-slate-900 text-white dark:bg-slate-800"
+                paused
+                  ? "bg-amber-500 text-white"
+                  : isWarningTime
+                    ? "animate-pulse bg-rose-600 text-white"
+                    : "bg-slate-900 text-white dark:bg-slate-800"
               }`}
             >
-              {isWarningTime ? <AlertTriangle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
+              {paused ? <Pause className="h-4 w-4" /> : isWarningTime ? <AlertTriangle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
               <span>{formatClock(secondsLeft)}</span>
-              {isWarningTime && <span className="text-[10px]">פחות מ-5 דק׳!</span>}
+              {paused && <span className="text-[10px]">מושהה</span>}
+              {!paused && isWarningTime && <span className="text-[10px]">פחות מ-5 דק׳!</span>}
             </div>
+            <button
+              type="button"
+              onClick={() => setPaused((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 hover:border-brand hover:text-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+            >
+              {paused ? <Play className="h-3.5 w-3.5 fill-current" /> : <Pause className="h-3.5 w-3.5" />}
+              <span>{paused ? "המשך תרגול" : "השהה תרגול"}</span>
+            </button>
             <button
               type="button"
               onClick={() => void finishExam()}
@@ -649,6 +828,20 @@ export default function BagrutSimulator({
             </button>
           </div>
         </div>
+
+        {paused && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-xs font-bold text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/35 dark:text-amber-100">
+            <span>הטיימר הוקפא וכל התשובות, הסימונים והמסיחים שנפסלו נשמרו אוטומטית בדפדפן. אפשר לצאת ולהמשיך מאותה שנייה בכל רגע!</span>
+            <button
+              type="button"
+              onClick={() => setPaused(false)}
+              className="btn-brand inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-black cursor-pointer"
+            >
+              <Play className="h-3 w-3 fill-current" />
+              <span>המשך מאיפה שעצרת</span>
+            </button>
+          </div>
+        )}
 
         {/* Full-mode Part Switcher (A / B / C) */}
         {mode === "full" && (
@@ -964,7 +1157,11 @@ export default function BagrutSimulator({
         </div>
 
         <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
-          <h3 className="mb-3 text-sm font-black text-slate-900 dark:text-white">3 תתי-פרקים חלשים לחיזוק מיידי</h3>
+          <h3 className="mb-3 text-sm font-black text-slate-900 dark:text-white">
+            {entry?.mode === "adaptive"
+              ? "3 הנושאים שבהם חזרה קצרה תעלה הכי הרבה נקודות"
+              : "3 תתי-פרקים חלשים לחיזוק מיידי"}
+          </h3>
           {entry && entry.weakSubchapters.length > 0 ? (
             <div className="space-y-2">
               {entry.weakSubchapters.map((ws) => (

@@ -45,14 +45,19 @@ import ConceptWebModal from "./ConceptWebModal";
 import HeroProgressAndTip from "./HeroProgressAndTip";
 import MyStudyPathModule from "./MyStudyPathModule";
 import PwaInstallBanner from "./PwaInstallBanner";
+import ResumeSessionBanner from "./ResumeSessionBanner";
+import PredictedScoreCard from "./PredictedScoreCard";
 import StagePickerInput from "./StagePickerInput";
 import { useUiFeedback } from "./UiFeedback";
+import type { SavedSessionKind } from "@/lib/session-store";
 
 interface HomeTabProps {
   data: BootstrapData;
   player: string;
   onStartUnit: (unitId: number, subchapterId?: string) => void;
   onStartSprint: () => void;
+  onStartAdaptiveMock?: () => void;
+  onResumeSession?: (kind: SavedSessionKind) => void;
   onNavigateTab: (tab: "summaries" | "tutor" | "practice") => void;
   onDataChanged: () => Promise<void>;
   onStageUpdated?: (stage: PlayerStageEntry) => void;
@@ -76,6 +81,8 @@ export default function HomeTab({
   player,
   onStartUnit,
   onStartSprint,
+  onStartAdaptiveMock,
+  onResumeSession,
   onNavigateTab,
   onDataChanged,
   onStageUpdated,
@@ -299,7 +306,7 @@ export default function HomeTab({
     return Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
   }, [data.curriculumConfig?.targetBagrutDateIso]);
 
-  // 8-Week Consistency Heatmap (56 days)
+  // 12-Week Consistency Heatmap (84 days)
   const heatmapDays = useMemo(() => {
     const minutesByDate = new Map<string, number>();
     for (const log of data.studyLogs || []) {
@@ -309,7 +316,7 @@ export default function HomeTab({
     }
     const cells: Array<{ dateIso: string; mins: number }> = [];
     const today = new Date();
-    for (let i = 55; i >= 0; i--) {
+    for (let i = 83; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(today.getDate() - i);
       const iso = d.toISOString().slice(0, 10);
@@ -674,7 +681,7 @@ export default function HomeTab({
             <button
               type="button"
               onClick={() => setDailyModalOpen(true)}
-              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-brand shadow-lg transition hover:bg-slate-50 cursor-pointer"
+              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-teal-900 shadow-lg transition hover:bg-slate-50 dark:bg-amber-300 dark:text-slate-950 dark:hover:bg-amber-200 cursor-pointer"
             >
               <Sparkles className="h-4 w-4" />
               <span>למדתי היום ← בוחן מיידי</span>
@@ -767,6 +774,33 @@ export default function HomeTab({
           </form>
         )}
       </section>
+
+      {/* Saved / Paused Session Resume Banner */}
+      <ResumeSessionBanner
+        player={player}
+        onResume={(kind) => {
+          if (onResumeSession) onResumeSession(kind);
+          else onNavigateTab("practice");
+        }}
+      />
+
+      {/* Flagship Live Predicted Bagrut Score Card + Adaptive Mock + Printable Revision Sheet */}
+      <PredictedScoreCard
+        player={player}
+        stageText={data.playerStage?.stageText}
+        cellPercent={cellProgress.percent}
+        accuracyPct={(() => {
+          const studied = data.units.filter((u) => u.courseId === "cell" && u.mastery > 0);
+          return studied.length > 0
+            ? Math.round(studied.reduce((acc, u) => acc + u.mastery, 0) / studied.length)
+            : 0;
+        })()}
+        wrongBankCount={data.stats.wrongBankCount}
+        onStartAdaptiveMock={() => {
+          if (onStartAdaptiveMock) onStartAdaptiveMock();
+          else onNavigateTab("practice");
+        }}
+      />
 
       {/* Personal Smart Study Path & Today's Task Card (Units 3-12, Tue/Wed/Thu proportional) */}
       <MyStudyPathModule
@@ -1137,18 +1171,18 @@ export default function HomeTab({
       {/* SUB-VIEW B: DYNAMIC HEBREW CALENDAR SCHEDULE */}
       {subView === "schedule" && (
         <div className="space-y-5">
-          {/* 8-WEEK CONSISTENCY HEATMAP */}
+          {/* 12-WEEK CONSISTENCY HEATMAP */}
           <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#111b2e]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-xs font-black text-slate-800 dark:text-slate-100">
                 <Flame className="h-4 w-4 text-amber-500" />
-                <span>מפת התמדה 8 שבועות אחרונים ({player})</span>
+                <span>מפת התמדה 12 שבועות אחרונים ({player})</span>
               </h3>
               <span className="text-[11px] text-slate-500 tabular-nums">
                 רצף פעיל: {studyDayStreak} ימים • סה״כ ימי תיעוד: {(data.studyLogs || []).filter((l) => l.playerName === player).length}
               </span>
             </div>
-            <div className="mt-2.5 flex flex-wrap gap-1">
+            <div className="mt-2.5 grid grid-cols-12 gap-1 sm:grid-cols-[repeat(21,minmax(0,1fr))] lg:grid-cols-[repeat(28,minmax(0,1fr))]">
               {heatmapDays.map((cell) => {
                 const bg =
                   cell.mins >= 90
@@ -1162,10 +1196,18 @@ export default function HomeTab({
                   <div
                     key={cell.dateIso}
                     title={`${cell.dateIso}: ${cell.mins} דק׳`}
-                    className={`h-3.5 w-3.5 rounded-xs ${bg}`}
+                    className={`aspect-square w-full max-w-4 rounded-xs ${bg}`}
                   />
                 );
               })}
+            </div>
+            <div className="mt-2 flex items-center justify-end gap-1.5 text-[10px] text-slate-400">
+              <span>פחות</span>
+              <span className="h-2.5 w-2.5 rounded-xs bg-slate-100 dark:bg-slate-800" />
+              <span className="h-2.5 w-2.5 rounded-xs bg-emerald-200 dark:bg-emerald-800" />
+              <span className="h-2.5 w-2.5 rounded-xs bg-emerald-400" />
+              <span className="h-2.5 w-2.5 rounded-xs bg-emerald-600" />
+              <span>יותר</span>
             </div>
           </section>
 

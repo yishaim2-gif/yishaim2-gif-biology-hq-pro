@@ -14,6 +14,17 @@ import {
   type Sm2State,
 } from "@/lib/sm2";
 import MiniGuideBanner from "./MiniGuideBanner";
+import { loadSession, saveSession } from "@/lib/session-store";
+
+interface SavedFlashcardSession {
+  courseId: CourseId;
+  unit: number;
+  subFilter: string;
+  onlyUnknown: boolean;
+  onlyDue: boolean;
+  idx: number;
+  flipped: boolean;
+}
 
 interface Card {
   id: string;
@@ -56,6 +67,8 @@ export default function FlashcardsModule({
   const [flipped, setFlipped] = useState(false);
   const [loading, setLoading] = useState(true);
   const lastStageKeyRef = useRef<string>("");
+  const pendingRestoreIdxRef = useRef<{ idx: number; flipped: boolean } | null>(null);
+  const restoredOnceRef = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,9 +85,24 @@ export default function FlashcardsModule({
     void load();
   }, [load]);
 
-  // Sync automatically to the student's personal saved stage once cards have loaded (without snapping back on manual browse)
+  // Restore saved SM-2 session or sync to student's saved stage once cards have loaded
   useEffect(() => {
     if (loading) return;
+    if (!restoredOnceRef.current) {
+      restoredOnceRef.current = true;
+      const saved = loadSession<SavedFlashcardSession>(player, "flashcards");
+      if (saved?.payload) {
+        setCourseId(saved.payload.courseId);
+        setUnit(saved.payload.unit);
+        setSubFilter(saved.payload.subFilter || "");
+        setOnlyUnknown(Boolean(saved.payload.onlyUnknown));
+        setOnlyDue(Boolean(saved.payload.onlyDue));
+        pendingRestoreIdxRef.current = { idx: saved.payload.idx || 0, flipped: Boolean(saved.payload.flipped) };
+        lastStageKeyRef.current = `${player}|${defaultCourseId || ""}|${defaultUnitId || ""}|${defaultSubchapterId || ""}`;
+        return;
+      }
+    }
+
     const key = `${player}|${defaultCourseId || ""}|${defaultUnitId || ""}|${defaultSubchapterId || ""}`;
     if (lastStageKeyRef.current === key) return;
     lastStageKeyRef.current = key;
@@ -146,11 +174,33 @@ export default function FlashcardsModule({
 
   const poolKey = pool.map((c) => c.id).join(",");
   useEffect(() => {
-    setOrder(pool.map((c) => c.id));
-    setIdx(0);
-    setFlipped(false);
+    const nextOrder = pool.map((c) => c.id);
+    setOrder(nextOrder);
+    if (pendingRestoreIdxRef.current && nextOrder.length > 0) {
+      setIdx(Math.min(pendingRestoreIdxRef.current.idx, nextOrder.length - 1));
+      setFlipped(pendingRestoreIdxRef.current.flipped);
+      pendingRestoreIdxRef.current = null;
+    } else {
+      setIdx(0);
+      setFlipped(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unit, subFilter, onlyUnknown, onlyDue, cards.length]);
+
+  // Auto-save flashcards position when actively studying
+  useEffect(() => {
+    if (loading || !restoredOnceRef.current || order.length === 0) return;
+    if (idx === 0 && !flipped && !onlyDue && !onlyUnknown) return;
+    saveSession<SavedFlashcardSession>({
+      kind: "flashcards",
+      player,
+      label: onlyDue ? "חזרת SM-2 יומית" : `כרטיסיות יחידה ${unit}${subFilter ? ` (${subFilter})` : ""}`,
+      subtitle: `כרטיסייה ${idx + 1} מתוך ${order.length}`,
+      paused: false,
+      progressPct: Math.round(((idx + 1) / Math.max(1, order.length)) * 100),
+      payload: { courseId, unit, subFilter, onlyUnknown, onlyDue, idx, flipped },
+    });
+  }, [loading, player, courseId, unit, subFilter, onlyUnknown, onlyDue, idx, flipped, order.length]);
 
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const current = order[idx] ? byId.get(order[idx]) : undefined;

@@ -36,8 +36,10 @@ import {
 import TrapText from "./TrapText";
 import BioText from "./BioText";
 import { evaluateAnswerLocally } from "@/lib/local-xray";
+import { clearSession, loadSession, saveSession } from "@/lib/session-store";
 
 interface OpenGraderModuleProps {
+  player?: string;
   aiConfigured: boolean;
   defaultUnitId?: number;
   defaultSubchapterId?: string;
@@ -65,12 +67,29 @@ interface EvaluationResult {
   modelUsed?: string;
 }
 
+interface SavedXRayPayload {
+  mode: "bank" | "unseen_12_2";
+  unitId: number;
+  selectedBankIdx: number;
+  unseenQNum: number;
+  questionText: string;
+  activeExpectedConcepts: string[];
+  studentAnswer: string;
+}
+
 export default function OpenGraderModule({
+  player: playerProp,
   aiConfigured,
   defaultUnitId,
   defaultSubchapterId,
   stageLabel,
 }: OpenGraderModuleProps) {
+  const activePlayer = useMemo(() => {
+    if (playerProp) return playerProp;
+    if (typeof window !== "undefined") return localStorage.getItem("biohq_player") || "";
+    return "";
+  }, [playerProp]);
+
   const initialUnit = defaultUnitId && OPEN_QUESTION_BANK[defaultUnitId] ? defaultUnitId : defaultUnitId || 4;
   const initialBank = getOpenQuestionsForUnit(initialUnit);
   const startInUnseen = defaultSubchapterId === "12.2";
@@ -95,6 +114,52 @@ export default function OpenGraderModule({
   const [errorMsg, setErrorMsg] = useState("");
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
   const lastStageSyncRef = useRef<string>("");
+  const restoredXRayRef = useRef<boolean>(false);
+
+  // Restore auto-saved X-Ray open-answer draft once on mount
+  useEffect(() => {
+    if (restoredXRayRef.current || !activePlayer) return;
+    restoredXRayRef.current = true;
+    const saved = loadSession<SavedXRayPayload>(activePlayer, "xray");
+    if (saved?.payload?.studentAnswer) {
+      setMode(saved.payload.mode);
+      setUnitId(saved.payload.unitId);
+      setSelectedBankIdx(saved.payload.selectedBankIdx);
+      setUnseenQNum(saved.payload.unseenQNum);
+      setQuestionText(saved.payload.questionText);
+      setActiveExpectedConcepts(saved.payload.activeExpectedConcepts || []);
+      setStudentAnswer(saved.payload.studentAnswer);
+      lastStageSyncRef.current = `${defaultUnitId || ""}|${defaultSubchapterId || ""}`;
+    }
+  }, [activePlayer, defaultUnitId, defaultSubchapterId]);
+
+  // Auto-save open answer draft whenever non-empty
+  useEffect(() => {
+    if (!activePlayer || !restoredXRayRef.current) return;
+    if (!studentAnswer.trim()) {
+      clearSession(activePlayer, "xray");
+      return;
+    }
+    const t = window.setTimeout(() => {
+      saveSession<SavedXRayPayload>({
+        kind: "xray",
+        player: activePlayer,
+        label: mode === "unseen_12_2" ? `אנסין 12.2 • שאלה ${unseenQNum}` : `שאלה פתוחה • יחידה ${unitId}`,
+        subtitle: studentAnswer.trim().slice(0, 60) + (studentAnswer.trim().length > 60 ? "…" : ""),
+        paused: false,
+        payload: {
+          mode,
+          unitId,
+          selectedBankIdx,
+          unseenQNum,
+          questionText,
+          activeExpectedConcepts,
+          studentAnswer,
+        },
+      });
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [activePlayer, mode, unitId, selectedBankIdx, unseenQNum, questionText, activeExpectedConcepts, studentAnswer]);
 
   // Live rubric concept matcher (checks word stems/tokens of expectedConcepts in student's draft)
   const liveMatchedConcepts = useMemo(() => {
@@ -369,7 +434,7 @@ export default function OpenGraderModule({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                בודק רנטגן לתשובה פתוחה (גורם ➔ מנגנון ➔ תוצאה)
+                בודק רנטגן לתשובה פתוחה (גורם ← מנגנון ← תוצאה)
               </h1>
               {stageLabel && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-3 py-1 text-xs font-extrabold text-brand">
@@ -1103,7 +1168,7 @@ export default function OpenGraderModule({
               </h3>
               <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                 כתבו תשובה ולחצו על &ldquo;בדוק עם רנטגן בגרות&rdquo; — תקבלו פירוק חזותי של שלוש חוליות הניקוד:{" "}
-                <strong>גורם ➔ מנגנון ➔ תוצאה</strong>.
+                <strong>גורם ← מנגנון ← תוצאה</strong>.
               </p>
             </div>
           )}

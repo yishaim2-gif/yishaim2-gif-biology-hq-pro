@@ -1115,6 +1115,14 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                   setPracticeLaunch({ section: "smart", sprint: true });
                   selectTab("practice");
                 }}
+                onStartAdaptiveMock={() => {
+                  setPracticeLaunch({ section: "bagrut", adaptiveMock: true });
+                  selectTab("practice");
+                }}
+                onResumeSession={(kind) => {
+                  setPracticeLaunch({ resumeSession: kind });
+                  selectTab("practice");
+                }}
                 onNavigateTab={(t) => selectTab(t)}
                 onDataChanged={() => fetchBootstrap(player)}
                 onStageUpdated={(saved) => setLocalStages((prev) => ({ ...prev, [player]: saved }))}

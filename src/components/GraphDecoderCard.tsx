@@ -89,19 +89,19 @@ export default function GraphDecoderCard({ compact = false, defaultOpen = true }
                 <circle cx="175" cy="44" r="4.5" fill="#0d9488" />
 
                 {/* Labels */}
-                <text x="54" y="25" fontSize="11" fontWeight="700" fill="#0f766e">
+                <text x="54" y="26" fontSize="11" fontWeight="700" direction="rtl" className="fill-teal-700 dark:fill-teal-300">
                   קצב תגובה (Y)
                 </text>
-                <text x="295" y="162" fontSize="11" fontWeight="700" fill="#475569" textAnchor="end">
+                <text x="295" y="162" fontSize="11" fontWeight="700" direction="rtl" className="fill-slate-600 dark:fill-slate-300" textAnchor="end">
                   ריכוז סובסטרט [S] (X)
                 </text>
-                <text x="110" y="114" fontSize="10" fontWeight="700" fill="#0f766e" textAnchor="middle">
+                <text x="110" y="114" fontSize="10" fontWeight="700" direction="rtl" className="fill-teal-700 dark:fill-teal-300" textAnchor="middle">
                   סובסטרט מגביל
                 </text>
-                <text x="234" y="66" fontSize="10.5" fontWeight="800" fill="#0f766e" textAnchor="middle">
+                <text x="234" y="66" fontSize="10.5" fontWeight="800" direction="rtl" className="fill-teal-700 dark:fill-teal-300" textAnchor="middle">
                   רוויית אנזימים (Vmax)
                 </text>
-                <text x="234" y="81" fontSize="9.5" fontWeight="600" fill="#475569" textAnchor="middle">
+                <text x="234" y="81" fontSize="9.5" fontWeight="600" direction="rtl" className="fill-slate-600 dark:fill-slate-300" textAnchor="middle">
                   האנזים הוא הגורם המגביל
                 </text>
               </svg>
@@ -157,19 +157,19 @@ export default function GraphDecoderCard({ compact = false, defaultOpen = true }
                 <circle cx="178" cy="44" r="4.5" fill="#d97706" />
 
                 {/* Labels */}
-                <text x="54" y="25" fontSize="11" fontWeight="700" fill="#b45309">
+                <text x="54" y="26" fontSize="11" fontWeight="700" direction="rtl" className="fill-amber-700 dark:fill-amber-300">
                   כמות תוצר מצטברת (Y)
                 </text>
-                <text x="295" y="162" fontSize="11" fontWeight="700" fill="#475569" textAnchor="end">
+                <text x="295" y="162" fontSize="11" fontWeight="700" direction="rtl" className="fill-slate-600 dark:fill-slate-300" textAnchor="end">
                   זמן (דקות) (X)
                 </text>
-                <text x="114" y="114" fontSize="10" fontWeight="700" fill="#b45309" textAnchor="middle">
+                <text x="114" y="114" fontSize="10" fontWeight="700" direction="rtl" className="fill-amber-700 dark:fill-amber-300" textAnchor="middle">
                   השיפוע = קצב התגובה
                 </text>
-                <text x="236" y="66" fontSize="10.5" fontWeight="800" fill="#b45309" textAnchor="middle">
+                <text x="236" y="66" fontSize="10.5" fontWeight="800" direction="rtl" className="fill-amber-700 dark:fill-amber-300" textAnchor="middle">
                   שיפוע 0 ← קצב = 0!
                 </text>
-                <text x="236" y="81" fontSize="9.5" fontWeight="600" fill="#475569" textAnchor="middle">
+                <text x="236" y="81" fontSize="9.5" fontWeight="600" direction="rtl" className="fill-slate-600 dark:fill-slate-300" textAnchor="middle">
                   הסובסטרט אזל (או דנטורציה)
                 </text>
               </svg>

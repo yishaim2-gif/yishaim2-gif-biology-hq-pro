@@ -20,6 +20,8 @@ import {
   Copy,
   Clock,
   MapPin,
+  Pause,
+  Play,
 } from "lucide-react";
 import { BootstrapData, ErrorReasonKey, QuizQuestion } from "@/types/app";
 import { QuestionSkill, SKILL_LABELS } from "@/lib/curriculum";
@@ -28,6 +30,8 @@ import { aiFetch } from "@/lib/ai-client";
 import { getTrapEnabled, setTrapEnabled } from "@/lib/trap-words";
 import { recordStudyActivity } from "@/lib/bagrut-guide";
 import { launchSubtleConfetti } from "@/lib/confetti";
+import { clearSession, loadSession, saveSession, type SavedSessionKind } from "@/lib/session-store";
+import ResumeSessionBanner from "./ResumeSessionBanner";
 import TrapText from "./TrapText";
 import BioText from "./BioText";
 import MiniMarkdown from "./MiniMarkdown";
@@ -51,6 +55,8 @@ export interface PracticeLaunchConfig {
   sprint?: boolean;
   catchup?: boolean;
   ministrySim?: boolean;
+  adaptiveMock?: boolean;
+  resumeSession?: SavedSessionKind;
   liveRoomId?: string;
   liveRoomQuestionIds?: string[];
   liveRoomTitle?: string;
@@ -129,6 +135,8 @@ export default function PracticeHub({
   const [aiHint, setAiHint] = useState("");
   const [hintBusy, setHintBusy] = useState(false);
   const [shareToast, setShareToast] = useState("");
+  const [quizPaused, setQuizPaused] = useState(false);
+  const [autoStartAdaptive, setAutoStartAdaptive] = useState(false);
 
   // Mock Exam Upload
   const [mockFile, setMockFile] = useState<File | null>(null);
@@ -140,14 +148,89 @@ export default function PracticeHub({
     setTrapOn(getTrapEnabled());
   }, []);
 
-  // Gentle 5-minute break sprint timer (informational, never locks out the student)
+  // Gentle 5-minute break sprint timer (freezes when paused, never locks out the student)
   useEffect(() => {
-    if (!running || reviewing || quizMode !== "sprint") return;
+    if (!running || reviewing || quizMode !== "sprint" || quizPaused) return;
     const interval = window.setInterval(() => {
       setSprintSecondsLeft((s) => (s > 0 ? s - 1 : 0));
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [running, reviewing, quizMode]);
+  }, [running, reviewing, quizMode, quizPaused]);
+
+  // Auto-save active quiz/sprint session to localStorage per player
+  useEffect(() => {
+    if (!running || reviewing || questions.length === 0) return;
+    saveSession({
+      kind: "practice",
+      player,
+      label: quizTitle || "תרגול",
+      subtitle: `שאלה ${idx + 1}/${questions.length} • נענו ${answers.length}`,
+      paused: quizPaused,
+      secondsLeft: quizMode === "sprint" ? sprintSecondsLeft : undefined,
+      progressPct: Math.round(((idx + (selectedOrig !== null ? 1 : 0)) / Math.max(1, questions.length)) * 100),
+      payload: {
+        questions,
+        idx,
+        selectedOrig,
+        confidence,
+        answers,
+        quizTitle,
+        quizMode,
+        sprintSecondsLeft,
+        liveRoomId,
+      },
+    });
+  }, [running, reviewing, questions, idx, selectedOrig, confidence, answers, quizTitle, quizMode, sprintSecondsLeft, liveRoomId, quizPaused, player]);
+
+  const handleResumeSavedSession = useCallback(
+    (kind: SavedSessionKind) => {
+      if (kind === "simulator") {
+        setSection("bagrut");
+        setBagrutSub("simulator");
+        return;
+      }
+      if (kind === "xray") {
+        setSection("bagrut");
+        setBagrutSub("open");
+        return;
+      }
+      if (kind === "flashcards") {
+        setSection("wrong_flash");
+        setWrongSub("flashcards");
+        return;
+      }
+      const saved = loadSession<{
+        questions: ActiveQ[];
+        idx: number;
+        selectedOrig: number | null;
+        confidence: "sure" | "guess";
+        answers: Array<{ q: ActiveQ; chosenOrig: number; isCorrect: boolean; confidence: "sure" | "guess" }>;
+        quizTitle: string;
+        quizMode: string;
+        sprintSecondsLeft: number;
+        liveRoomId: string | null;
+      }>(player, "practice");
+      if (saved?.payload && Array.isArray(saved.payload.questions) && saved.payload.questions.length > 0) {
+        const p = saved.payload;
+        setQuestions(p.questions);
+        setIdx(Math.min(p.idx || 0, p.questions.length - 1));
+        setSelectedOrig(p.selectedOrig ?? null);
+        setConfidence(p.confidence || "sure");
+        setAnswers(p.answers || []);
+        setQuizTitle(p.quizTitle || "תרגול שמור");
+        setQuizMode(p.quizMode || "single");
+        setSprintSecondsLeft(typeof p.sprintSecondsLeft === "number" ? p.sprintSecondsLeft : 300);
+        setLiveRoomId(p.liveRoomId || null);
+        setQuizPaused(false);
+        setHintOpen(false);
+        setAiHint("");
+        setReviewing(false);
+        setRunning(true);
+        setSection("smart");
+      }
+    },
+    [player]
+  );
 
   const startQuizRun = useCallback(
     async (opts: {
@@ -203,6 +286,7 @@ export default function PracticeHub({
         setSprintSecondsLeft(300);
         setLiveRoomId(opts.roomId || null);
         setReviewing(false);
+        setQuizPaused(false);
         setRunning(true);
         setSection("smart");
       } finally {
@@ -214,7 +298,13 @@ export default function PracticeHub({
 
   useEffect(() => {
     if (!launchConfig) return;
-    if (launchConfig.liveRoomId && launchConfig.liveRoomQuestionIds?.length) {
+    if (launchConfig.adaptiveMock) {
+      setSection("bagrut");
+      setBagrutSub("simulator");
+      setAutoStartAdaptive(true);
+    } else if (launchConfig.resumeSession) {
+      handleResumeSavedSession(launchConfig.resumeSession);
+    } else if (launchConfig.liveRoomId && launchConfig.liveRoomQuestionIds?.length) {
       void startQuizRun({
         mode: "live_room",
         title: launchConfig.liveRoomTitle || "חדר תרגול חי",
@@ -240,7 +330,7 @@ export default function PracticeHub({
       setSection(launchConfig.section);
     }
     onClearLaunch();
-  }, [launchConfig, onClearLaunch, startQuizRun]);
+  }, [launchConfig, onClearLaunch, startQuizRun, handleResumeSavedSession]);
 
   const currentQ = running ? questions[idx] : undefined;
 
@@ -281,6 +371,8 @@ export default function PracticeHub({
     }
 
     // Finish quiz
+    clearSession(player, "practice");
+    setQuizPaused(false);
     setRunning(false);
     setReviewing(true);
 
@@ -478,6 +570,8 @@ export default function PracticeHub({
           <h1 className="text-2xl font-black text-slate-900 dark:text-white">תרגול, בגרויות ומתכונות</h1>
           <p className="mt-1 text-sm text-slate-500">בחר את סוג התרגול שמתאים לך עכשיו — הכול במקום אחד פשוט ונקי.</p>
         </div>
+
+        <ResumeSessionBanner player={player} onResume={handleResumeSavedSession} />
 
         {data.playerStage && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/40 bg-brand-soft px-4 py-3.5 shadow-2xs">
@@ -745,6 +839,18 @@ export default function PracticeHub({
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => setQuizPaused((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                  quizPaused
+                    ? "border-amber-400 bg-amber-500/20 text-amber-900 dark:text-amber-200"
+                    : "border-slate-200 text-slate-600 hover:border-brand dark:border-slate-700 dark:text-slate-300"
+                }`}
+              >
+                {quizPaused ? <Play className="h-3 w-3 fill-current" /> : <Pause className="h-3 w-3" />}
+                <span>{quizPaused ? "המשך" : "השהה תרגול"}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   const next = !trapOn;
                   setTrapOn(next);
@@ -817,20 +923,39 @@ export default function PracticeHub({
               </div>
 
               <h3 className="text-lg font-bold leading-relaxed">
-                <TrapText text={currentQ.question} enabled={trapOn} />
+                <TrapText text={currentQ.question} enabled={trapOn && selectedOrig !== null} />
               </h3>
 
               {hintOpen && selectedOrig === null && (
                 <div className="mt-3 space-y-2 rounded-xl border border-amber-300/60 bg-amber-500/10 p-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="rounded-lg bg-white/90 p-2.5 leading-relaxed text-slate-800 dark:bg-[#172338] dark:text-slate-100">
+                    <div className="mb-1 flex items-center gap-1 font-extrabold text-amber-800 dark:text-amber-300">
+                      <Lightbulb className="h-3.5 w-3.5" />
+                      <span>רמז מהיר מובנה (ללא צורך בחיבור AI):</span>
+                    </div>
+                    <p>
+                      השאלה בודקת את{" "}
+                      <strong>{currentQ.skill ? SKILL_LABELS[currentQ.skill] : `מושגי יחידה ${currentQ.unitId}`}</strong>
+                      {currentQ.subchapterId ? ` (תת-פרק ${currentQ.subchapterId})` : ""}.{" "}
+                      {(() => {
+                        const clean = currentQ.explanation.replace(/\s+/g, " ").trim();
+                        const firstClause = clean.split(/[.:!—]/)[0] || "";
+                        const words = firstClause.split(" ").slice(0, 7).join(" ");
+                        return words.length > 8
+                          ? `כיוון לחשיבה: בדוק את העיקרון הקשור ל-״${words}…״ ופסול מסיחים שמקשרים גורם לתוצאה בלי מנגנון.`
+                          : "כיוון לחשיבה: חפש את ההבדל בין גורם, מנגנון ותוצאה, ושים לב למילות שלילה או השוואה בשאלה.";
+                      })()}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
                     <button
                       type="button"
                       disabled={hintBusy}
                       onClick={handleAiHint}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white hover:bg-amber-700 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/70 bg-white/80 px-3 py-1 font-bold text-amber-900 hover:bg-amber-50 dark:bg-slate-900 dark:text-amber-200 cursor-pointer"
                     >
-                      {hintBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lightbulb className="h-3.5 w-3.5" />}
-                      <span>בקש רמז מה-AI (בלי לגלות)</span>
+                      {hintBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                      <span>רוצה רמז עומק נוסף מ-AI?</span>
                     </button>
                     <PuterConnectBanner compact onConnected={() => void handleAiHint()} />
                   </div>
@@ -870,7 +995,7 @@ export default function PracticeHub({
                         {i + 1}
                       </span>
                       <span className="flex-1 leading-relaxed">
-                        <TrapText text={opt.text} enabled={trapOn} />
+                        <TrapText text={opt.text} enabled={trapOn && selectedOrig !== null} />
                       </span>
                       {selectedOrig !== null && right && <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />}
                       {selectedOrig !== null && chosen && !right && <XCircle className="h-5 w-5 shrink-0 text-rose-600" />}
@@ -1147,6 +1272,8 @@ export default function PracticeHub({
             <BagrutSimulator
               player={player}
               playerStage={data.playerStage}
+              autoStartAdaptive={autoStartAdaptive}
+              onClearAutoStartAdaptive={() => setAutoStartAdaptive(false)}
               onDataChanged={async () => {
                 await onDataChanged();
               }}
@@ -1162,6 +1289,7 @@ export default function PracticeHub({
           {bagrutSub === "exams" && <ExamsModule player={player} aiConfigured={data.aiConfigured} />}
           {bagrutSub === "open" && (
             <OpenGraderModule
+              player={player}
               aiConfigured={data.aiConfigured}
               defaultUnitId={data.playerStage?.unitId}
               defaultSubchapterId={data.playerStage?.subchapterId}
