@@ -42,6 +42,7 @@ import WeeklySessionCard from "./WeeklySessionCard";
 import DailyLogAndQuizModal from "./DailyLogAndQuizModal";
 import ConceptWebModal from "./ConceptWebModal";
 import HeroProgressAndTip from "./HeroProgressAndTip";
+import MyStudyPathModule from "./MyStudyPathModule";
 import PwaInstallBanner from "./PwaInstallBanner";
 import StagePickerInput from "./StagePickerInput";
 import { useUiFeedback } from "./UiFeedback";
@@ -765,6 +766,13 @@ export default function HomeTab({
           </form>
         )}
       </section>
+
+      {/* Personal Smart Study Path & Today's Task Card (Units 3-12, Tue/Wed/Thu proportional) */}
+      <MyStudyPathModule
+        player={player}
+        playerStage={data.playerStage}
+        onStartSubchapter={(unitId, subchapterId) => handleStartWithMemory(unitId, subchapterId, `תת-פרק ${subchapterId}`)}
+      />
 
       {/* Personal Error-Tagging Diagnostic Insight Banner (only shown when relevant) */}
       {errorInsight && (

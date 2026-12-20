@@ -22,6 +22,7 @@ import {
 import { CAMPUS_IL_UNITS, CORE_AND_DEEPENING_COURSES, CurriculumUnit } from "@/lib/curriculum";
 import type { PlayerStageEntry } from "@/types/app";
 import PuterConnectBanner from "./PuterConnectBanner";
+import TutorChatsSidebar, { type SavedAiThread } from "./TutorChatsSidebar";
 
 interface TutorModuleProps {
   aiConfigured: boolean;
@@ -85,6 +86,102 @@ export default function TutorModule({
   const [examsList, setExamsList] = useState<{ id: string; title: string }[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<string>("");
   const [selectedQuestionRef, setSelectedQuestionRef] = useState<string>("");
+
+  // Cloud AI conversation memory (biohq_state)
+  const [threads, setThreads] = useState<SavedAiThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [loadingThreads, setLoadingThreads] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setLoadingThreads(true);
+    fetch(`/api/ai-history?player=${encodeURIComponent(player)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (alive && json && Array.isArray(json.threads)) setThreads(json.threads);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setLoadingThreads(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [player]);
+
+  const persistThread = async (threadId: string, nextMessages: ChatMessage[], modeOverride?: TutorMode) => {
+    const clean = nextMessages.filter((m) => m.id !== "welcome");
+    if (clean.length === 0) return;
+    try {
+      const res = await fetch("/api/ai-history", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "upsert_thread",
+          playerName: player,
+          thread: {
+            id: threadId,
+            tutorMode: modeOverride || tutorMode,
+            unitId: playerStage?.unitId,
+            subchapterId: playerStage?.subchapterId,
+            messages: clean,
+          },
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json.threads)) setThreads(json.threads);
+      }
+    } catch {
+      // non-fatal
+    }
+  };
+
+  const handleSelectThread = (thread: SavedAiThread) => {
+    setActiveThreadId(thread.id);
+    setTutorMode(thread.tutorMode);
+    setMessages(
+      thread.messages.length > 0
+        ? thread.messages.map((m) => ({
+            id: m.id,
+            role: m.role,
+            text: m.hadImage ? `[תמונה צורפה]\n${m.text}` : m.text,
+            modelUsed: m.modelUsed,
+            savedToUnit: m.savedToUnit,
+          }))
+        : [
+            {
+              id: "welcome",
+              role: "assistant",
+              text: "שיחה זו ריקה — אפשר להמשיך לשאול כאן.",
+            },
+          ]
+    );
+    setErrorMsg("");
+  };
+
+  const handleDeleteThread = async (threadId: string) => {
+    setThreads((prev) => prev.filter((t) => t.id !== threadId));
+    if (activeThreadId === threadId) {
+      setActiveThreadId(null);
+      setMessages([
+        {
+          id: "welcome",
+          role: "assistant",
+          text: "השיחה נמחקה. שיחה חדשה מוכנה!",
+        },
+      ]);
+    }
+    try {
+      await fetch("/api/ai-history", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete_thread", playerName: player, threadId }),
+      });
+    } catch {
+      // ignore
+    }
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -216,7 +313,13 @@ export default function TutorModule({
         userPromptContext: displayUserText,
         modelUsed: json.modelUsed,
       };
-      setMessages((prev) => [...prev, assistantMsg]);
+      const threadId = activeThreadId || `ai-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      if (!activeThreadId) setActiveThreadId(threadId);
+      setMessages((prev) => {
+        const next = [...prev, assistantMsg];
+        void persistThread(threadId, next);
+        return next;
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "שגיאה בלתי צפויה.");
       setLastFailedSend({ quickAction, text: textToSend, image: imgToSend });
@@ -256,6 +359,7 @@ export default function TutorModule({
   };
 
   const handleResetChat = () => {
+    setActiveThreadId(null);
     setMessages([
       {
         id: "welcome",
@@ -268,7 +372,16 @@ export default function TutorModule({
   };
 
   return (
-    <div className="flex h-[calc(100vh-8.5rem)] min-h-[580px] flex-col rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
+    <div className="flex flex-col gap-3 lg:flex-row">
+      <TutorChatsSidebar
+        threads={threads}
+        activeThreadId={activeThreadId}
+        loading={loadingThreads}
+        onNewChat={handleResetChat}
+        onSelectThread={handleSelectThread}
+        onDeleteThread={(id) => void handleDeleteThread(id)}
+      />
+      <div className="flex h-[calc(100vh-8.5rem)] min-h-[580px] min-w-0 flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
       {/* Top Control Header + 3 Omniscient Tutor Mode Pills */}
       <div className="space-y-3 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -728,6 +841,7 @@ export default function TutorModule({
             <span className="hidden sm:inline">שלח</span>
           </button>
         </form>
+      </div>
       </div>
     </div>
   );
