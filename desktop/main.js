@@ -3,7 +3,7 @@ const { app, BrowserWindow, Menu, ipcMain, shell, session, screen } = require("e
 const fs = require("fs");
 const path = require("path");
 
-const APP_VERSION = "3.4.5";
+const APP_VERSION = "3.4.6";
 const SESSION_PARTITION = "persist:biohq";
 
 let mainWindow = null;

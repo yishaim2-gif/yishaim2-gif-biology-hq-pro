@@ -1124,7 +1124,7 @@ export default function PracticeHub({
               { id: "traps" as const, label: "מוקשי בגרות (59) + בזק 5" },
               { id: "unseen_lab" as const, label: "מעבדת 6 אנסינים וגרפים" },
               { id: "open" as const, label: "X-Ray Grader (פתוחות)" },
-              { id: "exams" as const, label: "בגרויות אמיתיות (2018–2024)" },
+              { id: "exams" as const, label: "בגרויות (2018–2024 + ייבוא 2025–2026)" },
               { id: "research" as const, label: "מפצח ניסויים ומחקר (פרק ג׳)" },
             ].map((t) => (
               <button

@@ -33,11 +33,11 @@ interface BagrutSimulatorProps {
 }
 
 type SimMode = "mini" | "full" | "unit";
-type SimPart = "A" | "B" | "C";
+type SimPart = "A" | "B" | "C" | "D";
 
 interface SimOpenItem {
   key: string;
-  part: "B" | "C";
+  part: "B" | "C" | "D";
   title: string;
   unitId: number;
   subchapterId?: string;
@@ -58,11 +58,11 @@ function pickFullOpenQuestions(): SimOpenItem[] {
     const list = OPEN_QUESTION_BANK[uid] || [];
     for (const q of list) candidates.push({ unitId: uid, q });
   }
-  const shuffled = [...candidates].sort(() => Math.random() - 0.5).slice(0, 3);
+  const shuffled = [...candidates].sort(() => Math.random() - 0.5).slice(0, 7);
   return shuffled.map((item, idx) => ({
     key: `partB-${idx}`,
     part: "B",
-    title: `פרק ב׳ • שאלה ${idx + 1}: ${item.q.title}`,
+    title: `חלק ב׳ • שאלה ${idx + 1}/7 (בחר 5): ${item.q.title}`,
     unitId: item.unitId,
     subchapterId: item.q.subchapterId,
     question: item.q.question,
@@ -74,12 +74,32 @@ function buildUnseenPartC(): SimOpenItem[] {
   return UNSEEN_PARKINSON_12_2.questions.slice(0, 3).map((q) => ({
     key: `partC-${q.number}`,
     part: "C",
-    title: `פרק ג׳ • סעיף ${q.number}: ${q.title}`,
+    title: `חלק ג׳ • סעיף חובה ${q.number}/3: ${q.title}`,
     unitId: 12,
     subchapterId: "12.2",
     question: q.question,
     expectedConcepts: q.expectedConcepts,
   }));
+}
+
+function buildDeepeningPartD(): SimOpenItem[] {
+  return [
+    {
+      key: "partD-1",
+      part: "D",
+      title: "חלק ד׳ • העמקה (15 נק׳): בקרה על ביטוי גנים / חיידקים ונגיפים / פיזיולוגיה השוואתית",
+      unitId: 8,
+      subchapterId: "8.4",
+      question:
+        "בחר את נושא ההעמקה שלך (בקרה על ביטוי גנים / חיידקים ונגיפים / פיזיולוגיה השוואתית): הסבר מנגנון בקרה או התאמה מרכזי אחד מהנושא, והראה כיצד שינוי בסביבה משפיע על המנגנון והתוצאה התאית או הפיזיולוגית.",
+      expectedConcepts: [
+        "זיהוי ברור של הגורם הסביבתי / המשפיע",
+        "מנגנון מולקולרי או פיזיולוגי מדויק",
+        "קשר סיבתי לתוצאה הנצפית",
+        "שמירה על הומאוסטזיס או חיסכון באנרגיה",
+      ],
+    },
+  ];
 }
 
 function ScoreTrendChart({ history }: { history: SimHistoryEntry[] }) {
@@ -267,7 +287,9 @@ export default function BagrutSimulator({
 
       setMode(chosenMode);
       setMcqs(pool);
-      setOpenItems(chosenMode === "full" ? [...pickFullOpenQuestions(), ...buildUnseenPartC()] : []);
+      setOpenItems(
+        chosenMode === "full" ? [...pickFullOpenQuestions(), ...buildUnseenPartC(), ...buildDeepeningPartD()] : []
+      );
       setDurationTotalSec(totalSec);
       setSecondsLeft(totalSec);
       setExamLabel(label);
@@ -326,18 +348,35 @@ export default function BagrutSimulator({
       .sort((a, b) => b.missed / b.total - a.missed / a.total || b.missed - a.missed)
       .slice(0, 3);
 
-    // Open self-check percent for Full mode (Part A 60%, Part B+C 40%)
+    // Official Ministry of Education 043381 weighting: A=32 (15+/20=32), B=35 (5 of 7), C=18 (3 compulsory), D=15 (deepening)
     let openSelfPct: number | undefined;
     let finalScore = mcqPct;
     if (mode === "full" && openItems.length > 0) {
-      const totalConcepts = openItems.reduce((acc, it) => acc + it.expectedConcepts.length, 0);
-      const checkedCount = openItems.reduce(
-        (acc, it) => acc + it.expectedConcepts.filter((_, idx) => checkedConcepts[`${it.key}:${idx}`]).length,
-        0
+      const partRatio = (part: "B" | "C" | "D", bestN?: number) => {
+        const list = openItems.filter((it) => it.part === part);
+        if (list.length === 0) return 0;
+        const ratios = list.map((it) => {
+          const denom = Math.max(1, it.expectedConcepts.length);
+          const hit = it.expectedConcepts.filter((_, idx) => checkedConcepts[`${it.key}:${idx}`]).length;
+          return hit / denom;
+        });
+        const sorted = bestN ? [...ratios].sort((a, b) => b - a).slice(0, bestN) : ratios;
+        return sorted.reduce((a, b) => a + b, 0) / Math.max(1, sorted.length);
+      };
+
+      const hasAnyOpenChecked = openItems.some((it) =>
+        it.expectedConcepts.some((_, idx) => checkedConcepts[`${it.key}:${idx}`])
       );
-      if (checkedCount > 0 && totalConcepts > 0) {
-        openSelfPct = Math.round((checkedCount / totalConcepts) * 100);
-        finalScore = Math.round(mcqPct * 0.6 + openSelfPct * 0.4);
+      if (hasAnyOpenChecked) {
+        const partAPts = mcqCorrect >= 15 ? 32 : (mcqCorrect / 15) * 32;
+        const partBPts = partRatio("B", 5) * 35;
+        const partCPts = partRatio("C") * 18;
+        const partDPts = partRatio("D") * 15;
+        openSelfPct = Math.round(((partBPts + partCPts + partDPts) / 68) * 100);
+        finalScore = Math.min(100, Math.round(partAPts + partBPts + partCPts + partDPts));
+      } else {
+        // Fallback when only Part A was answered
+        finalScore = mcqCorrect >= 15 ? 100 : Math.round((mcqCorrect / 15) * 100);
       }
     }
 
@@ -492,7 +531,7 @@ export default function BagrutSimulator({
                 </div>
                 <h3 className="mt-3 text-base font-black text-slate-900 dark:text-white">בגרות מלאה (043381)</h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                  פרק א׳ (20 אמריקאיות) + פרק ב׳ (3 שאלות פתוחות) + פרק ג׳ (אנסין 12.2 פרקינסון).
+                  חלק א׳: 20 אמריקאיות (32 נק׳) • חלק ב׳: 5 מ-7 פתוחות (35 נק׳) • חלק ג׳: אנסין 3 חובה (18 נק׳) • חלק ד׳: העמקה (15 נק׳).
                 </p>
               </div>
               <button
@@ -606,9 +645,10 @@ export default function BagrutSimulator({
           <div className="flex flex-wrap gap-2">
             {(
               [
-                { id: "A" as const, label: `פרק א׳ — אמריקאיות (${mcqs.length})` },
-                { id: "B" as const, label: "פרק ב׳ — 3 שאלות פתוחות" },
-                { id: "C" as const, label: "פרק ג׳ — אנסין 12.2 (פרקינסון)" },
+                { id: "A" as const, label: `חלק א׳ — ${mcqs.length} ברירה (32 נק׳)` },
+                { id: "B" as const, label: "חלק ב׳ — 5 מ-7 פתוחות (35 נק׳)" },
+                { id: "C" as const, label: "חלק ג׳ — אנסין 3 חובה (18 נק׳)" },
+                { id: "D" as const, label: "חלק ד׳ — העמקה (15 נק׳)" },
               ]
             ).map((p) => (
               <button
@@ -767,8 +807,8 @@ export default function BagrutSimulator({
           </div>
         )}
 
-        {/* PART B / C: Open & Unseen Questions */}
-        {(activePart === "B" || activePart === "C") && (
+        {/* PART B / C / D: Open, Unseen & Deepening Questions */}
+        {(activePart === "B" || activePart === "C" || activePart === "D") && (
           <div className="space-y-4">
             {activePart === "C" && (
               <div className="rounded-3xl border border-indigo-200/80 bg-indigo-50/50 p-4 text-xs leading-relaxed dark:border-indigo-800/60 dark:bg-indigo-950/25">

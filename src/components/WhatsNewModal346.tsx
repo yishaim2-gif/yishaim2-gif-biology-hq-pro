@@ -3,47 +3,35 @@
 import React from "react";
 import { CheckCircle2, Sparkles, X } from "lucide-react";
 
-interface WhatsNewModal345Props {
+interface WhatsNewModal346Props {
   open: boolean;
   onClose: () => void;
 }
 
-const HIGHLIGHTS = [
+const HIGHLIGHTS_346 = [
   {
-    title: "אווירה ישיבתית-מדעית נקייה + כותרת אלגנטית",
-    desc: "תגית בס״ד עדינה ותאריך עברי חי לצד הלועזי (עם מתג בהגדרות), פלטת כחול-עמוק/אזמרגד/זהב, וטבעת התקדמות + טיפ בגרות יומי בכרטיס הפתיחה.",
+    title: "מחולל מסלול עבודה אישי חכם עד ר״ח אדר א תשפ״ז",
+    desc: "כמות השאלות המדויקת מקמפוס IL ליחידות 3–12, התחלה אוטומטית מהשלב שלך, חלוקה פרופורציונלית (יום ג׳ 50% / ד׳ 25% / ה׳ 25%) עם פיצול לחלק א׳ ו-ב׳, תאריך עברי ולועזי, צ׳קבוקס בוצע ב-Supabase, מד קצב, חשב מחדש מהיום, הדפסה ל-PDF ב-RTL וכרטיס המטלה שלי להיום בדף הבית.",
   },
   {
-    title: "חברותא חיה, התקדמות קבוצתית ופרגון",
-    desc: "חדרי לימוד מסביב ל-80 תתי-הפרקים עם טיימר פומודורו מסונכרן (25/5 או 45/10), סטטוס משתתפים, יעד שבועי משותף, פרגון 'יישר כוח' ושיתוף שאלות לצ׳אט.",
+    title: "זיכרון שיחות AI מלא בענן (biohq_state)",
+    desc: "סרגל שיחות קודמות לכל תלמיד במורה ה-AI עם כותרת אוטומטית ותגית תת-פרק, חיפוש, המשך שיחה מכל מכשיר, ומחיקה מסונכרנת בענן.",
   },
   {
-    title: "סימולטור בגרות 043381 + 59 מוקשי בגרות",
-    desc: "3 מצבים (25/90/15 דק׳), טיימר אזהרה, דגל בדיקה, פוסל מסיחים, תחקיר עם מגמת ציונים ב-Supabase, ומרכז 59 מוקשי בגרות + בזק 5.",
-  },
-  {
-    title: "X-Ray Grader משודרג, SM-2 ומכ״ם נקודות תורפה",
-    desc: "סרגל גורם←מנגנון←תוצאה חי, מונה מושגים, רמז הדרגתי, מילון פועלי בגרות, מנוע חזרה אקטיבית SM-2 ל-220 כרטיסיות ומפת חום ל-12 היחידות.",
-  },
-  {
-    title: "חיפוש Ctrl+K, מעבדת 6 אנסינים ו-8 טבלאות השוואה",
-    desc: "חיפוש גלובלי עם סימניות, גרפי SVG אינטראקטיביים עם שכבת רנטגן גרף, ו-8 טבלאות השוואה עם מצב 'בחן את עצמך'.",
-  },
-  {
-    title: "נגישות, מצב סדר לימוד (F) וקיצורי מקלדת",
-    desc: "חיווי סנכרון ענן חי, מצב מיקוד נקי (F), קיצורים 1–4 לשאלות אמריקאיות, Space להיפוך כרטיסייה, ? לקיצורים, ובורר גודל גופן.",
+    title: "עדכון מבנה בגרות 043381 וייבוא שאלוני 2025–2026",
+    desc: "שקלול רשמי עדכני בסימולטור: חלק א׳ 20 ברירה (32 נק׳), חלק ב׳ 5 מ-7 פתוחות (35 נק׳), חלק ג׳ אנסין 3 חובה (18 נק׳), חלק ד׳ העמקה (15 נק׳) — לצד כפתור ייבוא שאלון בגרות חדש (הדבקת טקסט או קובץ טקסט/PDF) הזמין מיד לכל הקבוצה.",
   },
 ];
 
-/** One-time "What's New in v3.4.5" modal (controlled by localStorage key biohq_seen_3_4_5). */
-export default function WhatsNewModal345({ open, onClose }: WhatsNewModal345Props) {
+/** One-time "What's New in v3.4.6" modal (controlled by localStorage key biohq_seen_3_4_6). */
+export default function WhatsNewModal346({ open, onClose }: WhatsNewModal346Props) {
   if (!open) return null;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="מה חדש בגרסה 3.4.5"
+      aria-label="מה חדש בגרסה 3.4.6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -54,7 +42,7 @@ export default function WhatsNewModal345({ open, onClose }: WhatsNewModal345Prop
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-black text-brand">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>גרסה 3.4.5</span>
+              <span>גרסה 3.4.6</span>
             </span>
             <h2 className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               מה חדש במפקדת הביולוגיה PRO?
@@ -71,7 +59,7 @@ export default function WhatsNewModal345({ open, onClose }: WhatsNewModal345Prop
         </div>
 
         <ul className="mt-4 space-y-2.5">
-          {HIGHLIGHTS.map((item) => (
+          {HIGHLIGHTS_346.map((item) => (
             <li
               key={item.title}
               className="flex items-start gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50"
@@ -91,7 +79,7 @@ export default function WhatsNewModal345({ open, onClose }: WhatsNewModal345Prop
             onClick={onClose}
             className="btn-gold rounded-2xl px-6 py-2.5 text-sm font-black cursor-pointer"
           >
-            מעולה, בואו נלמד!
+            מעולה, יוצאים לדרך!
           </button>
         </div>
       </div>

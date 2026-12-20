@@ -92,6 +92,14 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
   const [title, setTitle] = useState("");
   const [uploading, setUploading] = useState(false);
 
+  // Import 2025–2026 text/file exam straight to biohq_state
+  const [showImportText, setShowImportText] = useState(false);
+  const [importYear, setImportYear] = useState("2025");
+  const [importMoed, setImportMoed] = useState("קיץ");
+  const [importTitle, setImportTitle] = useState("");
+  const [importText, setImportText] = useState("");
+  const [importingText, setImportingText] = useState(false);
+
   // Specific Question quick-work bar ("שאלה 11")
   const [qRef, setQRef] = useState("11");
   const [quickResult, setQuickResult] = useState<{ title: string; markdown: string } | null>(null);
@@ -404,17 +412,30 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
             <div>
               <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">עמדת בגרויות חכמה (043381)</h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                כל 9 בגרויות 2018–2024 מאונדקסות בטקסט מלא (ללא שגיאות MIME) — בחר מספר שאלה וקבל רמז או פתרון מיידי!
+                מאגר בגרויות 2018–2024 מאונדקס בטקסט מלא • שקלול רשמי: חלק א׳ 32 • חלק ב׳ 35 • חלק ג׳ 18 • חלק ד׳ 15 נק׳
               </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setShowUpload((v) => !v)}
+              onClick={() => {
+                setShowImportText((v) => !v);
+                setShowUpload(false);
+              }}
+              className="btn-gold inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black cursor-pointer"
+            >
+              <Sparkles className="h-4 w-4" /> ייבוא שאלון 2025 / 2026
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowUpload((v) => !v);
+                setShowImportText(false);
+              }}
               className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700 cursor-pointer"
             >
-              <Upload className="h-4 w-4" /> הוספת בגרות
+              <Upload className="h-4 w-4" /> העלאת PDF / תמונה
             </button>
             <a
               href="https://meyda.education.gov.il/bagmgr/default.html"
@@ -508,6 +529,130 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
           <p className="mt-3 rounded-xl bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
             ניתן להפעיל מנוע AI חינמי (בלי מפתח) דרך חלון הגדרות המנוע.
           </p>
+        )}
+
+        {showImportText && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (importText.trim().length < 20) {
+                setBanner({ type: "err", text: "נא להדביק נוסח שאלון (לפחות 20 תווים) או לבחור קובץ טקסט." });
+                return;
+              }
+              setImportingText(true);
+              setBanner(null);
+              try {
+                const res = await fetch("/api/exams", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "import_text",
+                    year: importYear,
+                    moed: importMoed,
+                    title: importTitle.trim(),
+                    textContent: importText,
+                    uploaderName: player,
+                  }),
+                });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.error || "שגיאה בייבוא השאלון.");
+                setShowImportText(false);
+                setImportText("");
+                setImportTitle("");
+                setBanner({ type: "ok", text: `השאלון "${json.exam?.title || ""}" יובא ונשמר בענן (biohq_state) לכל הקבוצה!` });
+                await load();
+              } catch (err) {
+                setBanner({ type: "err", text: err instanceof Error ? err.message : "שגיאה בייבוא." });
+              } finally {
+                setImportingText(false);
+              }
+            }}
+            className="mt-4 space-y-3 rounded-2xl border border-amber-300/80 bg-amber-50/50 p-4 dark:border-amber-800/60 dark:bg-amber-950/20"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-black text-amber-900 dark:text-amber-200">
+                ייבוא שאלון בגרות חדש (2025 / 2026) — נשמר בענן וזמין מיד לכל הקבוצה
+              </span>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-bold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200">
+                <Upload className="h-3.5 w-3.5" />
+                <span>טען קובץ טקסט (.txt/.md)</span>
+                <input
+                  type="file"
+                  accept=".txt,.md"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      const txt = await f.text();
+                      setImportText(txt);
+                      if (!importTitle) setImportTitle(f.name.replace(/\.(txt|md)$/i, ""));
+                    }
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="text-xs font-semibold">
+                שנה
+                <select
+                  value={importYear}
+                  onChange={(e) => setImportYear(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#111b2e]"
+                >
+                  <option value="2025">2025 (תשפ״ה)</option>
+                  <option value="2026">2026 (תשפ״ו)</option>
+                  <option value="2027">2027 (תשפ״ז)</option>
+                </select>
+              </label>
+              <label className="text-xs font-semibold">
+                מועד
+                <select
+                  value={importMoed}
+                  onChange={(e) => setImportMoed(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#111b2e]"
+                >
+                  <option value="קיץ">קיץ</option>
+                  <option value="חורף">חורף</option>
+                  <option value="ב">מועד ב׳</option>
+                  <option value="מתכונת">מתכונת</option>
+                </select>
+              </label>
+              <label className="text-xs font-semibold">
+                כותרת (לא חובה)
+                <input
+                  value={importTitle}
+                  onChange={(e) => setImportTitle(e.target.value)}
+                  placeholder="למשל: בגרות 043381 קיץ 2025"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#111b2e]"
+                />
+              </label>
+            </div>
+            <textarea
+              rows={5}
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              placeholder="הדבק כאן את טקסט שאלון הבגרות (למשל: 1. ... 2. ... או העלה PDF דרך הכפתור שליד)..."
+              className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs leading-relaxed dark:border-slate-700 dark:bg-[#111b2e]"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowImportText(false)}
+                className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-bold cursor-pointer"
+              >
+                ביטול
+              </button>
+              <button
+                type="submit"
+                disabled={importingText}
+                className="btn-gold inline-flex items-center gap-2 rounded-xl px-5 py-2 text-xs font-black disabled:opacity-50 cursor-pointer"
+              >
+                {importingText ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                <span>ייבא ושמור בענן לכל הקבוצה</span>
+              </button>
+            </div>
+          </form>
         )}
 
         {showUpload && (

@@ -9,14 +9,48 @@ import { uploadToSupabaseStorage } from "@/lib/supabase";
 
 export const runtime = "nodejs";
 
-const ALLOWED = new Set([".pdf", ".png", ".jpg", ".jpeg", ".webp"]);
+const ALLOWED = new Set([".pdf", ".png", ".jpg", ".jpeg", ".webp", ".txt", ".md"]);
 const MIME: Record<string, string> = {
   ".pdf": "application/pdf",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
 };
+
+function buildTextExamIndex(rawText: string, examFilename: string) {
+  const fullText = rawText.trim().slice(0, 60000);
+  const questions: Record<string, string> = {};
+  const lines = fullText.split(/\r?\n/);
+  let curQ = "";
+  let buf: string[] = [];
+  const flush = () => {
+    if (curQ && buf.length > 0) {
+      questions[curQ] = buf.join("\n").trim().slice(0, 3500);
+    }
+    buf = [];
+  };
+  for (const line of lines) {
+    const m = line.match(/^\s*(?:שאלה\s*)?(\d{1,2})[.):\s-]+(.+)$/);
+    if (m && Number(m[1]) >= 1 && Number(m[1]) <= 40) {
+      flush();
+      curQ = m[1];
+      buf.push(m[2].trim());
+    } else if (curQ) {
+      buf.push(line);
+    }
+  }
+  flush();
+  return {
+    examFilename,
+    fullText,
+    pages: [fullText],
+    questions,
+    extractedAt: new Date().toISOString(),
+  };
+}
 
 function mapExam(e: StoredExam) {
   return {
@@ -67,17 +101,53 @@ async function saveUpload(file: File): Promise<{ stored: string; ext: string; mi
 
 export async function POST(req: NextRequest) {
   try {
+    const contentType = req.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const body = await req.json();
+      if (body?.action === "import_text") {
+        const textContent = typeof body?.textContent === "string" ? body.textContent.trim() : "";
+        if (textContent.length < 20) {
+          return NextResponse.json({ error: "נא להדביק נוסח שאלון (לפחות 20 תווים)." }, { status: 400 });
+        }
+        const year = String(body?.year || "2025").trim().slice(0, 10);
+        const moed = String(body?.moed || "קיץ").trim().slice(0, 20);
+        const title = String(body?.title || "").trim().slice(0, 90) || `בגרות ביולוגיה ${year} (מועד ${moed})`;
+        const players = getPlayersList();
+        const rawUploader = String(body?.uploaderName || "").trim();
+        const uploaderName = players.includes(rawUploader) ? rawUploader : players[0];
+
+        const exam: StoredExam = {
+          id: `exam-${crypto.randomBytes(5).toString("hex")}`,
+          title,
+          year,
+          moed,
+          storedFilename: "",
+          mimeType: "text/plain; charset=utf-8",
+          extractedIndex: buildTextExamIndex(textContent, `${year}-${moed}.txt`),
+          sizeBytes: Buffer.byteLength(textContent, "utf-8"),
+          uploaderName,
+          createdAt: new Date().toISOString(),
+        };
+
+        await updateDbAsync((db) => {
+          db.exams.push(exam);
+        });
+        return NextResponse.json({ exam: mapExam(exam), ok: true }, { status: 201 });
+      }
+      return NextResponse.json({ error: "פעולה לא נתמכת." }, { status: 400 });
+    }
+
     const form = await req.formData();
     const file = form.get("file");
     const rubric = form.get("rubric");
     if (!(file instanceof File) || file.size === 0) {
-      return NextResponse.json({ error: "יש לבחור קובץ בגרות (PDF או תמונה)." }, { status: 400 });
+      return NextResponse.json({ error: "יש לבחור קובץ בגרות (PDF, תמונה או טקסט)." }, { status: 400 });
     }
     if (file.size > 25 * 1024 * 1024) {
       return NextResponse.json({ error: "הקובץ גדול מדי (מקסימום 25MB)." }, { status: 400 });
     }
     const main = await saveUpload(file);
-    if (!main) return NextResponse.json({ error: "סוג קובץ לא נתמך (PDF/PNG/JPG/WEBP)." }, { status: 400 });
+    if (!main) return NextResponse.json({ error: "סוג קובץ לא נתמך (PDF/PNG/JPG/WEBP/TXT)." }, { status: 400 });
 
     let extractedIndex;
     if (main.ext === ".pdf") {
@@ -86,6 +156,8 @@ export async function POST(req: NextRequest) {
       } catch {
         // non-fatal
       }
+    } else if (main.ext === ".txt" || main.ext === ".md") {
+      extractedIndex = buildTextExamIndex(main.buf.toString("utf-8"), file.name);
     }
 
     let rub: { stored: string; mime: string; publicUrl?: string; text?: string } | null = null;

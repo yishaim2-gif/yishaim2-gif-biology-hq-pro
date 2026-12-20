@@ -257,7 +257,7 @@ export function ChangelogAndHelpModal({
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 dark:text-white">
             <Sparkles className="h-5 w-5 text-brand" />
-            <span>מה חדש ב-v3.4.5 + מדריך מהיר</span>
+            <span>מה חדש ב-v3.4.6 + מדריך מהיר</span>
           </h2>
           <button type="button" onClick={onClose} aria-label="סגור חלון" className="rounded-xl p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -289,9 +289,11 @@ export function ChangelogAndHelpModal({
           <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
             <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
               <HelpCircle className="h-4 w-4" />
-              <span>חידושי גרסה 3.4.5</span>
+              <span>חידושי גרסה 3.4.6</span>
             </h3>
             <ul className="mt-2 list-disc space-y-1.5 pr-5">
+              <li><strong>מחולל מסלול עבודה אישי עד ר״ח אדר א תשפ״ז:</strong> חלוקה פרופורציונלית (50/25/25%) ליחידות 3–12 עם פיצול לחלק א׳/ב׳, מד קצב, הדפסה ל-PDF והמטלה שלי להיום.</li>
+              <li><strong>זיכרון שיחות AI בענן + מבנה בגרות 043381 וייבוא 2025–2026:</strong> שיחות שמורות ב-biohq_state, שקלול 32/35/18/15 רשמי, וייבוא שאלוני 2025–2026 לכל הקבוצה.</li>
               <li><strong>אווירה ישיבתית-מדעית וכותרת חכמה:</strong> תגית בס״ד ותאריך עברי חי, פלטת כחול-עמוק/אזמרגד/זהב, חיווי סנכרון Supabase חי, מצב סדר לימוד (F) וטבעת התקדמות + טיפ בגרות יומי.</li>
               <li><strong>חברותא חיה והתקדמות קבוצתית:</strong> חדרי פומודורו מסונכרנים (25/5 או 45/10), תגי סטטוס, יעד קבוצתי שבועי, פרגון &ldquo;יישר כוח&rdquo; ושיתוף שאלות לצ׳אט.</li>
               <li><strong>סימולטור בגרות 043381 + 59 מוקשים:</strong> 3 מצבים (25/90/15 דק׳), פוסל מסיחים, דגל בדיקה, תחקיר עם מגמת ציונים ב-Supabase, מרכז 59 מוקשי בגרות + בזק 5.</li>

@@ -42,7 +42,7 @@ import SettingsModal from "./SettingsModal";
 import HeaderDateBadge from "./HeaderDateBadge";
 import SyncStatusBadge from "./SyncStatusBadge";
 import ErrorBoundary from "./ErrorBoundary";
-import WhatsNewModal345 from "./WhatsNewModal345";
+import WhatsNewModal346 from "./WhatsNewModal346";
 import QuickSearchModal from "./QuickSearchModal";
 import AdminPanel from "./AdminPanel";
 import WelcomeTourModal from "./WelcomeTourModal";
@@ -73,7 +73,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   const [data, setData] = useState<BootstrapData>(initialData);
   const [darkMode, setDarkMode] = useState(false);
   const [fontScale, setFontScale] = useState<"sm" | "md" | "lg" | "xl">("md");
-  const [whatsNew345Open, setWhatsNew345Open] = useState(false);
+  const [whatsNew346Open, setWhatsNew346Open] = useState(false);
   const [fxMuted, setFxMuted] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
 
@@ -218,8 +218,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_4_5") !== "1") {
-        setWhatsNew345Open(true);
+      if (localStorage.getItem("biohq_seen_3_4_6") !== "1") {
+        setWhatsNew346Open(true);
       }
       setFxMuted(isEffectsMuted());
 
@@ -421,7 +421,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setTourOpen(false);
         setGlossaryOpen(false);
         setChangelogOpen(false);
-        setWhatsNew345Open(false);
+        setWhatsNew346Open(false);
         setSettingsOpen(false);
         setSearchOpen(false);
         setAdminOpen(false);
@@ -623,7 +623,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
-                  title="מה חדש ב-v3.4.5 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.4.6 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -972,7 +972,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               <button
                 type="button"
                 onClick={() => setChangelogOpen(true)}
-                title="עזרה, מדריך התחלה ומה חדש ב-v3.4.5 (?)"
+                title="עזרה, מדריך התחלה ומה חדש ב-v3.4.6 (?)"
                 aria-label="עזרה ומה חדש"
                 className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
               >
@@ -1153,12 +1153,12 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         onClose={() => setChangelogOpen(false)}
         onOpenGuide={() => openGuideAt(0)}
       />
-      <WhatsNewModal345
-        open={whatsNew345Open}
+      <WhatsNewModal346
+        open={whatsNew346Open}
         onClose={() => {
-          setWhatsNew345Open(false);
+          setWhatsNew346Open(false);
           try {
-            localStorage.setItem("biohq_seen_3_4_5", "1");
+            localStorage.setItem("biohq_seen_3_4_6", "1");
           } catch {
             // ignore
           }
