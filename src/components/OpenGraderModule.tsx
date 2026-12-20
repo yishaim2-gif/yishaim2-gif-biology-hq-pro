@@ -18,11 +18,15 @@ import {
   EyeOff,
   FileText,
   BarChart3,
+  HelpCircle,
+  Lightbulb,
+  Target,
 } from "lucide-react";
 import { aiFetch } from "@/lib/ai-client";
 import { shareToChavrutaChat } from "@/lib/share-to-chat";
 import { compressImageFile } from "@/lib/image-compress";
 import { CAMPUS_IL_UNITS } from "@/lib/curriculum";
+import { BAGRUT_COMMAND_VERBS } from "@/lib/bagrut-traps";
 import {
   getOpenQuestionsForUnit,
   OPEN_QUESTION_BANK,
@@ -81,6 +85,8 @@ export default function OpenGraderModule({
     startInUnseen ? UNSEEN_PARKINSON_12_2.questions[0].expectedConcepts : initialBank[0].expectedConcepts
   );
   const [showConceptsHint, setShowConceptsHint] = useState<boolean>(false);
+  const [revealedHintsCount, setRevealedHintsCount] = useState<number>(0);
+  const [verbsOpen, setVerbsOpen] = useState<boolean>(false);
   const [studentAnswer, setStudentAnswer] = useState<string>("");
   const [generating, setGenerating] = useState(false);
   const [grading, setGrading] = useState(false);
@@ -88,6 +94,34 @@ export default function OpenGraderModule({
   const [errorMsg, setErrorMsg] = useState("");
   const [evaluation, setEvaluation] = useState<EvaluationResult | null>(null);
   const lastStageSyncRef = useRef<string>("");
+
+  // Live rubric concept matcher (checks word stems/tokens of expectedConcepts in student's draft)
+  const liveMatchedConcepts = useMemo(() => {
+    const draft = studentAnswer.toLowerCase();
+    if (!draft.trim() || activeExpectedConcepts.length === 0) return [] as boolean[];
+    return activeExpectedConcepts.map((concept) => {
+      const tokens = concept
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s-]/gu, " ")
+        .split(/\s+/)
+        .filter((t) => t.length >= 3);
+      if (tokens.length === 0) return draft.includes(concept.toLowerCase());
+      const hits = tokens.filter((tok) => draft.includes(tok) || (tok.length >= 5 && draft.includes(tok.slice(0, 4))));
+      return hits.length >= Math.max(1, Math.ceil(tokens.length * 0.45));
+    });
+  }, [studentAnswer, activeExpectedConcepts]);
+
+  const liveMatchedCount = useMemo(() => liveMatchedConcepts.filter(Boolean).length, [liveMatchedConcepts]);
+
+  // Live guiding heuristic for cause -> mechanism -> result bar
+  const liveCausalSteps = useMemo(() => {
+    const t = studentAnswer.trim();
+    return {
+      cause: /כאשר|בעקבות|בגלל|עלייה ב|ירידה ב|שינוי ב|מוטציה|נוכחות|מחסור|חימום|קירור|העלאת|הורדת/.test(t) || t.length >= 25,
+      mechanism: /גורם ל|מוביל ל|מביא ל|כתוצאה מ|מעכב|מזרז|דנטורציה|דיפוזיה|אוסמוזה|שכפול|תעתוק|תרגום|ביטוי גנים|אנזים|קרום|אתר פעיל|ATP|דופמין|הורמון/.test(t),
+      result: /לכן|ולכן|בהתאם|כתוצאה מכך|קצב|יורד|עולה|נעצר|נפגע|משתפר|מתקבל|נוצר|כמות|ריכוז/.test(t),
+    };
+  }, [studentAnswer]);
 
   const unitBankQuestions: OpenQ[] = useMemo(
     () => OPEN_QUESTION_BANK[unitId] || [],
@@ -112,6 +146,7 @@ export default function OpenGraderModule({
       setActiveExpectedConcepts(UNSEEN_PARKINSON_12_2.questions[0].expectedConcepts);
       setEvaluation(null);
       setShowConceptsHint(false);
+      setRevealedHintsCount(0);
     } else if (defaultUnitId) {
       setUnitId(defaultUnitId);
       const bank = OPEN_QUESTION_BANK[defaultUnitId];
@@ -121,6 +156,7 @@ export default function OpenGraderModule({
         setActiveExpectedConcepts(bank[0].expectedConcepts);
         setEvaluation(null);
         setShowConceptsHint(false);
+        setRevealedHintsCount(0);
       }
     }
   }, [defaultUnitId, defaultSubchapterId]);
@@ -130,6 +166,7 @@ export default function OpenGraderModule({
     setErrorMsg("");
     setEvaluation(null);
     setShowConceptsHint(false);
+    setRevealedHintsCount(0);
     const bank = OPEN_QUESTION_BANK[nextUnitId];
     if (bank && bank.length > 0) {
       setSelectedBankIdx(0);
@@ -149,6 +186,7 @@ export default function OpenGraderModule({
     setEvaluation(null);
     setErrorMsg("");
     setShowConceptsHint(false);
+    setRevealedHintsCount(0);
   };
 
   const handleSwitchMode = (nextMode: "bank" | "unseen_12_2") => {
@@ -156,6 +194,7 @@ export default function OpenGraderModule({
     setErrorMsg("");
     setEvaluation(null);
     setShowConceptsHint(false);
+    setRevealedHintsCount(0);
     if (nextMode === "unseen_12_2") {
       setUnitId(12);
       const q = UNSEEN_PARKINSON_12_2.questions.find((x) => x.number === unseenQNum) || UNSEEN_PARKINSON_12_2.questions[0];
@@ -183,6 +222,7 @@ export default function OpenGraderModule({
     setEvaluation(null);
     setErrorMsg("");
     setShowConceptsHint(false);
+    setRevealedHintsCount(0);
   };
 
   const transcribeHandwriting = async (file: File) => {
@@ -594,7 +634,15 @@ export default function OpenGraderModule({
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Editor Column */}
         <form onSubmit={handleGradeAnswer} className="space-y-4 xl:col-span-6">
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setVerbsOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/80 bg-amber-50/70 px-3 py-1.5 text-[11px] font-extrabold text-amber-900 hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-200 cursor-pointer"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              <span>{verbsOpen ? "סגור מילון פועלי בגרות" : "מילון פועלי בגרות 043381"}</span>
+            </button>
             <button
               type="button"
               onClick={async () => {
@@ -611,6 +659,31 @@ export default function OpenGraderModule({
               💬 שתף בצ׳אט החברותא
             </button>
           </div>
+
+          {verbsOpen && (
+            <div className="rounded-2xl border border-amber-300/80 bg-amber-50/50 p-4 text-xs dark:border-amber-800/60 dark:bg-amber-950/20">
+              <div className="mb-2.5 flex items-center justify-between font-black text-amber-900 dark:text-amber-200">
+                <span>מילון פועלי בגרות 043381 (תאר / הסבר / נמק / השווה / ציין)</span>
+              </div>
+              <div className="space-y-2">
+                {BAGRUT_COMMAND_VERBS.map((v) => (
+                  <div key={v.verb} className="rounded-xl border border-amber-200/70 bg-white/90 p-2.5 dark:border-amber-900/50 dark:bg-[#111b2e]">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-amber-600 px-2 py-0.5 text-[11px] font-black text-white">{v.verb}</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-100">{v.meaning}</span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                      <strong className="text-emerald-700 dark:text-emerald-400">חובה לכלול: </strong>{v.mustInclude}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                      <strong className="text-rose-700 dark:text-rose-400">הימנעו מ: </strong>{v.avoid}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
             <label className="mb-2 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
               <span>
@@ -637,29 +710,55 @@ export default function OpenGraderModule({
             )}
 
             {activeExpectedConcepts.length > 0 && (
-              <div className="mt-3">
-                <button
-                  type="button"
-                  onClick={() => setShowConceptsHint((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 hover:underline dark:text-indigo-300 cursor-pointer"
-                >
-                  {showConceptsHint ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                  <span>
-                    {showConceptsHint
-                      ? "הסתר מושגי מחוון צפויים"
-                      : `הצג מושגי מחוון מומלצים לתשובה (${activeExpectedConcepts.length})`}
-                  </span>
-                </button>
-                {showConceptsHint && (
-                  <div className="mt-2 flex flex-wrap gap-1.5 rounded-xl border border-indigo-200/80 bg-indigo-50/60 p-3 dark:border-indigo-800/60 dark:bg-indigo-950/30">
-                    {activeExpectedConcepts.map((c, i) => (
-                      <span
-                        key={i}
-                        className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-900 shadow-2xs dark:bg-[#111b2e] dark:text-indigo-200"
-                      >
-                        • {c}
-                      </span>
-                    ))}
+              <div className="mt-3 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={revealedHintsCount >= activeExpectedConcepts.length}
+                    onClick={() => {
+                      setRevealedHintsCount((c) => Math.min(activeExpectedConcepts.length, c + 1));
+                      setShowConceptsHint(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50/80 px-3 py-1.5 text-xs font-extrabold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-200 cursor-pointer"
+                  >
+                    <Lightbulb className="h-3.5 w-3.5" />
+                    <span>
+                      {revealedHintsCount >= activeExpectedConcepts.length
+                        ? "כל המושגים נחשפו"
+                        : `רמז מושג (${revealedHintsCount}/${activeExpectedConcepts.length})`}
+                    </span>
+                  </button>
+
+                  {revealedHintsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowConceptsHint((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 hover:underline dark:text-slate-400 cursor-pointer"
+                    >
+                      {showConceptsHint ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      <span>{showConceptsHint ? "הסתר רמזים" : "הצג רמזים"}</span>
+                    </button>
+                  )}
+                </div>
+
+                {showConceptsHint && revealedHintsCount > 0 && (
+                  <div className="flex flex-wrap gap-1.5 rounded-xl border border-indigo-200/80 bg-indigo-50/60 p-3 dark:border-indigo-800/60 dark:bg-indigo-950/30">
+                    {activeExpectedConcepts.slice(0, revealedHintsCount).map((c, i) => {
+                      const matched = Boolean(liveMatchedConcepts[i]);
+                      return (
+                        <span
+                          key={i}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold shadow-2xs ${
+                            matched
+                              ? "border border-emerald-400 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
+                              : "bg-white text-indigo-900 dark:bg-[#111b2e] dark:text-indigo-200"
+                          }`}
+                        >
+                          {matched ? "✓ " : "• "}
+                          {c}
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -667,8 +766,41 @@ export default function OpenGraderModule({
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
+            {/* Live Guiding Bar: גורם -> מנגנון -> תוצאה */}
+            <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 dark:border-slate-700 dark:bg-[#172338]">
+              <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold">
+                <span className="text-slate-600 dark:text-slate-300">סרגל מנחה לבניית תשובת 100 נק׳:</span>
+                {activeExpectedConcepts.length > 0 && (
+                  <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-black text-brand tabular-nums">
+                    מושגי מחוון חיים: {liveMatchedCount}/{activeExpectedConcepts.length}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] font-extrabold">
+                {(
+                  [
+                    { label: "1. גורם / שינוי", ok: liveCausalSteps.cause, onCls: "border-sky-400 bg-sky-500/15 text-sky-800 dark:text-sky-200" },
+                    { label: "2. מנגנון ביולוגי", ok: liveCausalSteps.mechanism, onCls: "border-purple-400 bg-purple-500/15 text-purple-800 dark:text-purple-200" },
+                    { label: "3. תוצאה מדודה", ok: liveCausalSteps.result, onCls: "border-emerald-400 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200" },
+                  ] as const
+                ).map((step) => (
+                  <div
+                    key={step.label}
+                    className={`rounded-lg border px-2 py-1 transition ${
+                      step.ok
+                        ? step.onCls
+                        : "border-slate-200 bg-white/80 text-slate-400 dark:border-slate-700 dark:bg-slate-900/50"
+                    }`}
+                  >
+                    {step.ok ? "✓ " : ""}
+                    {step.label}
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <label className="mb-2 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
-              <span>התשובה שלך (גורם ➔ מנגנון ➔ תוצאה)</span>
+              <span>התשובה שלך (גורם ← מנגנון ← תוצאה)</span>
               <span className="font-normal text-slate-400 tabular-nums">
                 {studentAnswer.trim() ? `${studentAnswer.trim().split(/\s+/).length} מילים` : "0 מילים"}
               </span>
@@ -733,6 +865,37 @@ export default function OpenGraderModule({
                   <span className="text-sm font-semibold opacity-60">/100</span>
                 </div>
               </div>
+
+              {/* 3-Metric Breakdown Bars */}
+              {(() => {
+                const chainFound = evaluation.xray
+                  ? [evaluation.xray.cause.found, evaluation.xray.mechanism.found, evaluation.xray.result.found].filter(Boolean).length
+                  : 0;
+                const chainPct = evaluation.xray ? Math.round((chainFound / 3) * 100) : evaluation.score;
+                const conceptDenom = Math.max(1, evaluation.hitKeywords.length + evaluation.missingLinks.length);
+                const rubricPct = Math.round((evaluation.hitKeywords.length / conceptDenom) * 100);
+                const precisionPct = Math.max(0, Math.min(100, evaluation.score));
+                const metrics = [
+                  { label: "שרשרת סיבתית (גורם←מנגנון←תוצאה)", pct: chainPct, bar: "bg-sky-500" },
+                  { label: "כיסוי מושגי מחוון", pct: rubricPct, bar: "bg-emerald-500" },
+                  { label: "דיוק וניסוח מדעי", pct: precisionPct, bar: "bg-purple-500" },
+                ];
+                return (
+                  <div className="grid gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-3 dark:border-white/10 dark:bg-[#172338]">
+                    {metrics.map((m) => (
+                      <div key={m.label} className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className="truncate text-slate-700 dark:text-slate-200">{m.label}</span>
+                          <span className="tabular-nums font-black">{m.pct}%</span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                          <div className={`h-full rounded-full ${m.bar} transition-all duration-500`} style={{ width: `${m.pct}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
 
               {/* Visual 3-Step X-Ray Causal Chain Meter */}
               {evaluation.xray && (
@@ -838,6 +1001,39 @@ export default function OpenGraderModule({
                   </p>
                 )}
               </div>
+
+              {/* How to Reach 100 */}
+              {evaluation.score < 100 && (() => {
+                const steps: string[] = [];
+                if (evaluation.xray && !evaluation.xray.cause.found) {
+                  steps.push("פתח את התשובה בזיהוי ברור של הגורם המשפיע או השינוי שנוצר בניסוי.");
+                }
+                if (evaluation.xray && !evaluation.xray.mechanism.found) {
+                  steps.push("הוסף את חוליית המנגנון הביולוגי (תהליך תאי / מולקולרי שמקשר בין הגורם לתוצאה).");
+                }
+                if (evaluation.xray && !evaluation.xray.result.found) {
+                  steps.push("סיים בתוצאה מדודה וברורה (כגון: קצב עולה/יורד, ריכוז משתנה, פגיעה בהומאוסטזיס).");
+                }
+                for (const m of evaluation.missingLinks.slice(0, 3)) {
+                  steps.push(`שלב במפורש: ${m}`);
+                }
+                if (steps.length === 0) {
+                  steps.push("דייק את המונחים הביולוגיים והצמד לניסוח של תשובת המופת למטה.");
+                }
+                return (
+                  <div className="rounded-xl border border-amber-300/80 bg-amber-50/70 p-4 dark:border-amber-700/60 dark:bg-amber-950/25">
+                    <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-black text-amber-900 dark:text-amber-200">
+                      <Target className="h-4 w-4" />
+                      <span>איך להשלים ל-100 נקודות ({100 - evaluation.score} נק׳ חסרות)</span>
+                    </h3>
+                    <ol className="list-inside list-decimal space-y-1 text-xs leading-relaxed text-slate-800 dark:text-slate-100">
+                      {steps.map((st, idx) => (
+                        <li key={idx}>{st}</li>
+                      ))}
+                    </ol>
+                  </div>
+                );
+              })()}
 
               {/* Model 100% Answer */}
               <div className="max-w-[72ch] rounded-xl border border-brand bg-brand-soft p-4">

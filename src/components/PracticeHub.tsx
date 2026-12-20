@@ -36,6 +36,8 @@ import OpenGraderModule from "./OpenGraderModule";
 import TrainingModule from "./TrainingModule";
 import OpenQuestionCard from "./OpenQuestionCard";
 import BagrutScoreSimulator from "./BagrutScoreSimulator";
+import BagrutSimulator from "./BagrutSimulator";
+import BagrutTrapsCenter from "./BagrutTrapsCenter";
 import GraphDecoderCard from "./GraphDecoderCard";
 import PuterConnectBanner from "./PuterConnectBanner";
 
@@ -82,7 +84,7 @@ export default function PracticeHub({
   onGoToChat,
 }: PracticeHubProps) {
   const [section, setSection] = useState<"hub" | "smart" | "wrong_flash" | "bagrut" | "mocks">("hub");
-  const [bagrutSub, setBagrutSub] = useState<"exams" | "open" | "research">("exams");
+  const [bagrutSub, setBagrutSub] = useState<"simulator" | "traps" | "exams" | "open" | "research">("simulator");
   const [wrongSub, setWrongSub] = useState<"wrong" | "flashcards">("wrong");
 
   // Smart Practice filters (initialized from the student's permanently saved stage)
@@ -439,9 +441,9 @@ export default function PracticeHub({
       },
       {
         id: "bagrut" as const,
-        title: "בגרויות אמיתיות (2018–2024), פתוחות ומחקר",
-        desc: "9 בגרויות משרד החינוך (043381) לצפייה ופתרון עם AI, מעריך שאלות פתוחות ומאמן ניתוח ניסויים לפרק ג׳.",
-        badge: "9 בגרויות + פרק ג׳",
+        title: "בגרות 043381 — סימולטור, 59 מוקשים, פתוחות ומבחנים",
+        desc: "סימולטור 043381 (25/90/15 דק׳) עם תחקיר ומגמת ציונים, מרכז 59 מוקשי בגרות + בזק 5, בוחן X-Ray משודרג ו-9 בגרויות אמיתיות.",
+        badge: "סימולטור + 59 מוקשים",
         icon: GraduationCap,
         tone: "from-indigo-600 to-sky-600",
       },
@@ -1087,9 +1089,11 @@ export default function PracticeHub({
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
             {[
+              { id: "simulator" as const, label: "סימולטור 043381 (25/90/15 דק׳)" },
+              { id: "traps" as const, label: "מוקשי בגרות (59) + בזק 5" },
+              { id: "open" as const, label: "X-Ray Grader (פתוחות)" },
               { id: "exams" as const, label: "בגרויות אמיתיות (2018–2024)" },
-              { id: "open" as const, label: "מעריך שאלות פתוחות (פרק ב׳)" },
-              { id: "research" as const, label: "מפצח ניסויים ומחקר (פרק ג׳) + מדריך בגרות" },
+              { id: "research" as const, label: "מפצח ניסויים ומחקר (פרק ג׳)" },
             ].map((t) => (
               <button
                 key={t.id}
@@ -1106,6 +1110,21 @@ export default function PracticeHub({
             ))}
           </div>
 
+          {bagrutSub === "simulator" && (
+            <BagrutSimulator
+              player={player}
+              playerStage={data.playerStage}
+              onDataChanged={async () => {
+                await onDataChanged();
+              }}
+              onJumpToSubchapter={(unitId, subchapterId) => {
+                setFilterUnit(unitId);
+                setFilterSub(subchapterId || "");
+                setSection("smart");
+              }}
+            />
+          )}
+          {bagrutSub === "traps" && <BagrutTrapsCenter player={player} />}
           {bagrutSub === "exams" && <ExamsModule player={player} aiConfigured={data.aiConfigured} />}
           {bagrutSub === "open" && (
             <OpenGraderModule
