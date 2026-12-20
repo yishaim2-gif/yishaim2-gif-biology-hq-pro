@@ -6,9 +6,7 @@ import {
   BarChart3,
   Check,
   CheckCircle2,
-  Compass,
   Database,
-  Dna,
   ImagePlus,
   Lightbulb,
   Loader2,
@@ -16,7 +14,6 @@ import {
   Send,
   Table2,
   Trash2,
-  Wrench,
   X,
 } from "lucide-react";
 import { CAMPUS_IL_UNITS, CORE_AND_DEEPENING_COURSES, CurriculumUnit } from "@/lib/curriculum";
@@ -53,14 +50,15 @@ export default function TutorModule({
 }: TutorModuleProps) {
   const [tutorMode, setTutorMode] = useState<TutorMode>("biology");
   const [mode, setMode] = useState<"full" | "socratic">("full");
+  const [toolsOpen, setToolsOpen] = useState(false);
   const stageWelcomeHint = playerStage?.stageText
-    ? `\n📍 אני רואה שהשלב השמור שלך כרגע הוא: **${playerStage.stageText}** — תמיד אפשר לבקש ממני הסבר, סיכום מהיר או שאלת תרגול לשלב הזה!`
+    ? `\n📍 השלב השמור שלך כרגע הוא: ${playerStage.stageText} — תמיד אפשר לבקש הסבר, סיכום מהיר או שאלת תרגול לשלב הזה.`
     : "";
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
       role: "assistant",
-      text: `שלום! אני העוזר החכם הכל-יכול של מפקדת הביולוגיה PRO v3.4.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ וניקוד 15/20 = 32)\n🛠️ עזרה טכנית ידידותית (הפעלה ב-Windows, גיבוי וסנכרון ענן)`,
+      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.4.9).${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה טכנית ידידותית (הפעלה, גיבוי וסנכרון בענן)`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -382,165 +380,152 @@ export default function TutorModule({
         onDeleteThread={(id) => void handleDeleteThread(id)}
       />
       <div className="flex h-[calc(100vh-8.5rem)] min-h-[580px] min-w-0 flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
-      {/* Top Control Header + 3 Omniscient Tutor Mode Pills */}
-      <div className="space-y-3 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-bold text-slate-900 dark:text-white">
-              עוזר AI חכם רב-תחומי (Ctrl+V לצילומי מסך)
+      {/* Compact Top Control Header (collapsed extra tools by default for max chat height) */}
+      <div className="space-y-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate text-sm font-black text-slate-900 sm:text-base dark:text-white">
+              מורה AI חכם (043381)
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              מחובר בזמן אמת להתקדמות שלך ב-3+1 קורסים, ללוח השבועי (ג׳/ד׳/ה׳) ולמאגר הבגרויות
-            </p>
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900">
+              {(
+                [
+                  { id: "biology" as const, label: "🧬 ביולוגיה", activeCls: "btn-brand" },
+                  { id: "strategy" as const, label: "🎯 אסטרטגיה", activeCls: "bg-indigo-600 text-white" },
+                  { id: "tech" as const, label: "🛠️ טכני", activeCls: "bg-amber-600 text-white" },
+                ]
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTutorMode(t.id)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                    tutorMode === t.id ? t.activeCls : "text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {tutorMode === "biology" && (
-              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">
+              <div className="hidden rounded-xl border border-slate-200 bg-slate-100 p-0.5 sm:inline-flex dark:border-slate-700 dark:bg-slate-900">
                 <button
                   type="button"
                   onClick={() => setMode("full")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
                     mode === "full"
                       ? "bg-white text-teal-800 shadow-xs dark:bg-teal-700 dark:text-white"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                      : "text-slate-600 dark:text-slate-400"
                   }`}
                 >
-                  <Check className="h-3.5 w-3.5" />
-                  <span>פתרון מלא לבגרות</span>
+                  <Check className="h-3 w-3" />
+                  <span>מלא</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setMode("socratic")}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
                     mode === "socratic"
                       ? "bg-white text-amber-800 shadow-xs dark:bg-amber-600 dark:text-white"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                      : "text-slate-600 dark:text-slate-400"
                   }`}
                 >
-                  <Lightbulb className="h-3.5 w-3.5" />
-                  <span>רמז בלבד (סוקרטי)</span>
+                  <Lightbulb className="h-3 w-3" />
+                  <span>רמז</span>
                 </button>
               </div>
             )}
 
             <button
               type="button"
+              onClick={() => setToolsOpen((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition cursor-pointer ${
+                toolsOpen
+                  ? "border-brand bg-brand-soft text-brand"
+                  : "border-slate-200 bg-slate-50 text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              <span>{toolsOpen ? "הסתר כלים" : "כלים והקשר"}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleResetChat}
               title="נקה שיחה"
-              className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
+              aria-label="נקה שיחה"
+              className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
 
-        <PuterConnectBanner message="כדי לשאול את מורה ה-AI ולנתח תמונות בחינם, הפעל חיבור בקליק:" />
+        {toolsOpen && (
+          <div className="space-y-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+            <PuterConnectBanner message="כדי לשאול את מורה ה-AI ולנתח תמונות בחינם, הפעל חיבור בקליק:" />
 
-        {/* 3 Mode Switcher Pills */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => setTutorMode("biology")}
-            className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
-              tutorMode === "biology"
-                ? "btn-brand border-transparent shadow-xs"
-                : "border-slate-200 bg-slate-50 text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-            }`}
-          >
-            <Dna className="h-4 w-4" />
-            <span>🧬 מורה ביולוגיה (043381)</span>
-          </button>
+            {!aiConfigured && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                מנוע ה-AI זמין בחינם דרך הגדרות החיבור המהיר.
+              </div>
+            )}
 
-          <button
-            type="button"
-            onClick={() => setTutorMode("strategy")}
-            className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
-              tutorMode === "strategy"
-                ? "bg-indigo-600 text-white border-transparent shadow-xs"
-                : "border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-            }`}
-          >
-            <Compass className="h-4 w-4" />
-            <span>🎯 אסטרטג בגרות ולוח זמנים</span>
-          </button>
+            {tutorMode === "biology" && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs dark:bg-slate-900/60">
+                <span className="font-bold text-slate-600 dark:text-slate-300">הקשר שאלון בגרות:</span>
+                <select
+                  aria-label="הקשר שאלון בגרות"
+                  value={selectedExamId}
+                  onChange={(e) => setSelectedExamId(e.target.value)}
+                  className="max-w-xs rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold dark:border-slate-700 dark:bg-slate-950"
+                >
+                  <option value="">ללא שאלון ספציפי (כללי)</option>
+                  {examsList.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.title}
+                    </option>
+                  ))}
+                </select>
+                {selectedExamId && (
+                  <input
+                    type="text"
+                    value={selectedQuestionRef}
+                    onChange={(e) => setSelectedQuestionRef(e.target.value)}
+                    placeholder="מס׳ שאלה (למשל 11)"
+                    className="w-36 rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-xs font-bold dark:border-teal-700 dark:bg-slate-950"
+                  />
+                )}
+              </div>
+            )}
 
-          <button
-            type="button"
-            onClick={() => setTutorMode("tech")}
-            className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
-              tutorMode === "tech"
-                ? "bg-amber-600 text-white border-transparent shadow-xs"
-                : "border-slate-200 bg-slate-50 text-slate-700 hover:border-amber-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-            }`}
-          >
-            <Wrench className="h-4 w-4" />
-            <span>🛠️ עזרה טכנית באתר ובמחשב</span>
-          </button>
-        </div>
-
-        {playerStage?.stageText && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 text-xs">
-            <span className="font-bold text-slate-800 dark:text-slate-100">
-              📍 השלב השמור שלך: <strong className="text-brand">{playerStage.stageText}</strong>
-            </span>
-            <button
-              type="button"
-              disabled={sending}
-              onClick={() => {
-                setTutorMode("biology");
-                void sendMessage(
-                  undefined,
-                  `אני נמצא כרגע בשלב ${playerStage.stageText}. תוכל לתת לי סיכום קצר ומדויק לבגרות של השלב הזה + שאלת תרגול אחת לבדוק שהבנתי?`
-                );
-              }}
-              className="btn-brand rounded-lg px-3 py-1 text-[11px] font-extrabold disabled:opacity-50 cursor-pointer"
-            >
-              🎯 הסבר ותרגל את שלב {playerStage.stageText}
-            </button>
+            {playerStage?.stageText && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 text-xs">
+                <span className="font-bold text-slate-800 dark:text-slate-100">
+                  📍 השלב השמור שלך: <strong className="text-brand">{playerStage.stageText}</strong>
+                </span>
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => {
+                    setTutorMode("biology");
+                    setToolsOpen(false);
+                    void sendMessage(
+                      undefined,
+                      `אני נמצא כרגע בשלב ${playerStage.stageText}. תוכל לתת לי סיכום קצר ומדויק לבגרות של השלב הזה + שאלת תרגול אחת לבדוק שהבנתי?`
+                    );
+                  }}
+                  className="btn-brand rounded-lg px-3 py-1 text-[11px] font-extrabold disabled:opacity-50 cursor-pointer"
+                >
+                  הסבר ותרגל את שלב {playerStage.stageText}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
-
-      {!aiConfigured && (
-        <div className="border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-xs font-medium text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-          מנוע ה-AI זמין בחינם דרך Puter.js בהגדרות.
-        </div>
-      )}
-
-      {/* Optional Bagrut Exam Context Selector (in Biology mode) */}
-      {tutorMode === "biology" && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/60">
-          <span className="font-bold text-slate-600 dark:text-slate-300">הקשר שאלון בגרות (אופציונלי):</span>
-          <select
-            aria-label="הקשר שאלון בגרות"
-            value={selectedExamId}
-            onChange={(e) => setSelectedExamId(e.target.value)}
-            className="max-w-xs rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold dark:border-slate-700 dark:bg-slate-950"
-          >
-            <option value="">ללא שאלון ספציפי (כללי)</option>
-            {examsList.map((ex) => (
-              <option key={ex.id} value={ex.id}>
-                {ex.title}
-              </option>
-            ))}
-          </select>
-          {selectedExamId && (
-            <input
-              type="text"
-              value={selectedQuestionRef}
-              onChange={(e) => setSelectedQuestionRef(e.target.value)}
-              placeholder="מס׳ שאלה (למשל 11)"
-              className="w-36 rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-xs font-bold dark:border-teal-700 dark:bg-slate-950"
-            />
-          )}
-          {selectedExamId && (
-            <span className="text-[11px] text-teal-700 dark:text-teal-300">
-              אפשר לכתוב בצ׳אט &quot;תסביר לי את שאלה 11&quot; — ה-AI יזהה את הנוסח אוטומטית!
-            </span>
-          )}
-        </div>
-      )}
 
       {/* Messages Stream */}
       <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">

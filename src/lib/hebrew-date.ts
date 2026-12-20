@@ -1,13 +1,60 @@
-/** Live Hebrew + Gregorian date helpers (Intl, no extra packages). */
+/** Live Hebrew (standard gematria, e.g. י׳ בטבת תשפ״ז) + Gregorian date helpers (Intl, no extra packages). */
 
+const HEBREW_ONES = ["", "א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט"];
+const HEBREW_TENS = ["", "י", "כ", "ל", "מ", "נ", "ס", "ע", "פ", "צ"];
+const HEBREW_HUNDREDS = ["", "ק", "ר", "ש", "ת", "תק", "תר", "תש", "תת", "תתק"];
+
+/** Converts a positive integer (1–999) into standard Hebrew gematria with geresh/gershayim. */
+export function numberToHebrewGematria(raw: number): string {
+  const n = Math.floor(Math.abs(raw)) % 1000;
+  if (n <= 0) return String(raw);
+
+  const hundreds = Math.floor(n / 100);
+  const remainder = n % 100;
+  let letters = HEBREW_HUNDREDS[hundreds] || "";
+
+  if (remainder === 15) {
+    letters += "טו";
+  } else if (remainder === 16) {
+    letters += "טז";
+  } else {
+    letters += (HEBREW_TENS[Math.floor(remainder / 10)] || "") + (HEBREW_ONES[remainder % 10] || "");
+  }
+
+  if (letters.length === 1) return `${letters}׳`;
+  return `${letters.slice(0, -1)}״${letters.slice(-1)}`;
+}
+
+/** Formats a Date as standard Hebrew gematria date, e.g. "יום ראשון, י׳ בטבת תשפ״ז" or "י׳ בטבת תשפ״ז". */
 export function formatHebrewDate(date: Date = new Date(), withWeekday = true): string {
   try {
-    return new Intl.DateTimeFormat("he-IL-u-ca-hebrew", {
+    const parts = new Intl.DateTimeFormat("he-IL-u-ca-hebrew", {
       ...(withWeekday ? { weekday: "long" as const } : {}),
       day: "numeric",
       month: "long",
       year: "numeric",
-    }).format(date);
+    }).formatToParts(date);
+
+    const weekday = parts.find((p) => p.type === "weekday")?.value;
+    const dayStr = parts.find((p) => p.type === "day")?.value;
+    const monthStr = parts.find((p) => p.type === "month")?.value;
+    const yearStr = parts.find((p) => p.type === "year")?.value;
+
+    const dayNum = dayStr ? Number(dayStr.replace(/\D/g, "")) : NaN;
+    const yearNum = yearStr ? Number(yearStr.replace(/\D/g, "")) : NaN;
+
+    const dayHeb = Number.isFinite(dayNum) && dayNum > 0 ? numberToHebrewGematria(dayNum) : dayStr || "";
+    const yearHeb = Number.isFinite(yearNum) && yearNum > 0 ? numberToHebrewGematria(yearNum % 1000) : yearStr || "";
+
+    const monthWithBet = monthStr
+      ? monthStr.startsWith("ב")
+        ? monthStr
+        : `ב${monthStr}`
+      : "";
+
+    const core = [dayHeb, monthWithBet, yearHeb].filter(Boolean).join(" ").trim();
+    if (!core) return date.toLocaleDateString("he-IL");
+    return withWeekday && weekday ? `${weekday}, ${core}` : core;
   } catch {
     return date.toLocaleDateString("he-IL");
   }

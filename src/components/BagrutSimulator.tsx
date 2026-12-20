@@ -23,6 +23,7 @@ import { OPEN_QUESTION_BANK, OpenQ, UNSEEN_PARKINSON_12_2 } from "@/lib/open-ban
 import type { PlayerStageEntry, QuizQuestion } from "@/types/app";
 import type { SimHistoryEntry, SimUnitBreakdown, SimWeakSubchapter } from "@/lib/bagrut-traps";
 import BioText from "./BioText";
+import MiniGuideBanner from "./MiniGuideBanner";
 import TrapText from "./TrapText";
 
 interface BagrutSimulatorProps {
@@ -474,6 +475,15 @@ export default function BagrutSimulator({
   if (phase === "setup") {
     return (
       <div className="space-y-5">
+        <MiniGuideBanner
+          storageKey="biohq_guide_simulator"
+          title="סימולטור בגרות 043381 ובודק X-Ray"
+          tips={[
+            "משקלי שאלון 043381 הרשמיים: חלק א׳ 20 שאלות ברירה (32 נק׳), חלק ב׳ פתוחות (35 נק׳), חלק ג׳ אנסין (18 נק׳), חלק ד׳ העמקה (15 נק׳).",
+            "השתמשו בפוסל המסיחים (קו חוצה) ובדגל לבדיקה חוזרת כדי לנהל זמן כמו בבחינה אמיתית.",
+            "לאחר ההגשה תחקרו את 3 תתי-הפרקים החלשים — הטעויות נשמרות אוטומטית בענן בבנק הטעויות, ובשאלות הפתוחות בודק ה-X-Ray מנתח לפי גורם ← מנגנון ← תוצאה.",
+          ]}
+        />
         <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -482,7 +492,7 @@ export default function BagrutSimulator({
                 <span>סימולטור בגרות 043381</span>
               </h2>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                טיימר חי עם אזהרה ב-5 דקות אחרונות, דגל לבדיקה חוזרת, פוסל מסיחים ותחקיר מלא השומר טעויות לחיזוק ב-Supabase.
+                טיימר חי עם אזהרה ב-5 דקות אחרונות, דגל לבדיקה חוזרת, פוסל מסיחים ותחקיר מלא השומר טעויות לחיזוק בענן.
               </p>
             </div>
             {playerStage && (
@@ -915,12 +925,12 @@ export default function BagrutSimulator({
               {savingResult ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>שומר טעויות לחיזוק ב-Supabase...</span>
+                  <span>שומר טעויות לחיזוק בענן...</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>{entry?.savedMistakes || 0} טעויות נשמרו לחיזוק בבנק הטעויות (biohq_state)</span>
+                  <span>{entry?.savedMistakes || 0} טעויות נשמרו לחיזוק בענן בבנק הטעויות</span>
                 </>
               )}
             </div>

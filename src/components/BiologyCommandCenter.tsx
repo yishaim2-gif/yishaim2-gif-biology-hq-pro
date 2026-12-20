@@ -42,7 +42,7 @@ import SettingsModal from "./SettingsModal";
 import HeaderDateBadge from "./HeaderDateBadge";
 import SyncStatusBadge from "./SyncStatusBadge";
 import ErrorBoundary from "./ErrorBoundary";
-import WhatsNewModal346 from "./WhatsNewModal346";
+import WhatsNewModal349 from "./WhatsNewModal349";
 import PersonalPinModal from "./PersonalPinModal";
 import { computeStudentProgress, emitProgressChanged, PROGRESS_CHANGED_EVENT } from "@/lib/progress";
 import QuickSearchModal from "./QuickSearchModal";
@@ -75,7 +75,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   const [data, setData] = useState<BootstrapData>(initialData);
   const [darkMode, setDarkMode] = useState(false);
   const [fontScale, setFontScale] = useState<"sm" | "md" | "lg" | "xl">("md");
-  const [whatsNew346Open, setWhatsNew346Open] = useState(false);
+  const [whatsNew349Open, setWhatsNew349Open] = useState(false);
   const [pinModal, setPinModal] = useState<{
     mode: "setup" | "verify";
     targetPlayer: string;
@@ -226,8 +226,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_4_6") !== "1") {
-        setWhatsNew346Open(true);
+      if (localStorage.getItem("biohq_seen_3_4_9") !== "1") {
+        setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
 
@@ -269,10 +269,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         if (savedTab && ["home", "practice", "summaries", "tutor", "chat"].includes(savedTab)) {
           setActiveTab(savedTab);
         }
-        if (localStorage.getItem(`biohq_tour_seen_v3_3_${savedPlayer}`) !== "1") {
+        if (localStorage.getItem(`biohq_tour_seen_v3_4_9_${savedPlayer}`) !== "1") {
           setTourInitialStep(0);
           setTourOpen(true);
-          localStorage.setItem(`biohq_tour_seen_v3_3_${savedPlayer}`, "1");
+          localStorage.setItem(`biohq_tour_seen_v3_4_9_${savedPlayer}`, "1");
         }
       } else {
         setLoggedIn(false);
@@ -429,7 +429,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setTourOpen(false);
         setGlossaryOpen(false);
         setChangelogOpen(false);
-        setWhatsNew346Open(false);
+        setWhatsNew349Open(false);
         setSettingsOpen(false);
         setSearchOpen(false);
         setAdminOpen(false);
@@ -543,10 +543,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     try {
       localStorage.setItem("biohq_group_auth_v2", "1");
       localStorage.setItem("biohq_player", chosenPlayer);
-      if (localStorage.getItem(`biohq_tour_seen_v3_3_${chosenPlayer}`) !== "1") {
+      if (localStorage.getItem(`biohq_tour_seen_v3_4_9_${chosenPlayer}`) !== "1") {
         setTourInitialStep(0);
         setTourOpen(true);
-        localStorage.setItem(`biohq_tour_seen_v3_3_${chosenPlayer}`, "1");
+        localStorage.setItem(`biohq_tour_seen_v3_4_9_${chosenPlayer}`, "1");
       }
     } catch {}
     setLoggedIn(true);
@@ -689,7 +689,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
-                  title="מה חדש ב-v3.4.6 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.4.9 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -742,8 +742,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           <div className="space-y-2 border-t border-slate-200/80 p-3 dark:border-white/10">
             <button
               type="button"
-              onClick={() => openGuideAt(3)}
-              title="לחץ לעדכון השלב האישי שלך (נשמר לתמיד)"
+              onClick={() => openGuideAt(1)}
+              title="לחץ לעדכון השלב האישי שלך (נשמר בענן)"
               className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
             >
               <span className="flex min-w-0 items-center gap-2">
@@ -800,20 +800,20 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
         {!zenMode && (
-          <header className="no-print sticky top-3 z-30 mx-3 mt-3 flex items-center justify-between gap-2 rounded-2xl border border-white/70 bg-white/85 px-3 py-2 shadow-sm backdrop-blur-xl sm:mx-6 lg:mr-0 dark:border-white/10 dark:bg-[#111b2e]/90">
-            {/* Right: Active Screen Title */}
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand-soft text-brand lg:hidden">
+          <header className="no-print sticky top-3 z-30 mx-3 mt-3 flex items-center justify-between gap-2 overflow-visible rounded-2xl border border-white/70 bg-white/85 px-3 py-2 shadow-sm backdrop-blur-xl sm:mx-6 lg:mr-0 dark:border-white/10 dark:bg-[#111b2e]/90">
+            {/* Right: Active Screen Title + Compact Date Badge */}
+            <div className="flex min-w-0 shrink-0 items-center gap-2">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand lg:hidden">
                 <Dna className="h-4 w-4" />
               </div>
-              <ActiveIcon className="hidden h-4 w-4 text-brand lg:inline" />
-              <div className="flex flex-col leading-tight">
-                <span className="text-xs font-black text-slate-800 sm:text-sm dark:text-white">
-                  {activeNav?.label || sc.title}
-                </span>
+              <ActiveIcon className="hidden h-4 w-4 shrink-0 text-brand lg:inline" />
+              <span className="truncate whitespace-nowrap text-xs font-black text-slate-800 sm:text-sm dark:text-white">
+                {activeNav?.shortLabel || sc.title}
+              </span>
+              <span className="mx-0.5 hidden h-5 w-px shrink-0 bg-slate-200 xl:block dark:bg-slate-700" aria-hidden="true" />
+              <div className="hidden shrink-0 whitespace-nowrap sm:block">
+                <HeaderDateBadge player={player} />
               </div>
-              <span className="mx-1 hidden h-6 w-px bg-slate-200 sm:block dark:bg-slate-700" aria-hidden="true" />
-              <HeaderDateBadge player={player} />
             </div>
 
             {/* Center: Command Search Bar */}
@@ -821,34 +821,46 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               type="button"
               onClick={() => setSearchOpen(true)}
               title="חיפוש מהיר (Ctrl+K)"
-              className="hidden max-w-sm flex-1 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-brand md:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-400 cursor-pointer"
+              className="hidden min-w-0 max-w-xs flex-1 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-brand md:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-400 cursor-pointer"
             >
-              <span className="flex items-center gap-2">
-                <Search className="h-3.5 w-3.5 text-brand" />
-                <span>חיפוש שאלות, מושגים ובגרויות...</span>
+              <span className="flex min-w-0 items-center gap-2">
+                <Search className="h-3.5 w-3.5 shrink-0 text-brand" />
+                <span className="truncate">חיפוש ב-80 תתי-פרקים ומושגים...</span>
               </span>
-              <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-300" dir="ltr">
+              <kbd className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-300" dir="ltr">
                 Ctrl+K
               </kbd>
             </button>
 
-            {/* Left: Sync Badge + Focus Mode + Search (mobile) + Glossary (mobile) + Profile Avatar Pill + Dark Mode + Help + Admin */}
-            <div className="flex items-center gap-1.5">
-              <SyncStatusBadge
-                isOffline={isOffline}
-                storageMode={effectiveData.storageMode}
-                onReconnectSync={() => void fetchBootstrap(player)}
-              />
+            {/* Left: Single-row action icons + Permanent Guide button */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <div className="hidden xl:block">
+                <SyncStatusBadge
+                  isOffline={isOffline}
+                  storageMode={effectiveData.storageMode}
+                  onReconnectSync={() => void fetchBootstrap(player)}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => openGuideAt(0)}
+                title="מדריך המפקדה (6 שלבים)"
+                aria-label="פתח מדריך המפקדה"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-brand/35 bg-brand-soft px-2.5 py-1.5 text-[11px] font-extrabold text-brand transition hover:opacity-90 cursor-pointer"
+              >
+                <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">מדריך</span>
+              </button>
 
               <button
                 type="button"
                 onClick={() => setZenMode((v) => !v)}
                 title="מצב סדר לימוד / מיקוד (F)"
                 aria-label="מצב סדר לימוד"
-                className="hidden rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] font-extrabold text-slate-700 hover:border-brand sm:inline-flex sm:items-center sm:gap-1 dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
+                className="hidden shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand sm:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
               >
                 <Maximize2 className="h-3.5 w-3.5 text-brand" />
-                <span className="hidden xl:inline">מיקוד</span>
               </button>
 
               <button
@@ -907,7 +919,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                           type="button"
                           onClick={() => {
                             setProfileMenuOpen(false);
-                            openGuideAt(3);
+                            openGuideAt(1);
                           }}
                           className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-bold text-brand hover:underline cursor-pointer"
                         >
@@ -1059,9 +1071,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               <button
                 type="button"
                 onClick={() => setChangelogOpen(true)}
-                title="עזרה, מדריך התחלה ומה חדש ב-v3.4.6 (?)"
-                aria-label="עזרה ומה חדש"
-                className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
+                title="קיצורי מקלדת ומה חדש ב-v3.4.9 (?)"
+                aria-label="קיצורי מקלדת ומה חדש"
+                className="hidden shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand sm:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
               >
                 <HelpCircle className="h-4 w-4" />
               </button>
@@ -1227,6 +1239,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         open={tourOpen}
         initialStep={tourInitialStep}
         onClose={() => setTourOpen(false)}
+        onOpenShortcuts={() => setChangelogOpen(true)}
         player={player}
         units={effectiveData.units}
         playerStage={effectiveData.playerStage}
@@ -1238,7 +1251,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         }}
         onStageSaved={async (stageText, syncSubchapters) => {
           await savePlayerStage(player, stageText, syncSubchapters);
-          toast(`השלב שלך (${stageText}) נשמר לתמיד בפרופיל!`, "success");
+          toast(`השלב שלך (${stageText}) נשמר בענן בפרופיל!`, "success");
         }}
       />
       <GlossaryDrawerModal open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
@@ -1247,12 +1260,13 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         onClose={() => setChangelogOpen(false)}
         onOpenGuide={() => openGuideAt(0)}
       />
-      <WhatsNewModal346
-        open={whatsNew346Open}
+      <WhatsNewModal349
+        open={whatsNew349Open}
+        onOpenGuide={() => openGuideAt(0)}
         onClose={() => {
-          setWhatsNew346Open(false);
+          setWhatsNew349Open(false);
           try {
-            localStorage.setItem("biohq_seen_3_4_6", "1");
+            localStorage.setItem("biohq_seen_3_4_9", "1");
           } catch {
             // ignore
           }

@@ -49,7 +49,7 @@ export default function SyncStatusBadge({ isOffline, storageMode, onReconnectSyn
     synced: {
       label: "מסונכרן לענן",
       cls: "border-emerald-200/80 bg-emerald-50/70 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300",
-      title: "הנתונים שלך מסונכרנים ב-Supabase (biohq_state)",
+      title: "הנתונים שלך מסונכרנים בענן",
     },
     saving: {
       label: "שומר...",
@@ -64,7 +64,7 @@ export default function SyncStatusBadge({ isOffline, storageMode, onReconnectSyn
     local: {
       label: "שמירה מקומית",
       cls: "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300",
-      title: "פועל במצב מקומי (Supabase לא מוגדר בסביבה זו)",
+      title: "פועל במצב מקומי במכשיר זה",
     },
   };
 

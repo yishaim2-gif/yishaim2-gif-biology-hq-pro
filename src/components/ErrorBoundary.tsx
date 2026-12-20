@@ -42,7 +42,7 @@ export default class ErrorBoundary extends React.Component<ErrorBoundaryProps, E
             נתקלנו בתקלה קטנה ב{this.props.moduleName ? `מסך ${this.props.moduleName}` : "מסך זה"}
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            שאר האפליקציה והנתונים שלך ב-Supabase שמורים ובטוחים. אפשר לנסות לטעון מחדש את הרכיב בלחיצה.
+            שאר האפליקציה והנתונים שלך בענן שמורים ובטוחים. אפשר לנסות לטעון מחדש את הרכיב בלחיצה.
           </p>
           {this.state.message && (
             <p className="mt-2 truncate rounded-xl bg-slate-50 px-3 py-1.5 font-mono text-[10px] text-slate-500 dark:bg-slate-900">

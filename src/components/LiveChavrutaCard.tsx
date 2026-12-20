@@ -1,13 +1,17 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { BookOpen, Clock, Megaphone, Play, RotateCcw, Users, X } from "lucide-react";
+import { BookOpen, Clock, LogOut, Megaphone, Play, RotateCcw, Timer, Users, X } from "lucide-react";
 import { CELL_COURSE_UNIT_LIST } from "@/lib/cell-course-data";
-import type { ChavrutaStatus, LiveRoom } from "@/types/app";
+import type { ChavrutaStatus, LiveRoom, StudySessionState } from "@/types/app";
+import MiniGuideBanner from "./MiniGuideBanner";
 
 interface LiveChavrutaCardProps {
   player: string;
   onInviteSent?: () => void;
+  studySession?: StudySessionState | null;
+  sessionRemainingSec?: number;
+  onStudySessionOp?: (op: "start" | "join" | "leave") => void;
 }
 
 const STATUS_META: Record<ChavrutaStatus, { label: string; cls: string }> = {
@@ -29,7 +33,13 @@ function computePomodoro(startedAtIso?: string, mode: "25-5" | "45-10" = "25-5",
   return { isBreak, display: `${mm}:${ss}`, workMin, breakMin };
 }
 
-export default function LiveChavrutaCard({ player, onInviteSent }: LiveChavrutaCardProps) {
+export default function LiveChavrutaCard({
+  player,
+  onInviteSent,
+  studySession = null,
+  sessionRemainingSec = 0,
+  onStudySessionOp,
+}: LiveChavrutaCardProps) {
   const allSubchapters = useMemo(
     () =>
       CELL_COURSE_UNIT_LIST.flatMap((u) =>
@@ -44,7 +54,7 @@ export default function LiveChavrutaCard({ player, onInviteSent }: LiveChavrutaC
 
   const [rooms, setRooms] = useState<LiveRoom[]>([]);
   const [selectedSub, setSelectedSub] = useState<string>(allSubchapters[0]?.id || "1.1");
-  const [mode, setMode] = useState<"25-5" | "45-10">("25-5");
+  const [mode, setMode] = useState<"25-5" | "45-10" | "silent-20">("25-5");
   const [busy, setBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [inviteMsg, setInviteMsg] = useState("");
@@ -87,7 +97,7 @@ export default function LiveChavrutaCard({ player, onInviteSent }: LiveChavrutaC
           hostName: player,
           unitId: sc?.unitId || 1,
           subchapterId: selectedSub,
-          pomodoroMode: mode,
+          pomodoroMode: mode === "45-10" ? "45-10" : "25-5",
           studyStatus: "reviewing",
           title: `חברותא חיה: ${sc ? sc.label : selectedSub}`,
         }),
@@ -236,55 +246,134 @@ export default function LiveChavrutaCard({ player, onInviteSent }: LiveChavrutaC
     );
   }
 
+  const silentActive = Boolean(studySession?.active && onStudySessionOp);
+  const inSilentSession = Boolean(studySession?.participants?.includes(player));
+  const silentMM = String(Math.floor(sessionRemainingSec / 60)).padStart(2, "0");
+  const silentSS = String(sessionRemainingSec % 60).padStart(2, "0");
+
+  if (silentActive && studySession) {
+    return (
+      <section className="space-y-3 rounded-2xl border border-indigo-200/80 bg-indigo-50/60 p-4 dark:border-indigo-800/60 dark:bg-indigo-950/25">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
+              <Timer className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-black text-slate-900 dark:text-white">
+                טיימר מאוחד • לומדים יחד בשקט
+              </div>
+              <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                משתתפים: {studySession.participants.join(", ")}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 font-mono text-sm font-black text-indigo-700 tabular-nums dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300" dir="ltr">
+              {silentMM}:{silentSS}
+            </span>
+            {!inSilentSession ? (
+              <button
+                type="button"
+                onClick={() => onStudySessionOp?.("join")}
+                className="btn-brand rounded-xl px-3.5 py-1.5 text-xs font-extrabold cursor-pointer"
+              >
+                הצטרף לסשן
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStudySessionOp?.("leave")}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" /> יציאה
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/50">
+    <section className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/50">
+      <MiniGuideBanner
+        storageKey="biohq_guide_chavruta"
+        title="חברותא חיה וחדרי לימוד משותפים"
+        tips={[
+          "טיימר אחד מאוחד: בחרו פומודורו 25/5 או 45/10 סביב תת-פרק מקורס התא, או עברו למצב ״סשן שקט 20 דק׳״ לריכוז משותף.",
+          "בתוך החדר ניתן לסמן סטטוס אישי (שולט בחומר / חוזר / צריך עזרה) ולקרוא לחברים ישירות לצ׳אט הקבוצתי.",
+        ]}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <BookOpen className="h-4 w-4 text-brand" />
-          <h3 className="text-sm font-black text-slate-900 dark:text-white">חברותא חיה (טיימר פומודורו מסונכרן)</h3>
+          <h3 className="text-sm font-black text-slate-900 dark:text-white">חברותא חיה וטיימר משותף</h3>
         </div>
-        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">מתוך 80 תתי-הפרקים של קורס התא</span>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <select
-          value={selectedSub}
-          onChange={(e) => setSelectedSub(e.target.value)}
-          aria-label="בחר תת-פרק לחברותא"
-          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-        >
-          {allSubchapters.map((sc) => (
-            <option key={sc.id} value={sc.id}>
-              {sc.label}
-            </option>
-          ))}
-        </select>
-
         <div className="flex rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-950">
-          {(["25-5", "45-10"] as const).map((m) => (
+          {(
+            [
+              { id: "25-5", label: "פומודורו 25/5" },
+              { id: "45-10", label: "עומק 45/10" },
+              ...(onStudySessionOp ? [{ id: "silent-20" as const, label: "סשן שקט 20 דק׳" }] : []),
+            ] as const
+          ).map((m) => (
             <button
-              key={m}
+              key={m.id}
               type="button"
-              onClick={() => setMode(m)}
-              className={`rounded-lg px-2.5 py-1.5 text-xs font-extrabold cursor-pointer ${
-                mode === m ? "bg-emerald-600 text-white" : "text-slate-600 dark:text-slate-300"
+              onClick={() => setMode(m.id)}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                mode === m.id ? "bg-emerald-600 text-white" : "text-slate-600 dark:text-slate-300"
               }`}
             >
-              {m === "25-5" ? "25 / 5" : "45 / 10"}
+              {m.label}
             </button>
           ))}
         </div>
-
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void createChavruta()}
-          className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black cursor-pointer"
-        >
-          <Play className="h-3.5 w-3.5 fill-current" />
-          <span>פתח חדר חברותא</span>
-        </button>
       </div>
+
+      {mode === "silent-20" && onStudySessionOp ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/50 px-3.5 py-2.5 dark:border-indigo-800/60 dark:bg-indigo-950/20">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
+            <Timer className="h-4 w-4 text-indigo-600" />
+            <span>20 דקות ריכוז שקט משותפות לכל החברותא ללא הסחות דעת.</span>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onStudySessionOp("start")}
+            className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black cursor-pointer"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            <span>התחל סשן שקט (20 דק׳)</span>
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedSub}
+            onChange={(e) => setSelectedSub(e.target.value)}
+            aria-label="בחר תת-פרק לחברותא"
+            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          >
+            {allSubchapters.map((sc) => (
+              <option key={sc.id} value={sc.id}>
+                {sc.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void createChavruta()}
+            className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black cursor-pointer"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            <span>פתח חדר חברותא</span>
+          </button>
+        </div>
+      )}
     </section>
   );
 }

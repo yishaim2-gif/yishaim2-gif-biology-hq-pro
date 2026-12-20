@@ -6,19 +6,20 @@ import {
   ArrowRight,
   BookOpenText,
   BrainCircuit,
+  CalendarCheck,
   CheckCircle2,
   Compass,
-  Cpu,
-  Home,
-  KeyRound,
+  FlaskConical,
+  Keyboard,
   Loader2,
+  Lock,
   LogIn,
   MapPin,
-  MessageSquareCode,
-  MessagesSquare,
   Save,
   Settings,
+  ShieldCheck,
   Sparkles,
+  Users,
   X,
 } from "lucide-react";
 import { getAiEngine, isPuterSignedIn, puterSignIn } from "@/lib/ai-client";
@@ -26,16 +27,19 @@ import type { PlayerStageEntry } from "@/types/app";
 import StagePickerInput, { StageUnitRef } from "./StagePickerInput";
 
 const STEP_TABS = [
-  { id: 0, shortLabel: "1. איך מתמצאים", icon: Compass },
-  { id: 1, shortLabel: "2. מה זה ה-AI?", icon: Sparkles },
-  { id: 2, shortLabel: "3. איך מתחברים ל-AI", icon: LogIn },
-  { id: 3, shortLabel: "4. השלב האישי שלך", icon: MapPin },
+  { id: 0, shortLabel: "1. ברוכים הבאים", icon: Compass },
+  { id: 1, shortLabel: "2. מסלול העבודה", icon: CalendarCheck },
+  { id: 2, shortLabel: "3. סיכומים ומעבדה", icon: BookOpenText },
+  { id: 3, shortLabel: "4. חברותא חיה", icon: Users },
+  { id: 4, shortLabel: "5. בגרות ו-AI", icon: BrainCircuit },
+  { id: 5, shortLabel: "6. SM-2 וקיצורים", icon: Keyboard },
 ] as const;
 
 interface WelcomeTourModalProps {
   open: boolean;
   initialStep?: number;
   onClose: () => void;
+  onOpenShortcuts?: () => void;
   player: string;
   units: StageUnitRef[];
   playerStage: PlayerStageEntry | null;
@@ -49,6 +53,7 @@ export default function WelcomeTourModal({
   open,
   initialStep = 0,
   onClose,
+  onOpenShortcuts,
   player,
   units,
   playerStage,
@@ -57,7 +62,7 @@ export default function WelcomeTourModal({
   onAiConnected,
   onStageSaved,
 }: WelcomeTourModalProps) {
-  const [step, setStep] = useState(initialStep);
+  const [step, setStep] = useState(Math.min(5, Math.max(0, initialStep)));
   const [connectingPuter, setConnectingPuter] = useState(false);
   const [puterConnectedNow, setPuterConnectedNow] = useState(false);
   const [connectMessage, setConnectMessage] = useState("");
@@ -69,7 +74,7 @@ export default function WelcomeTourModal({
 
   useEffect(() => {
     if (!open) return;
-    setStep(initialStep);
+    setStep(Math.min(5, Math.max(0, initialStep)));
     setConnectMessage("");
     setStageFeedback("");
     setStageDraft(playerStage?.stageText || "");
@@ -83,6 +88,7 @@ export default function WelcomeTourModal({
 
   const isAiReady = aiStatus === "ready" || puterConnectedNow;
   const activeEngine = getAiEngine();
+  const isLast = step === STEP_TABS.length - 1;
 
   const handleConnectPuter = async () => {
     setConnectingPuter(true);
@@ -111,7 +117,7 @@ export default function WelcomeTourModal({
     setStageFeedback("");
     try {
       await onStageSaved(cleaned, syncSubchapters);
-      setStageFeedback(`השלב "${cleaned}" נשמר לתמיד בפרופיל של ${player}!`);
+      setStageFeedback(`השלב "${cleaned}" נשמר בענן בפרופיל של ${player}!`);
     } catch (err) {
       setStageFeedback(err instanceof Error ? err.message : "שגיאה בשמירת השלב.");
     } finally {
@@ -121,7 +127,10 @@ export default function WelcomeTourModal({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="מדריך התמצאות — מפקדת הביולוגיה PRO"
+      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-xs sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -135,24 +144,39 @@ export default function WelcomeTourModal({
           <div className="flex items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-brand-soft px-3 py-1 text-[11px] font-extrabold text-brand tabular-nums">
-                מדריך התחלה מהיר • {step + 1} / {STEP_TABS.length}
+                מדריך המפקדה • שלב {step + 1} מתוך {STEP_TABS.length}
               </span>
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                שלום {player} 👋
+                שלום {player}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              aria-label="סגור מדריך"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              {onOpenShortcuts && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenShortcuts();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:border-brand hover:text-brand dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
+                >
+                  <Keyboard className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">קיצורים</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="סגור מדריך"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
-          {/* Clickable Step Tabs */}
-          <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          {/* Clickable 6 Step Tabs */}
+          <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
             {STEP_TABS.map((t) => {
               const TabIcon = t.icon;
               const active = step === t.id;
@@ -161,10 +185,12 @@ export default function WelcomeTourModal({
                   key={t.id}
                   type="button"
                   onClick={() => setStep(t.id)}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-extrabold transition cursor-pointer ${
+                  className={`flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[10px] font-extrabold transition cursor-pointer ${
                     active
                       ? "btn-brand shadow-xs"
-                      : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300"
+                      : step > t.id
+                        ? "border border-emerald-200 bg-emerald-50/70 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300"
+                        : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300"
                   }`}
                 >
                   <TabIcon className="h-3.5 w-3.5 shrink-0" />
@@ -177,238 +203,62 @@ export default function WelcomeTourModal({
 
         {/* Scrollable Step Body */}
         <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
-          {/* STEP 1: HOW TO NAVIGATE */}
+          {/* STEP 1: Welcome, Profile & Personal PIN */}
           {step === 0 && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-black text-slate-900 dark:text-white">
-                  איך מתמצאים במפקדת הביולוגיה?
-                </h3>
+                <h2 className="text-lg font-black text-slate-900 dark:text-white">
+                  ברוכים הבאים למפקדת הביולוגיה PRO (v3.4.9)
+                </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                  האפליקציה מחולקת ל-5 לשוניות פשוטות בתפריט הצד (או בתחתית המסך בנייד). הנה מה שתמצא/י בכל אחת:
+                  המערכת האישית והקבוצתית שלנו להכנה לבגרות 5 יח״ל בביולוגיה (שאלון 043381 + קורס התא בקמפוס IL) — מסונכרנת אוטומטית בענן בין כל המכשירים.
                 </p>
               </div>
 
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {[
-                  {
-                    icon: Home,
-                    title: "ראשי ומסלול לימוד",
-                    desc: "השלב האישי שלך ('המשימה שלך עכשיו'), 4 קורסי הבגרות ותתי-הפרקים, לוח הזמנים השבועי וכפתור 'למדתי היום ← בוחן מיידי'.",
-                  },
-                  {
-                    icon: BrainCircuit,
-                    title: "תרגול, בגרויות ומתכונות",
-                    desc: "שאלות אמריקאיות עם הדגשת מילות מוקש ('רק', 'אינו'), בנק שגיאות אישי, כרטיסיות מושגים, שאלות פתוחות ושאלוני בגרות במסך מפוצל.",
-                  },
-                  {
-                    icon: BookOpenText,
-                    title: "ספריית סיכומים",
-                    desc: "כל הסיכומים ודפי החזרה של המגמה מסודרים לפי יחידות — כולל אפשרות להפוך סיכום לשאלות תרגול.",
-                  },
-                  {
-                    icon: MessageSquareCode,
-                    title: "מורה AI ומעבדות",
-                    desc: "מורה פרטי לביולוגיה 5 יח״ל (אפשר להדביק צילומי מסך ב-Ctrl+V!) + סימולטור מעבדות (אוסמוזה, אנזימים ופוטוסינתזה).",
-                  },
-                  {
-                    icon: MessagesSquare,
-                    title: "צ׳אט המגמה ומובילים",
-                    desc: "צ׳אט משותף לחברים לשאלות ושיתוף תרגילים, חדרי תרגול לייב וטבלת שיאים.",
-                  },
-                ].map((item) => {
-                  const NavIcon = item.icon;
-                  return (
-                    <div
-                      key={item.title}
-                      className="flex items-start gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-[#172338]"
-                    >
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                        <NavIcon className="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-black text-slate-900 dark:text-white">{item.title}</div>
-                        <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                          {item.desc}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-700 dark:bg-[#172338]">
+                  <div className="flex items-center gap-2 text-xs font-black text-brand">
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>בחירת פרופיל אישי</span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                    לכל חבר בקבוצה פרופיל נפרד עם שלב שמור, רצף ימי לימוד, כרטיסיות SM-2 והיסטוריית שיחות AI. ניתן להחליף פרופיל דרך תפריט השם בכותרת העליונה.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-3.5 dark:border-amber-800/50 dark:bg-amber-950/25">
+                  <div className="flex items-center gap-2 text-xs font-black text-amber-800 dark:text-amber-300">
+                    <Lock className="h-4 w-4" />
+                    <span>הגנה בקוד PIN אישי</span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-amber-950/85 dark:text-amber-100/85">
+                    בחרו קוד אישי בן 4–6 ספרות — הוא נשמר מגובב (SHA-256) בענן. לאחר שמוגדר קוד, אי אפשר לעבור לפרופיל שלכם בלי להזין אותו (והמנהל יכול לאפס אם שכחתם).
+                  </p>
+                </div>
               </div>
 
-              <div className="rounded-2xl border border-teal-200 bg-brand-soft px-4 py-3 text-xs text-slate-800 dark:border-teal-800/70 dark:text-slate-100">
-                <strong className="text-brand">כלים מהירים שזמינים תמיד:</strong>{" "}
-                חיפוש גלובלי (<kbd className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold dark:bg-slate-800">Ctrl+K</kbd>),
-                מילון מושגי בגרות ומפענח גרפים בצד, פנקס טיוטה צף למטה משמאל, וכפתור <strong>?</strong> למעלה לפתיחת המדריך שוב בכל זמן.
+              <div className="rounded-2xl border border-brand/25 bg-brand-soft p-3 text-xs font-bold text-brand">
+                טיפ: אפשר לפתוח את המדריך הזה בכל רגע מכפתור סימן השאלה <strong>?</strong> בסרגל העליון.
               </div>
             </div>
           )}
 
-          {/* STEP 2: WHAT IS THE AI? */}
+          {/* STEP 2: Personal Study Path & Stage Picker */}
           {step === 1 && (
             <div className="space-y-4">
               <div>
-                <h3 className="text-lg font-black text-slate-900 dark:text-white">
-                  מה זה ה-AI באפליקציה ואיך הוא עוזר לך?
-                </h3>
+                <h2 className="text-lg font-black text-slate-900 dark:text-white">
+                  מסלול העבודה האישי שלי (יעד ר״ח אדר א)
+                </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                  ה-AI הוא <strong>מורה פרטי חכם לביולוגיה 5 יח״ל (שאלון 043381)</strong> שמשולב בתוך האפליקציה ומותאם במיוחד לסגנון שאלות הבגרות ומילות המוקש.
+                  המערכת בונה לוח עבודה פרופורציונלי לפי השעות הקבועות שלך (יום ג׳ 2 שע׳, יום ד׳ 1 שע׳, יום ה׳ 1 שע׳ — ניתנות לעריכה). כל שינוי בשלב או סימון ״בוצע״ מסתנכרן מיד לכל 80 תתי-הפרקים ולטבלת הקבוצה.
                 </p>
               </div>
 
-              <div className="space-y-2.5">
-                {[
-                  {
-                    emoji: "🩺",
-                    title: "מורה פרטי 24/7 + ניתוח צילומי מסך",
-                    body: "נתקעת בשאלה או בגרף? פשוט לוחצים Ctrl+V (הדבקת צילום מסך) בלשונית 'מורה AI' והוא מסביר שלב-אחר-שלב בלי רק לזרוק תשובה.",
-                  },
-                  {
-                    emoji: "🔬",
-                    title: "בודק רנטגן לשאלות פתוחות",
-                    body: "כותבים תשובה פתוחה בבגרות — וה-AI מפרק ובודק אותה לפי נוסחת משרד החינוך: גורם ➔ מנגנון ➔ תוצאה, ונותן ניקוד והערות לשיפור.",
-                  },
-                  {
-                    emoji: "📄",
-                    title: "פיצוח שאלוני בגרות וסיכומים",
-                    body: "בעמדת הבגרויות ה-AI מזהה שאלות מתוך השאלון ומסביר כל סעיף. בספריית הסיכומים הוא הופך קבצים שהעליתם לשאלות תרגול.",
-                  },
-                  {
-                    emoji: "⚡",
-                    title: "בוחן מיידי ולו״ז אישי",
-                    body: "בלחיצה על 'למדתי היום ← בוחן מיידי' ה-AI בונה לך בוחן ממוקד על מה שסיכמת היום (ואם אין AI זמין — האפליקציה עובדת גם מהמאגר המובנה!).",
-                  },
-                ].map((card) => (
-                  <div
-                    key={card.title}
-                    className="flex items-start gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-[#172338]"
-                  >
-                    <span className="text-xl leading-none">{card.emoji}</span>
-                    <div>
-                      <div className="text-xs font-black text-slate-900 dark:text-white">{card.title}</div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                        {card.body}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* STEP 3: HOW TO CONNECT TO AI */}
-          {step === 2 && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-lg font-black text-slate-900 dark:text-white">
-                    איך מתחברים ל-AI? (בקליק אחד, חינם!)
-                  </h3>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    לא צריך לשלם ולא צריך להסתבך — הדרך המומלצת לוקחת 10 שניות ונשמרת אוטומטית.
-                  </p>
+              <form onSubmit={(e) => void handleSaveStage(e)} className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-700 dark:bg-[#172338]">
+                <div className="mb-2 flex items-center gap-1.5 text-xs font-black text-brand">
+                  <MapPin className="h-4 w-4" />
+                  <span>באיזה שלב אתה כרגע? (נשמר בענן)</span>
                 </div>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold ${
-                    isAiReady
-                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                      : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                  }`}
-                >
-                  <span className={`h-2 w-2 rounded-full ${isAiReady ? "bg-emerald-500" : "bg-amber-500"}`} />
-                  {isAiReady ? "מחובר ומוכן!" : "ממתין להפעלה"}
-                </span>
-              </div>
-
-              {/* Option 1: Puter (Recommended 1-click free) */}
-              <div className="rounded-2xl border-2 border-brand bg-brand-soft/60 p-4 dark:bg-[#14253a]">
-                <div className="flex items-center gap-2 text-sm font-black text-brand">
-                  <Sparkles className="h-4 w-4" />
-                  <span>אפשרות 1 (מומלצת): חיבור חינמי בקליק אחד דרך Puter — בלי מפתח API</span>
-                </div>
-                <ol className="mt-2.5 list-decimal space-y-1.5 pr-5 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-                  <li>
-                    לוחצים על הכפתור הירוק <strong>&quot;הפעל AI חינמי עכשיו&quot;</strong> כאן למטה (או בכל מסך שמופיע בו כפתור ה-AI).
-                  </li>
-                  <li>
-                    נפתח חלון התחברות קצר של <strong>Puter</strong> — לוחצים <strong>Continue / Sign in</strong> (חינם לגמרי, אפשר עם Google).
-                  </li>
-                  <li>
-                    החלון נסגר אוטומטית והנקודה ליד <strong>&quot;הגדרות מנוע AI&quot;</strong> בצד הופכת לירוקה 🟢 — ומאז החיבור נשמר אצלך!
-                  </li>
-                </ol>
-
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {isAiReady && activeEngine === "puter" ? (
-                    <div className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white">
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>מנוע ה-AI החינמי כבר מחובר אצלך!</span>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={connectingPuter}
-                      onClick={() => void handleConnectPuter()}
-                      className="btn-brand inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold shadow-sm disabled:opacity-60 cursor-pointer"
-                    >
-                      {connectingPuter ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
-                      <span>הפעל AI חינמי עכשיו בקליק (Puter)</span>
-                    </button>
-                  )}
-                </div>
-
-                {connectMessage && (
-                  <p className="mt-2 text-xs font-bold text-slate-700 dark:text-slate-200">{connectMessage}</p>
-                )}
-              </div>
-
-              {/* Option 2: Groq / Gemini personal key */}
-              <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-[#172338]">
-                <div className="flex items-center gap-2 text-xs font-black text-slate-800 dark:text-white">
-                  <KeyRound className="h-4 w-4 text-brand" />
-                  <span>אפשרות 2 (למתקדמים): חיבור מפתח אישי חינמי של Groq או Google Gemini</span>
-                </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  אם מעדיפים מהירות שיא (Groq) או מודל Google Gemini אישי, לוחצים על <strong>&quot;הגדרות מנוע AI&quot;</strong> בתחתית תפריט הצד, בוחרים מנוע ומדביקים מפתח אישי (נשמר אצלך במכשיר בלבד).
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenSettings();
-                  }}
-                  className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-extrabold text-slate-700 hover:border-brand hover:text-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
-                >
-                  <Settings className="h-3.5 w-3.5" />
-                  <span>פתח הגדרות מנוע AI</span>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                <Cpu className="h-3.5 w-3.5 shrink-0 text-brand" />
-                <span>טיפ: אפשר להתחיל ללמוד ולתרגל גם בלי לחבר AI מיד — וכל תרגול והתקדמות נשמרים כרגיל.</span>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 4: PERMANENT PERSONAL STAGE */}
-          {step === 3 && (
-            <div className="space-y-4">
-              <div>
-                <h3 className="text-lg font-black text-slate-900 dark:text-white">
-                  באיזה שלב את/ה נמצא/ת עכשיו? (נשמר לתמיד!)
-                </h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                  הקלד/י את מספר תת-הפרק שבו את/ה עומד/ת (לדוג׳ <strong className="font-mono text-brand">3.4</strong>) או כל שלב חופשי אחר.
-                  השלב נשמר לצמיתות תחת הפרופיל של <strong>{player}</strong>, ויוצג לך תמיד במסך הבית.
-                </p>
-              </div>
-
-              <form
-                onSubmit={(e) => void handleSaveStage(e)}
-                className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-[#172338]"
-              >
                 <StagePickerInput
                   inputId="tour-stage-input"
                   value={stageDraft}
@@ -418,82 +268,249 @@ export default function WelcomeTourModal({
                   onSyncSubchaptersChange={setSyncSubchapters}
                   savedStage={playerStage}
                 />
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    תמיד אפשר לעדכן שוב בלחיצה על תג השלב במסך הבית.
-                  </span>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  {stageFeedback ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{stageFeedback}</span>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">לדוגמה: הקלד 3.4 ולחץ שמור</span>
+                  )}
                   <button
                     type="submit"
                     disabled={savingStage || !stageDraft.trim()}
                     className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold disabled:opacity-50 cursor-pointer"
                   >
                     {savingStage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                    <span>שמור שלב לתמיד</span>
+                    <span>שמור שלב בענן</span>
                   </button>
                 </div>
-
-                {stageFeedback && (
-                  <div className="flex items-center gap-1.5 rounded-xl bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    <span>{stageFeedback}</span>
-                  </div>
-                )}
               </form>
+            </div>
+          )}
 
-              <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-300">
-                <strong className="text-slate-900 dark:text-white">מוכנים לצאת לדרך!</strong>{" "}
-                ניתן לפתוח מחדש את המדריך הזה בכל רגע דרך כפתור <strong>&quot;מדריך התחלה ו-AI&quot;</strong> בתפריט הפרופיל או דרך <strong>?</strong> בראש המסך.
+          {/* STEP 3: Summaries, Labs & Comparison Tables */}
+          {step === 2 && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-lg font-black text-slate-900 dark:text-white">
+                  סיכומים, מעבדה וטבלאות השוואה
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  כל החומר הרשמי של קורס התא (12 יחידות ו-80 תתי-פרקים) במקום אחד — מנוסח חד ומדויק לבגרות 043381.
+                </p>
               </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-700 dark:bg-[#172338]">
+                  <BookOpenText className="h-5 w-5 text-brand" />
+                  <div className="mt-2 text-xs font-black">80 תתי-פרקים</div>
+                  <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    נפתחים אוטומטית על השלב השמור שלך עם זרקורי בגרות וניסויי מפתח.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-700 dark:bg-[#172338]">
+                  <FlaskConical className="h-5 w-5 text-emerald-600" />
+                  <div className="mt-2 text-xs font-black">6 ניסויי ליבה</div>
+                  <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    גרפי SVG אינטראקטיביים (עמילאז, אוסמוזה, שמרים, אלודאה ועוד) עם שכבת רנטגן גרף.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 dark:border-slate-700 dark:bg-[#172338]">
+                  <CheckCircle2 className="h-5 w-5 text-amber-600" />
+                  <div className="mt-2 text-xs font-black">8 טבלאות השוואה</div>
+                  <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    מיטוזה מול מיוזה, אירובי מול תסיסה, DNA מול RNA ועוד — כולל מצב ״בחן את עצמך״.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4: Live Chavruta & Study Rooms */}
+          {step === 3 && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-lg font-black text-slate-900 dark:text-white">
+                  חברותא חיה וחדרי לימוד משותפים
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  לומדים יחד גם מרחוק: לשונית הצ׳אט מאחדת חדר חברותא עם טיימר מסונכרן, צ׳אט קבוצתי וסטטוס התקדמות בזמן אמת.
+                </p>
+              </div>
+              <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-200">
+                <li className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-[#172338]">
+                  <strong>טיימר אחד מאוחד:</strong> בחר מצב בלחיצה — חברותא פומודורו 25/5, עומק 45/10, או סשן שקט של 20 דקות.
+                </li>
+                <li className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-[#172338]">
+                  <strong>סטטוס ושיתוף שאלות:</strong> סמן ״שולט בחומר״, ״חוזר על החומר״ או ״צריך עזרה״, ושתף שאלה מהתרגול ישירות לצ׳אט (בלי לחשוף את התשובה!).
+                </li>
+                <li className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-[#172338]">
+                  <strong>טבלת מובילים ויעד שבועי:</strong> עקוב אחר ההתקדמות הקבוצתית ופרגן לחברים ב״יישר כוח״.
+                </li>
+              </ul>
+            </div>
+          )}
+
+          {/* STEP 5: Bagrut 043381 Simulator, Traps, X-Ray & AI Tutor */}
+          {step === 4 && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-lg font-black text-slate-900 dark:text-white">
+                  סימולטור בגרות 043381, מלכודות, X-Ray ומורה AI
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  תרגול מכוון בדיוק למבנה הבגרות הרשמי: חלק א׳ (32 נק׳), חלק ב׳ (35 נק׳), חלק ג׳ אנסין (18 נק׳) וחלק ד׳ העמקה (15 נק׳).
+                </p>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2 text-xs">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-700 dark:bg-[#172338]">
+                  <strong>מלכודות בגרות + בודק X-Ray</strong>
+                  <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    59 מוקשים קלאסיים מול ניסוח מחוון מדויק, וסרגל מנחה גורם ← מנגנון ← תוצאה עם רמז מושגים חי.
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-700 dark:bg-[#172338]">
+                  <strong>מורה AI עם היסטוריה בענן</strong>
+                  <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    עונה לפי חומר קמפוס IL, מקבל צילומי מסך (Ctrl+V), ושומר את כל השיחות שלך בענן להמשך מכל מכשיר.
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-brand/30 bg-brand-soft p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-brand">
+                    <Sparkles className="h-4 w-4" />
+                    <span>
+                      {isAiReady
+                        ? `מנוע AI מחובר ומוכן (${activeEngine === "puter" ? "Puter חינמי" : activeEngine})`
+                        : "חיבור מהיר בחינם למורה ה-AI (ללא מפתח API):"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {!isAiReady && (
+                      <button
+                        type="button"
+                        disabled={connectingPuter}
+                        onClick={() => void handleConnectPuter()}
+                        className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-black disabled:opacity-50 cursor-pointer"
+                      >
+                        {connectingPuter ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />}
+                        <span>התחבר בחינם</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenSettings();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                    >
+                      <Settings className="h-3.5 w-3.5" />
+                      <span>הגדרות</span>
+                    </button>
+                  </div>
+                </div>
+                {connectMessage && (
+                  <p className="mt-2 text-[11px] font-bold text-slate-700 dark:text-slate-200">{connectMessage}</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 6: SM-2 Flashcards, Weak Spot Radar & Shortcuts */}
+          {step === 5 && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-lg font-black text-slate-900 dark:text-white">
+                  כרטיסיות SM-2, רדאר חולשות וקיצורי מקלדת
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  המערכת מתזמנת לך חזרה מרווחת חכמה (שכחתי / קשה / טוב / קל) ומזהה אוטומטית אילו יחידות דורשות חיזוק.
+                </p>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2 text-xs">
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-[#172338]">
+                  <span className="font-bold">חיפוש מהיר בכל החומר</span>
+                  <kbd className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-black shadow-2xs dark:bg-slate-800" dir="ltr">Ctrl+K</kbd>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-[#172338]">
+                  <span className="font-bold">מצב מיקוד (ללא הסחות)</span>
+                  <kbd className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-black shadow-2xs dark:bg-slate-800" dir="ltr">F</kbd>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-[#172338]">
+                  <span className="font-bold">פתיחת מדריך וקיצורים</span>
+                  <kbd className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-black shadow-2xs dark:bg-slate-800" dir="ltr">?</kbd>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-[#172338]">
+                  <span className="font-bold">תשובה מהירה / היפוך</span>
+                  <kbd className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-black shadow-2xs dark:bg-slate-800" dir="ltr">1–4 / Space</kbd>
+                </div>
+              </div>
+
+              {onOpenShortcuts && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenShortcuts();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-brand/40 bg-brand-soft px-3.5 py-2 text-xs font-extrabold text-brand hover:opacity-90 cursor-pointer"
+                >
+                  <Keyboard className="h-4 w-4" />
+                  <span>צפה ברשימת קיצורי המקלדת המלאה</span>
+                </button>
+              )}
             </div>
           )}
         </div>
 
-        {/* Footer Controls */}
-        <div className="flex items-center justify-between gap-2 border-t border-slate-200/80 px-5 py-3.5 dark:border-slate-800">
+        {/* Footer Navigation: Skip / Prev / Next / Finish */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-5 py-3 dark:border-slate-800 dark:bg-[#0e1726]">
           <button
             type="button"
-            disabled={step === 0}
-            onClick={() => setStep((s) => Math.max(0, s - 1))}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 disabled:opacity-35 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+            onClick={onClose}
+            className="rounded-xl px-3 py-2 text-xs font-bold text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
           >
-            <ArrowRight className="h-3.5 w-3.5" />
-            <span>הקודם</span>
+            דלג וסגור
           </button>
 
-          <div className="flex gap-1.5">
-            {STEP_TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                aria-label={t.shortLabel}
-                onClick={() => setStep(t.id)}
-                className={`h-2 rounded-full transition-all cursor-pointer ${
-                  t.id === step ? "w-6 progress-brand" : "w-2 bg-slate-300 dark:bg-slate-700"
-                }`}
-              />
-            ))}
-          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={step === 0}
+              onClick={() => setStep((s) => Math.max(0, s - 1))}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+              <span>הקודם</span>
+            </button>
 
-          {step < STEP_TABS.length - 1 ? (
-            <button
-              type="button"
-              onClick={() => setStep((s) => s + 1)}
-              className="btn-brand inline-flex items-center gap-1 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer"
-            >
-              <span>הבא</span>
-              <ArrowLeft className="h-3.5 w-3.5" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onClose}
-              className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>בואו נתחיל!</span>
-            </button>
-          )}
+            {isLast ? (
+              <button
+                type="button"
+                onClick={onClose}
+                className="btn-gold inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-black cursor-pointer"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>סיום ויציאה לדרך</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setStep((s) => Math.min(STEP_TABS.length - 1, s + 1))}
+                className="btn-brand inline-flex items-center gap-1 rounded-xl px-5 py-2 text-xs font-black cursor-pointer"
+              >
+                <span>הבא</span>
+                <ArrowLeft className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

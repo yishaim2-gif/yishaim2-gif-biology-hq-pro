@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarCheck,
+  Check,
   ChevronDown,
   ChevronUp,
   Gauge,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/study-path";
 import { emitProgressChanged, PROGRESS_CHANGED_EVENT } from "@/lib/progress";
 import type { PlayerStageEntry } from "@/types/app";
+import MiniGuideBanner from "./MiniGuideBanner";
 
 interface MyStudyPathModuleProps {
   player: string;
@@ -39,6 +41,7 @@ export default function MyStudyPathModule({
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cloudSavedMsg, setCloudSavedMsg] = useState("");
   const [draftCfg, setDraftCfg] = useState<StudyPathConfig>(DEFAULT_STUDY_PATH_CONFIG);
 
   const loadPlan = useCallback(async () => {
@@ -90,6 +93,11 @@ export default function MyStudyPathModule({
     );
   }, [plan, pace, doneSet]);
 
+  const flashCloudSaved = (msg = "נשמר בענן") => {
+    setCloudSavedMsg(msg);
+    window.setTimeout(() => setCloudSavedMsg(""), 2500);
+  };
+
   const toggleItem = async (itemId: string, nextDone: boolean) => {
     if (!plan) return;
     // Optimistic update
@@ -100,11 +108,12 @@ export default function MyStudyPathModule({
       else set.delete(itemId);
       return { ...prev, doneIds: Array.from(set) };
     });
-    await fetch("/api/study-plan", {
+    const res = await fetch("/api/study-plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "toggle_item", playerName: player, itemId, done: nextDone }),
     });
+    if (res.ok) flashCloudSaved("נשמר בענן");
     emitProgressChanged({ player, reason: "study_plan_self" });
   };
 
@@ -126,6 +135,7 @@ export default function MyStudyPathModule({
           setPlan(json.plan);
           setDraftCfg(json.plan.config);
           setSettingsOpen(false);
+          flashCloudSaved(action === "save_config" ? "היעד והשעות נשמרו בענן" : "חושב מחדש ונשמר בענן");
           emitProgressChanged({ player, reason: "study_plan_self" });
         }
       }
@@ -147,6 +157,15 @@ export default function MyStudyPathModule({
 
   return (
     <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
+      <MiniGuideBanner
+        storageKey="biohq_guide_studypath"
+        title="מסלול העבודה האישי עד ר״ח אדר א"
+        tips={[
+          "הלוח מתחיל אוטומטית מהשלב השמור שלך ומחלק את שאלות קמפוס IL (יחידות 3–12) פרופורציונלית לפי ימי ג׳, ד׳ וה׳.",
+          "לחצו ״יעד ושעות״ כדי לעדכן את תאריך היעד או שעות הלימוד, ו״חשב מחדש מהיום״ בכל פעם שהקצב משתנה.",
+          "סימון ״בוצע״ בכל המטלות של תת-פרק מסנכרן אוטומטית את האחוז הכולל שלך בכותרת, במסך הבית ובטבלת הקבוצה.",
+        ]}
+      />
       {/* Always-visible "המטלה שלי להיום" Card Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -159,6 +178,12 @@ export default function MyStudyPathModule({
               <Gauge className="h-3 w-3" />
               <span>{paceMeta.label}</span>
             </span>
+            {cloudSavedMsg && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                <Check className="h-3 w-3" />
+                <span>{cloudSavedMsg}</span>
+              </span>
+            )}
           </div>
           {todaySession && (
             <p className="mt-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">

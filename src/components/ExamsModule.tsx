@@ -559,7 +559,7 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
                 setShowImportText(false);
                 setImportText("");
                 setImportTitle("");
-                setBanner({ type: "ok", text: `השאלון "${json.exam?.title || ""}" יובא ונשמר בענן (biohq_state) לכל הקבוצה!` });
+                setBanner({ type: "ok", text: `השאלון "${json.exam?.title || ""}" יובא ונשמר בענן לכל הקבוצה!` });
                 await load();
               } catch (err) {
                 setBanner({ type: "err", text: err instanceof Error ? err.message : "שגיאה בייבוא." });

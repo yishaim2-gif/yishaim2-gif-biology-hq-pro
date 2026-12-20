@@ -282,7 +282,7 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
       const parsed = JSON.parse(await file.text());
       const ok = await confirm({
         title: "שחזור גיבוי JSON מלא",
-        message: "לשחזר את כל הנתונים מהקובץ לענן (biohq_state)? פעולה זו דורסת את המצב הנוכחי.",
+        message: "לשחזר את כל הנתונים מהקובץ לענן? פעולה זו דורסת את המצב הנוכחי.",
         confirmLabel: "שחזר גיבוי",
         danger: true,
       });

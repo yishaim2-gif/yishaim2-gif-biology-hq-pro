@@ -97,7 +97,7 @@ export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
           </div>
           <h3 className="mt-3 text-xl font-black text-slate-900 dark:text-white">סיימת בזק 5 מוקשים!</h3>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            הפנמת <strong className="text-emerald-600 tabular-nums">{blitzMastered}/5</strong> מוקשי בגרות — נשמר אוטומטית ב-Supabase.
+            הפנמת <strong className="text-emerald-600 tabular-nums">{blitzMastered}/5</strong> מוקשי בגרות — נשמר אוטומטית בענן.
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <button
@@ -203,7 +203,7 @@ export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
               <span>מרכז מוקשי בגרות ({ALL_BAGRUT_TRAPS.length} מוקשים)</span>
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              טעות נפוצה מול ניסוח מחוון מדויק מתוך קורס התא — הסימון &ldquo;הפנמתי&rdquo; נשמר ב-Supabase (biohq_state).
+              טעות נפוצה מול ניסוח מחוון מדויק מתוך קורס התא — הסימון &ldquo;הפנמתי&rdquo; נשמר בענן.
             </p>
           </div>
           <button

@@ -6,7 +6,7 @@ import { getDailyBagrutTip } from "@/lib/daily-tip";
 
 interface Props {
   percent: number;
-  stageLabel: string;
+  stageLabel?: string;
   doneCount: number;
   totalCount: number;
   streakDays: number;
@@ -17,7 +17,6 @@ interface Props {
 /** Opening card extras: progress ring (by playerStage, of 80 cell subchapters), continue CTA, streak badge, daily Bagrut tip. */
 export default function HeroProgressAndTip({
   percent,
-  stageLabel,
   doneCount,
   totalCount,
   streakDays,
@@ -55,8 +54,8 @@ export default function HeroProgressAndTip({
         </div>
         <div className="space-y-1 text-xs">
           <div className="font-extrabold text-white">קורס התא</div>
-          <div className="text-white/80">
-            {stageLabel ? `בשלב ${stageLabel}` : "בחר/י שלב"} • {doneCount}/{totalCount} תתי-פרקים
+          <div className="text-white/80 tabular-nums">
+            {doneCount}/{totalCount} תתי-פרקים הושלמו
           </div>
           <span className="inline-flex items-center gap-1 rounded-full bg-[color:var(--gold-400)]/20 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-100 tabular-nums">
             🔥 רצף {streakDays} {streakDays === 1 ? "יום" : "ימי לימוד"}

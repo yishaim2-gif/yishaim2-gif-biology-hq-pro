@@ -49,19 +49,42 @@ function formatFormulaText(str: string): React.ReactNode {
     .replace(/\bCl-\b/g, "Cl⁻")
     .replace(/\bCa2\+\b/g, "Ca²⁺");
 
+  // Isolate full chemical equations (e.g. cellular respiration & photosynthesis) in LTR first
+  const EQ_RX =
+    /((?:6\s*CO₂\s*\+\s*6\s*H₂O(?:\s*\+\s*[^\n.,;←→]+)?\s*[←→]\s*C₆H₁₂O₆\s*\+\s*6\s*O₂|C₆H₁₂O₆\s*\+\s*6\s*O₂\s*[←→]\s*6\s*CO₂\s*\+\s*6\s*H₂O(?:\s*\+\s*[^\n.,;←→]+)?))/g;
+
   const LTR_RX =
     /((?:H₂O|CO₂|O₂|N₂|C₆H₁₂O₆|Na⁺|K⁺|Ca²⁺|Cl⁻|ATP|ADP|DNA|RNA|mRNA|tRNA|pH|\d+(?:[.,]\d+)?°C))/g;
 
-  const chunks = withSubscripts.split(LTR_RX);
-  return chunks.map((chunk, idx) =>
-    LTR_RX.test(chunk) ? (
-      <span key={idx} dir="ltr" className="mx-0.5 inline-block font-semibold tracking-tight">
-        {chunk}
-      </span>
-    ) : (
-      <React.Fragment key={idx}>{chunk}</React.Fragment>
-    )
-  );
+  const eqChunks = withSubscripts.split(EQ_RX);
+  return eqChunks.map((eqChunk, eqIdx) => {
+    if (eqIdx % 2 === 1) {
+      const normalized = eqChunk.replace(/←/g, "→");
+      return (
+        <span
+          key={`eq-${eqIdx}`}
+          dir="ltr"
+          className="my-0.5 inline-block rounded-lg bg-slate-100/90 px-2 py-0.5 font-mono text-[0.92em] font-semibold tracking-tight text-slate-900 dark:bg-slate-800/80 dark:text-slate-100"
+        >
+          {normalized}
+        </span>
+      );
+    }
+    const chunks = eqChunk.split(LTR_RX);
+    return (
+      <React.Fragment key={`txt-${eqIdx}`}>
+        {chunks.map((chunk, idx) =>
+          idx % 2 === 1 ? (
+            <span key={idx} dir="ltr" className="mx-0.5 inline-block font-semibold tracking-tight">
+              {chunk}
+            </span>
+          ) : (
+            <React.Fragment key={idx}>{chunk}</React.Fragment>
+          )
+        )}
+      </React.Fragment>
+    );
+  });
 }
 
 interface BioTextProps {

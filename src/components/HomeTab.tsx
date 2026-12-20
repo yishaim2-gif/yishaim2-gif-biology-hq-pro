@@ -39,7 +39,6 @@ import { formatHebrewDate } from "@/lib/hebrew-date";
 import { computeStudentProgress, emitProgressChanged } from "@/lib/progress";
 import { aiFetch } from "@/lib/ai-client";
 import { buildWeeklySlotIcsEvents, downloadScheduleIcs, printScheduleHtml } from "@/lib/ics-export";
-import WeeklySessionCard from "./WeeklySessionCard";
 import DailyLogAndQuizModal from "./DailyLogAndQuizModal";
 import ConceptWebModal from "./ConceptWebModal";
 import HeroProgressAndTip from "./HeroProgressAndTip";
@@ -582,10 +581,6 @@ export default function HomeTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold tabular-nums backdrop-blur-xs">
-              <Flame className="h-3.5 w-3.5 text-amber-300" />
-              <span>רצף: {studyDayStreak} ימים</span>
-            </span>
             <button
               type="button"
               onClick={() => onNavigateTab("practice")}
@@ -612,21 +607,19 @@ export default function HomeTab({
                   setStageEditorOpen((v) => !v);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/15 px-3 py-1 text-[11px] font-extrabold text-white backdrop-blur-xs transition hover:bg-white/25 cursor-pointer"
-                title="השלב האישי שלך נשמר לתמיד — לחץ כדי לעדכן"
+                title="השלב האישי שלך נשמר בענן — לחץ כדי לעדכן"
               >
                 <MapPin className="h-3 w-3 text-amber-200" />
                 <span>
                   {data.playerStage
-                    ? `השלב השמור שלך: ${data.playerStage.stageText}`
-                    : "בחר את השלב שלך (לדוג׳ 3.4)"}
+                    ? `שלב ${data.playerStage.stageText}`
+                    : "בחר שלב (לדוג׳ 3.4)"}
                 </span>
                 <Pencil className="h-3 w-3 opacity-80" />
               </button>
             </div>
             <h1 className="text-xl font-black leading-snug tracking-tight sm:text-2xl">
-              {data.playerStage && !data.playerStage.subchapterId
-                ? `השלב שלך: ${data.playerStage.stageText}`
-                : `${nextUncompleted.label}: ${nextUncompleted.title}`}
+              {nextUncompleted.label}: {nextUncompleted.title}
             </h1>
             <p className="text-xs leading-relaxed text-white/90 sm:text-sm">
               {activeCourseObj ? `${activeCourseObj.title}` : "מסלול 5 יח״ל"}
@@ -793,14 +786,7 @@ export default function HomeTab({
         </div>
       )}
 
-      {/* REBUILT WEEKLY ROUTINE (Tue 120m / Wed 60m / Thu 90m) + DAILY LOG & QUIZ CTA */}
-      <WeeklySessionCard
-        data={data}
-        player={player}
-        onStartUnit={(uid, sid) => handleStartWithMemory(uid, sid, sid ? `תת-פרק ${sid}` : `יחידה ${uid}`)}
-        onNavigateTab={onNavigateTab}
-        onDataChanged={onDataChanged}
-      />
+      {/* Single Central Study Path Widget above (MyStudyPathModule) */}
 
       {/* SUB-VIEW SWITCHER */}
       <div className="flex flex-wrap gap-2">
@@ -1197,7 +1183,7 @@ export default function HomeTab({
                   type="button"
                   onClick={() =>
                     printScheduleHtml(
-                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.4.6",
+                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.4.9",
                       data.schedule.map((m) => ({
                         month: `${m.hebrewMonth} (${m.gregorianHint})`,
                         goal: m.goal,

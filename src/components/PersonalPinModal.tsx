@@ -130,7 +130,7 @@ export default function PersonalPinModal({
 
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           {mode === "setup"
-            ? "כדי להגן על ההתקדמות והשיחות שלך, בחר קוד אישי בן 4 עד 6 ספרות. הקוד נשמר מגובב (SHA-256) ב-Supabase."
+            ? "כדי להגן על ההתקדמות והשיחות שלך, בחר קוד אישי בן 4 עד 6 ספרות. הקוד נשמר מגובב (SHA-256) בענן."
             : `הפרופיל של ${playerName} מוגן בקוד אישי. הזן את הקוד כדי לעבור אליו.`}
         </p>
 

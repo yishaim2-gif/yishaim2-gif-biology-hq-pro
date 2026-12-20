@@ -55,14 +55,15 @@ export function FloatingScratchpad({ player }: { player: string }) {
         type="button"
         onClick={() => setOpen((v) => !v)}
         title="פנקס טיוטה מהיר (נשמר מקומית)"
-        className="fixed bottom-4 left-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-800 shadow-lg transition hover:border-brand dark:border-slate-700 dark:bg-[#111b2e] dark:text-slate-100 cursor-pointer"
+        aria-label="פתח פנקס טיוטה"
+        className="no-print fixed top-[42%] left-0 z-30 flex -translate-y-1/2 flex-col items-center gap-1 rounded-r-2xl border border-l-0 border-slate-300 bg-white/95 px-2 py-3 text-[10px] font-extrabold text-slate-800 shadow-md backdrop-blur-xs transition hover:border-brand hover:pl-3 dark:border-slate-700 dark:bg-[#111b2e]/95 dark:text-slate-100 cursor-pointer"
       >
         <NotebookPen className="h-4 w-4 text-brand" />
-        <span className="hidden sm:inline">פנקס טיוטה</span>
+        <span className="hidden sm:inline [writing-mode:vertical-rl]">טיוטה</span>
       </button>
 
       {open && (
-        <div className="fixed bottom-16 left-4 z-50 w-80 max-w-[92vw] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#111b2e]">
+        <div className="no-print fixed top-1/2 left-3 z-50 w-80 max-w-[90vw] -translate-y-1/2 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#111b2e]">
           <div className="flex items-center justify-between border-b border-slate-200 bg-brand-soft px-4 py-2.5 dark:border-slate-700">
             <span className="flex items-center gap-1.5 text-xs font-black text-brand">
               <NotebookPen className="h-4 w-4" />
@@ -257,7 +258,7 @@ export function ChangelogAndHelpModal({
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 dark:text-white">
             <Sparkles className="h-5 w-5 text-brand" />
-            <span>מה חדש ב-v3.4.6 + מדריך מהיר</span>
+            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.4.9</span>
           </h2>
           <button type="button" onClick={onClose} aria-label="סגור חלון" className="rounded-xl p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -268,9 +269,9 @@ export function ChangelogAndHelpModal({
           {onOpenGuide && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand bg-brand-soft p-4">
               <div>
-                <div className="text-sm font-black text-brand">מדריך התחלה אינטראקטיבי (התמצאות, AI והשלב האישי)</div>
+                <div className="text-sm font-black text-brand">מדריך המפקדה האינטראקטיבי (6 שלבים)</div>
                 <p className="mt-0.5 text-[11px] text-slate-700 dark:text-slate-200">
-                  הסבר מלא איך מתמצאים באפליקציה, מה זה ה-AI, איך מתחברים אליו בקליק ובחירת השלב האישי שלך.
+                  התמצאות מלאה: פרופיל ו-PIN אישי, מסלול העבודה, מעבדה וטבלאות, חברותא חיה, סימולטור בגרות, מורה AI ו-SM-2.
                 </p>
               </div>
               <button
@@ -281,25 +282,10 @@ export function ChangelogAndHelpModal({
                 }}
                 className="btn-brand rounded-xl px-4 py-2 text-xs font-extrabold shadow-xs cursor-pointer"
               >
-                פתח מדריך התחלה ו-AI
+                פתח מדריך המפקדה
               </button>
             </div>
           )}
-
-          <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
-            <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
-              <HelpCircle className="h-4 w-4" />
-              <span>חידושי גרסה 3.4.6</span>
-            </h3>
-            <ul className="mt-2 list-disc space-y-1.5 pr-5">
-              <li><strong>מחולל מסלול עבודה אישי עד ר״ח אדר א תשפ״ז:</strong> חלוקה פרופורציונלית (50/25/25%) ליחידות 3–12 עם פיצול לחלק א׳/ב׳, מד קצב, הדפסה ל-PDF והמטלה שלי להיום.</li>
-              <li><strong>זיכרון שיחות AI בענן + מבנה בגרות 043381 וייבוא 2025–2026:</strong> שיחות שמורות ב-biohq_state, שקלול 32/35/18/15 רשמי, וייבוא שאלוני 2025–2026 לכל הקבוצה.</li>
-              <li><strong>אווירה ישיבתית-מדעית וכותרת חכמה:</strong> תגית בס״ד ותאריך עברי חי, פלטת כחול-עמוק/אזמרגד/זהב, חיווי סנכרון Supabase חי, מצב סדר לימוד (F) וטבעת התקדמות + טיפ בגרות יומי.</li>
-              <li><strong>חברותא חיה והתקדמות קבוצתית:</strong> חדרי פומודורו מסונכרנים (25/5 או 45/10), תגי סטטוס, יעד קבוצתי שבועי, פרגון &ldquo;יישר כוח&rdquo; ושיתוף שאלות לצ׳אט.</li>
-              <li><strong>סימולטור בגרות 043381 + 59 מוקשים:</strong> 3 מצבים (25/90/15 דק׳), פוסל מסיחים, דגל בדיקה, תחקיר עם מגמת ציונים ב-Supabase, מרכז 59 מוקשי בגרות + בזק 5.</li>
-              <li><strong>X-Ray Grader, SM-2, מעבדת 6 אנסינים ו-8 טבלאות השוואה:</strong> סרגל גורם←מנגנון←תוצאה חי, מנוע חזרה אקטיבית SM-2, מכ״ם נקודות תורפה, חיפוש Ctrl+K עם סימניות, גרפי SVG עם רנטגן גרף ו-8 טבלאות השוואה.</li>
-            </ul>
-          </div>
 
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-[#172338]">
             <h3 className="flex items-center gap-1.5 text-sm font-black text-slate-900 dark:text-white">
@@ -307,15 +293,28 @@ export function ChangelogAndHelpModal({
               <span>קיצורי מקלדת שימושיים</span>
             </h3>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Ctrl+K</kbd> — חיפוש גלובלי ב-80 תתי-פרקים, כרטיסיות ומוקשים</div>
-              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">F</kbd> — הפעלה/כיבוי של מצב סדר לימוד (מיקוד)</div>
-              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">1–4</kbd> — בחירת תשובה בשאלות אמריקאיות וסימולטור</div>
-              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Space</kbd> — היפוך כרטיסיית מושגים</div>
-              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Alt+1..5</kbd> — מעבר מהיר בין הלשוניות</div>
-              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">?</kbd> — פתיחת חלון קיצורים ועזרה זה</div>
-              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Esc</kbd> — סגירת חלונות קופצים</div>
-              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Ctrl+M</kbd> — מצב ניהול ומערכת (Super-Admin)</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800" dir="ltr">Ctrl+K</kbd> — חיפוש גלובלי ב-80 תתי-פרקים, כרטיסיות ומוקשים</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800" dir="ltr">F</kbd> — הפעלה/כיבוי של מצב סדר לימוד (מיקוד)</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800" dir="ltr">1–4</kbd> — בחירת תשובה בשאלות אמריקאיות וסימולטור</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800" dir="ltr">Space</kbd> — היפוך כרטיסיית מושגים</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800" dir="ltr">Alt+1..5</kbd> — מעבר מהיר בין הלשוניות</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800" dir="ltr">?</kbd> — פתיחת חלון קיצורים ועזרה זה</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800" dir="ltr">Esc</kbd> — סגירת חלונות קופצים</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800" dir="ltr">Ctrl+M</kbd> — מצב ניהול ומערכת (מנהל)</div>
             </div>
+          </div>
+
+          <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
+            <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
+              <HelpCircle className="h-4 w-4" />
+              <span>חידושי גרסה 3.4.9</span>
+            </h3>
+            <ul className="mt-2 list-disc space-y-1.5 pr-5">
+              <li><strong>קוד PIN אישי לכל משתמש + פאנל מנהל משודרג:</strong> גיבוב SHA-256 בענן, איפוס PIN, ניהול חברים דינמי, הכרזה מוצמדת לדף הבית, עריכת יעד שבועי וגיבוי JSON מלא.</li>
+              <li><strong>סנכרון גלובלי אחיד (Single Source of Truth):</strong> חישוב משותף של השלב, כמות תתי-הפרקים מתוך 80 ואחוז ההשלמה בכל המסכים.</li>
+              <li><strong>מדריך המפקדה (6 שלבים) ומדריכונים בטאבים:</strong> כפתור מדריך קבוע בכותרת, טיפים מתקפלים בסימולטור, כרטיסיות SM-2, מסלול העבודה וחברותא חיה.</li>
+              <li><strong>ליטוש דיטיילס, כותרות ו-RTL:</strong> סרגל עליון קומפקטי בשורה אחת, תאריך עברי בגימטריה תקנית, פנקס טיוטה בצד שמאל אמצעי, טיימר חברותא מאוחד, קיפול סרגל מורה AI ומשוואות כימיות ב-<span dir="ltr">LTR</span>.</li>
+            </ul>
           </div>
         </div>
       </div>

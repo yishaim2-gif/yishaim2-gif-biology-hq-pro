@@ -13,14 +13,13 @@ import {
   X,
   Play,
   MessageSquare,
-  Timer,
   ArrowDown,
   BarChart2,
   Loader2,
-  LogOut,
 } from "lucide-react";
 import { BootstrapData, ChatMessage, LiveRoom, QuizQuestion, StudySessionState } from "@/types/app";
 import { getSupabaseBrowser } from "@/lib/supabase";
+import { formatHebrewDate } from "@/lib/hebrew-date";
 import { compressImageFile } from "@/lib/image-compress";
 import TrapText from "./TrapText";
 import LeaderboardModule from "./LeaderboardModule";
@@ -45,11 +44,7 @@ function formatDayDivider(iso: string): string {
   if (d.toDateString() === now.toDateString()) return "היום";
   const yesterday = new Date(now.getTime() - 86_400_000);
   if (d.toDateString() === yesterday.toDateString()) return "אתמול";
-  try {
-    return new Intl.DateTimeFormat("he-IL-u-ca-hebrew", { day: "numeric", month: "long" }).format(d);
-  } catch {
-    return d.toLocaleDateString("he-IL");
-  }
+  return formatHebrewDate(d, false);
 }
 
 export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChatTabProps) {
@@ -335,9 +330,6 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
   };
 
   const myDailyVote = dailyTrap?.votes?.[player];
-  const sessionMM = String(Math.floor(sessionRemainingSec / 60)).padStart(2, "0");
-  const sessionSS = String(sessionRemainingSec % 60).padStart(2, "0");
-  const inStudySession = Boolean(studySession?.participants?.includes(player));
 
   return (
     <div className="space-y-4">
@@ -402,68 +394,17 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
         </div>
       </div>
 
-      {/* VIEW 1: GROUP CHAT + SILENT POMODORO + DAILY TRAP */}
+      {/* VIEW 1: GROUP CHAT + UNIFIED CHAVRUTA TIMER + DAILY TRAP */}
       {subTab === "chat" && (
         <>
-        <LiveChavrutaCard player={player} onInviteSent={() => void loadChat()} />
+        <LiveChavrutaCard
+          player={player}
+          onInviteSent={() => void loadChat()}
+          studySession={studySession}
+          sessionRemainingSec={sessionRemainingSec}
+          onStudySessionOp={(op) => void handleStudySessionOp(op)}
+        />
         <div className="space-y-4">
-          {/* Upgrade 7: Group Silent Study Session (Pomodoro 20m) Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
-            {studySession && studySession.active ? (
-              <>
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                    <Timer className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-extrabold text-brand">
-                      ⏱️ לומדים יחד בשקט — נותרו{" "}
-                      <span className="font-mono text-sm tabular-nums" dir="ltr">
-                        {sessionMM}:{sessionSS}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      משתתפים עכשיו: {studySession.participants.join(", ")}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {!inStudySession ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleStudySessionOp("join")}
-                      className="btn-brand rounded-xl px-3.5 py-1.5 text-xs font-extrabold cursor-pointer"
-                    >
-                      הצטרף ללמידה
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void handleStudySessionOp("leave")}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
-                    >
-                      <LogOut className="h-3.5 w-3.5" /> יציאה
-                    </button>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
-                  <Timer className="h-4 w-4 text-brand" />
-                  <span>רוצים לשבת 20 דקות ברצף בלי הסחות דעת? הפעילו סשן למידה משותף!</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleStudySessionOp("start")}
-                  className="btn-brand rounded-xl px-4 py-1.5 text-xs font-extrabold cursor-pointer"
-                >
-                  ⏱️ התחל סשן למידה שקט (20 דק׳)
-                </button>
-              </>
-            )}
-          </div>
-
           {/* Pinned Daily Trap Question */}
           {data.siteConfig.featureFlags.dailyTrap && dailyTrap && (
             <div className="rounded-3xl border border-amber-300/60 bg-amber-500/10 p-4 shadow-xs dark:border-amber-800/60">

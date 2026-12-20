@@ -13,6 +13,7 @@ import {
   type Sm2Rating,
   type Sm2State,
 } from "@/lib/sm2";
+import MiniGuideBanner from "./MiniGuideBanner";
 
 interface Card {
   id: string;
@@ -204,8 +205,17 @@ export default function FlashcardsModule({
   }, [finished, current]);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
-      <header className="rounded-3xl border border-white/70 bg-white/80 p-6 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-[#111c2e]">
+    <div className="mx-auto max-w-3xl space-y-4">
+      <MiniGuideBanner
+        storageKey="biohq_guide_sm2"
+        title="כרטיסיות SM-2 וחזרה מרווחת"
+        tips={[
+          "לחצו Space (או על הכרטיסייה) כדי לחשוף את ההגדרה וטיפ הבגרות.",
+          "דרגו כל מושג: שכחתי / קשה / טוב / קל — מנוע SM-2 קובע אוטומטית מתי תחזרו אליו שוב (ככל שתדעו טוב יותר, המרווח גדל).",
+          "המסנן ״ממתין לחזרה היום״ מציג רק את הכרטיסיות שדורשות חזרה עכשיו עד השלב האישי שלכם.",
+        ]}
+      />
+      <header className="rounded-3xl border border-white/70 bg-white/80 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-[#111c2e]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
@@ -389,21 +399,37 @@ export default function FlashcardsModule({
       ) : order.length === 0 ? (
         <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-10 text-center dark:border-emerald-900 dark:bg-emerald-950/30">
           <p className="text-base font-bold text-emerald-800 dark:text-emerald-200">
-            {onlyUnknown
-              ? "כל המושגים בסינון זה סומנו כידועים! 🎉"
-              : subFilter
-                ? `אין עדיין כרטיסיות משויכות ישירות לתת-פרק ${subFilter}.`
-                : "אין כרטיסיות ביחידה זו עדיין."}
+            {onlyDue
+              ? "אין כרטיסיות הממתינות לחזרה היום — כל הכבוד!"
+              : onlyUnknown
+                ? "כל המושגים בסינון זה סומנו כידועים! 🎉"
+                : subFilter
+                  ? `אין עדיין כרטיסיות משויכות ישירות לתת-פרק ${subFilter}.`
+                  : "אין כרטיסיות ביחידה זו עדיין."}
           </p>
-          {subFilter && unitCards.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setSubFilter("")}
-              className="mt-4 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700 cursor-pointer"
-            >
-              הצג את כל {unitCards.length} הכרטיסיות ביחידה {unit}
-            </button>
-          )}
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {(onlyDue || onlyUnknown) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyDue(false);
+                  setOnlyUnknown(false);
+                }}
+                className="btn-brand rounded-xl px-4 py-2 text-xs font-bold cursor-pointer"
+              >
+                הצג את כל הכרטיסיות ביחידה
+              </button>
+            )}
+            {subFilter && unitCards.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSubFilter("")}
+                className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700 cursor-pointer"
+              >
+                הצג את כל {unitCards.length} הכרטיסיות ביחידה {unit}
+              </button>
+            )}
+          </div>
         </div>
       ) : finished ? (
         <div className="rounded-3xl border border-teal-200 bg-white p-10 text-center shadow-sm dark:border-teal-900 dark:bg-[#111c2e]">
