@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { BootstrapData, ErrorReasonKey, QuizQuestion } from "@/types/app";
 import { QuestionSkill, SKILL_LABELS } from "@/lib/curriculum";
+import { SEED_FLASHCARDS } from "@/lib/seed-flashcards";
 import { aiFetch } from "@/lib/ai-client";
 import { getTrapEnabled, setTrapEnabled } from "@/lib/trap-words";
 import { recordStudyActivity } from "@/lib/bagrut-guide";
@@ -436,7 +437,7 @@ export default function PracticeHub({
       {
         id: "wrong_flash" as const,
         title: "בנק הטעויות וכרטיסיות מושגים",
-        desc: "חזרה מרווחת על שאלות שטעית או ניחשת (2 הצלחות לשחרור) + 88 כרטיסיות מושגים לכל 12 היחידות.",
+        desc: `חזרה מרווחת על שאלות שטעית או ניחשת (2 הצלחות לשחרור) + ${SEED_FLASHCARDS.length} כרטיסיות מושגים לכל 12 היחידות.`,
         badge: `${data.stats.wrongBankCount} בטעויות`,
         icon: RotateCcw,
         tone: "from-rose-500 to-orange-500",
@@ -444,7 +445,7 @@ export default function PracticeHub({
       {
         id: "bagrut" as const,
         title: "בגרות 043381 — סימולטור, 59 מוקשים, פתוחות ומבחנים",
-        desc: "סימולטור 043381 (25/90/15 דק׳) עם תחקיר ומגמת ציונים, מרכז 59 מוקשי בגרות + בזק 5, בוחן X-Ray משודרג ו-9 בגרויות אמיתיות.",
+        desc: "סימולטור 043381 (25/90/15 דק׳) עם תחקיר ומגמת ציונים, מרכז 59 מוקשי בגרות + בזק 5, בוחן X-Ray מקומי+AI ומאגר בגרויות 2018–2026.",
         badge: "סימולטור + 59 מוקשים",
         icon: GraduationCap,
         tone: "from-indigo-600 to-sky-600",

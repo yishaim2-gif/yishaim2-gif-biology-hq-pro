@@ -20,6 +20,8 @@ import {
 import { BootstrapData, ChatMessage, LiveRoom, QuizQuestion, StudySessionState } from "@/types/app";
 import { getSupabaseBrowser } from "@/lib/supabase";
 import { formatHebrewDate } from "@/lib/hebrew-date";
+import { formatShortPlayerName } from "@/lib/curriculum";
+import { dedupFetchJson, readCache } from "@/lib/client-cache";
 import { compressImageFile } from "@/lib/image-compress";
 import TrapText from "./TrapText";
 import LeaderboardModule from "./LeaderboardModule";
@@ -100,13 +102,24 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
   }, []);
 
   const loadChat = useCallback(async () => {
+    const cachedChat = readCache<{ messages?: ChatMessage[]; dailyTrap?: typeof dailyTrap; studySession?: StudySessionState | null }>("chat_messages_v1");
+    if (cachedChat?.messages && prevCountRef.current === 0) {
+      setMessages(cachedChat.messages);
+      prevCountRef.current = cachedChat.messages.length;
+      if (cachedChat.dailyTrap !== undefined) setDailyTrap(cachedChat.dailyTrap || null);
+      if (cachedChat.studySession !== undefined) setStudySession(cachedChat.studySession || null);
+      setLoadingChat(false);
+    }
     try {
-      const [cRes, rRes] = await Promise.all([
-        fetch("/api/chat", { cache: "no-store" }),
-        fetch("/api/live-rooms", { cache: "no-store" }),
+      const [cj, rj] = await Promise.all([
+        dedupFetchJson<{ messages?: ChatMessage[]; dailyTrap?: typeof dailyTrap; studySession?: StudySessionState | null }>("/api/chat", {
+          cacheKey: "chat_messages_v1",
+        }).catch(() => null),
+        dedupFetchJson<{ rooms?: LiveRoom[] }>("/api/live-rooms", {
+          cacheKey: "live_rooms_v1",
+        }).catch(() => null),
       ]);
-      if (cRes.ok) {
-        const cj = await cRes.json();
+      if (cj) {
         const nextMsgs: ChatMessage[] = cj.messages || [];
         const wasNear = isNearBottom();
         setMessages(nextMsgs);
@@ -126,8 +139,7 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
         setDailyTrap(cj.dailyTrap || null);
         setStudySession(cj.studySession || null);
       }
-      if (rRes.ok) {
-        const rj = await rRes.json();
+      if (rj) {
         setRooms(rj.rooms || []);
       }
     } catch {
@@ -424,7 +436,7 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
                 {dailyTrap.question.options.map((opt, idx) => {
                   const voters = Object.entries(dailyTrap.votes)
                     .filter(([, v]) => v === idx)
-                    .map(([name]) => name.split(" ")[0]);
+                    .map(([name]) => formatShortPlayerName(name, data.players));
                   const revealed = myDailyVote !== undefined;
                   const isRight = idx === dailyTrap.question.correctIndex;
                   return (

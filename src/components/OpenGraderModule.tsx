@@ -35,6 +35,7 @@ import {
 } from "@/lib/open-bank";
 import TrapText from "./TrapText";
 import BioText from "./BioText";
+import { evaluateAnswerLocally } from "@/lib/local-xray";
 
 interface OpenGraderModuleProps {
   aiConfigured: boolean;
@@ -285,10 +286,31 @@ export default function OpenGraderModule({
     }
   };
 
-  const handleGradeAnswer = async (e: React.FormEvent) => {
+  const runLocalGrade = () => {
+    const researchContext =
+      mode === "unseen_12_2"
+        ? `${UNSEEN_PARKINSON_12_2.title} (${UNSEEN_PARKINSON_12_2.sourceNote})`
+        : undefined;
+    const localRes = evaluateAnswerLocally({
+      question: questionText,
+      studentAnswer,
+      expectedConcepts: activeExpectedConcepts,
+      researchContext,
+    });
+    setEvaluation(localRes);
+    setErrorMsg("");
+  };
+
+  const handleGradeAnswer = async (e: React.FormEvent, useAiDeep = false) => {
     e.preventDefault();
     if (!questionText.trim() || !studentAnswer.trim()) {
       setErrorMsg("יש לוודא שנוסח השאלה ותשובת התלמיד מלאים לפני הבדיקה.");
+      return;
+    }
+
+    // Always provide instant, zero-latency local rubric X-Ray grading first (no Puter required!)
+    if (!useAiDeep) {
+      runLocalGrade();
       return;
     }
 
@@ -320,10 +342,14 @@ export default function OpenGraderModule({
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "בדיקת התשובה נכשלה.");
+      if (!res.ok) throw new Error(json.error || "בדיקת ה-AI לא זמינה כרגע.");
       setEvaluation(json as EvaluationResult);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "שגיאה בבדיקה.");
+      // Seamless fallback to local rubric X-Ray so the student ALWAYS gets full feedback!
+      runLocalGrade();
+      setErrorMsg(
+        `בדיקת AI לא הושלמה (${err instanceof Error ? err.message : "שגיאה"}) — מוצגת בדיקת מחוון X-Ray מקומית מלאה.`
+      );
     } finally {
       setGrading(false);
     }
@@ -837,15 +863,27 @@ export default function OpenGraderModule({
                 />
               </label>
 
-              <button
-                id="btn-grade-open-answer"
-                type="submit"
-                disabled={grading || !studentAnswer.trim()}
-                className="btn-brand inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold shadow-xs disabled:opacity-50 cursor-pointer"
-              >
-                {grading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}
-                <span>{grading ? "סורק רנטגן..." : "בדוק עם רנטגן בגרות"}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  id="btn-grade-open-answer"
+                  type="submit"
+                  disabled={grading || !studentAnswer.trim()}
+                  className="btn-brand inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold shadow-xs disabled:opacity-50 cursor-pointer"
+                >
+                  <ClipboardCheck className="h-4 w-4" />
+                  <span>בדוק מיד (מחוון X-Ray)</span>
+                </button>
+                <button
+                  id="btn-grade-open-answer-ai"
+                  type="button"
+                  disabled={grading || !studentAnswer.trim()}
+                  onClick={(e) => void handleGradeAnswer(e, true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2.5 text-xs font-extrabold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-200 cursor-pointer"
+                >
+                  {grading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                  <span>{grading ? "מעמיק עם AI..." : "העמק עם AI"}</span>
+                </button>
+              </div>
             </div>
           </div>
         </form>

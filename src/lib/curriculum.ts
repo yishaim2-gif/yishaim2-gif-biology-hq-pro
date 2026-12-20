@@ -1056,3 +1056,21 @@ export function normalizePlayer(name: unknown, allowedPlayers?: string[]): strin
   const n = typeof name === "string" ? name.trim() : "";
   return list.includes(n) ? n : list[0];
 }
+
+/**
+ * Formats a short display label for a player, adding the last-name initial when two players
+ * share the same first name (e.g. "דוד מ." and "דוד ל.").
+ */
+export function formatShortPlayerName(name: string, allPlayers: string[] = PLAYERS): string {
+  const clean = name.trim();
+  if (!clean) return "";
+  const parts = clean.split(/\s+/);
+  const first = parts[0];
+  const last = parts[1];
+  if (!last) return first;
+  const hasDuplicateFirst = allPlayers.some((other) => {
+    const oClean = other.trim();
+    return oClean !== clean && oClean.split(/\s+/)[0] === first;
+  });
+  return hasDuplicateFirst ? `${first} ${last[0]}.` : first;
+}

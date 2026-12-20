@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Eye, RotateCcw, Search, Zap } from "lucide-react";
 import { ALL_BAGRUT_TRAPS, type BagrutTrapCard } from "@/lib/bagrut-traps";
 import { CELL_COURSE_UNIT_LIST } from "@/lib/cell-course-data";
+import { dedupFetchJson, readCache } from "@/lib/client-cache";
 
 interface BagrutTrapsCenterProps {
   player: string;
@@ -23,10 +24,14 @@ export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
   const [blitzMastered, setBlitzMastered] = useState(0);
 
   const loadTraps = useCallback(async () => {
+    const cacheKey = `bagrut_v1:${player}`;
+    const cached = readCache<{ trapsDone?: string[] }>(cacheKey);
+    if (Array.isArray(cached?.trapsDone)) setDoneIds(new Set(cached.trapsDone));
     try {
-      const res = await fetch(`/api/bagrut?player=${encodeURIComponent(player)}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const json = await res.json();
+      const json = await dedupFetchJson<{ trapsDone?: string[] }>(
+        `/api/bagrut?player=${encodeURIComponent(player)}`,
+        { cacheKey }
+      );
       if (Array.isArray(json.trapsDone)) setDoneIds(new Set(json.trapsDone));
     } catch {
       // ignore

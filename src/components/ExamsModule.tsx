@@ -26,17 +26,26 @@ import MiniMarkdown from "./MiniMarkdown";
 import { useUiFeedback } from "./UiFeedback";
 import PuterConnectBanner from "./PuterConnectBanner";
 import { EXAM_043381_PARTS } from "@/lib/bagrut-knowledge";
+import { dedupFetchJson, invalidateCache, readCache } from "@/lib/client-cache";
 
 interface ExamItem {
   id: string;
   title: string;
   year: string;
+  hebrewYear?: string;
   moed: string;
+  moedLabel?: string;
   mimeType: string;
   hasRubric: boolean;
   analysis: string;
   hasSolution: boolean;
   officialUrl: string;
+  teachersCenterUrl?: string;
+  extraLinks?: Array<{ label: string; url: string }>;
+  partsBreakdown?: string;
+  questionCount?: number;
+  isBundled?: boolean;
+  isTextOnlyPractice?: boolean;
   uploaderName: string;
   fileUrl: string;
   rubricUrl: string;
@@ -126,10 +135,19 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
   const [adhocFileUrl, setAdhocFileUrl] = useState<string | null>(null);
   const [adhocFileName, setAdhocFileName] = useState<string>("");
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (forceFresh = false) => {
+    const cached = !forceFresh ? readCache<{ exams?: ExamItem[] }>("exams_list_v1") : null;
+    if (cached?.exams && cached.exams.length > 0) {
+      setExams(cached.exams);
+      setSelectedId((cur) => (cur && cached.exams!.some((e) => e.id === cur) ? cur : cached.exams![0]?.id || ""));
+      setLoading(false);
+    }
     try {
-      const res = await fetch("/api/exams");
-      const json = await res.json();
+      if (forceFresh) invalidateCache("exams_list_v1");
+      const json = await dedupFetchJson<{ exams?: ExamItem[] }>("/api/exams", {
+        cacheKey: "exams_list_v1",
+        forceFresh,
+      });
       const list: ExamItem[] = json.exams || [];
       setExams(list);
       setSelectedId((cur) => (cur && list.some((e) => e.id === cur) ? cur : list[0]?.id || ""));
@@ -753,6 +771,14 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
               >
                 <p className="text-sm font-bold text-slate-900 dark:text-white">{ex.title}</p>
                 <p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold">
+                  {ex.hebrewYear && (
+                    <span className="rounded-full bg-brand-soft px-2 py-0.5 text-brand">{ex.hebrewYear}</span>
+                  )}
+                  {typeof ex.questionCount === "number" && ex.questionCount > 0 && (
+                    <span className="rounded-full bg-teal-500/15 px-2 py-0.5 text-teal-800 dark:text-teal-200 tabular-nums">
+                      {ex.questionCount} שאלות
+                    </span>
+                  )}
                   {ex.analysis && <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-800 dark:text-sky-200">נותח</span>}
                   {ex.hasRubric && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-800 dark:text-emerald-200">מחוון</span>}
                   {ex.hasSolution && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-800 dark:text-amber-200">פתרון שמור</span>}
@@ -764,8 +790,50 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
           {/* Split-Screen Bagrut Workspace */}
           {selected && (
             <section className="min-w-0 space-y-4 rounded-3xl border border-white/70 bg-white/90 p-4 shadow-xs backdrop-blur sm:p-5 dark:border-white/10 dark:bg-[#111b2e]">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{selected.title}</h2>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {selected.officialUrl && (
+                      <a
+                        href={selected.officialUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-500/20 dark:border-emerald-800 dark:text-emerald-200"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> טופס משרד החינוך
+                      </a>
+                    )}
+                    {selected.teachersCenterUrl && (
+                      <a
+                        href={selected.teachersCenterUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-500/10 px-2.5 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-500/20 dark:border-sky-800 dark:text-sky-200"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> מרכז מורי הביולוגיה
+                      </a>
+                    )}
+                    {selected.extraLinks?.map((lnk) => (
+                      <a
+                        key={lnk.url}
+                        href={lnk.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        <ExternalLink className="h-3 w-3" /> {lnk.label}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+                {selected.partsBreakdown && (
+                  <div className="rounded-xl border border-brand/20 bg-brand-soft/60 px-3 py-1.5 text-[11px] font-bold text-brand">
+                    {selected.partsBreakdown}
+                  </div>
+                )}
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{selected.title}</h2>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"

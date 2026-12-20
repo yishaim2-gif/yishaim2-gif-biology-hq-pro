@@ -16,6 +16,7 @@ import {
 import { CAMPUS_IL_UNITS } from "@/lib/curriculum";
 import { CELL_COURSE_UNIT_LIST } from "@/lib/cell-course-data";
 import { ALL_BAGRUT_TRAPS } from "@/lib/bagrut-traps";
+import { SEED_FLASHCARDS } from "@/lib/seed-flashcards";
 import { COMMAND_WORDS } from "@/lib/bagrut-guide";
 import { NavTab, QuizQuestion, SummaryItem, UnitStatus } from "@/types/app";
 
@@ -315,7 +316,7 @@ export default function QuickSearchModal({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="חפש ב-80 תתי-פרקים, 220 כרטיסיות ו-59 מוקשי בגרות (Ctrl+K)..."
+            placeholder={`חפש ב-80 תתי-פרקים, ${SEED_FLASHCARDS.length} כרטיסיות ו-59 מוקשי בגרות (Ctrl+K)...`}
             className="flex-1 bg-transparent text-sm font-medium outline-none placeholder:text-slate-400"
           />
           <kbd className="hidden rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 sm:inline dark:border-slate-700 dark:bg-slate-800">

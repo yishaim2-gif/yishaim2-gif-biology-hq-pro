@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { getAiEngine, isPuterSignedIn, puterSignIn } from "@/lib/ai-client";
+import PuterExplanationModal from "./PuterExplanationModal";
 
 interface PuterConnectBannerProps {
   /** Custom message explaining why AI is helpful here. */
@@ -23,6 +24,8 @@ export default function PuterConnectBanner({
 }: PuterConnectBannerProps) {
   const [visible, setVisible] = useState(forceShow);
   const [connecting, setConnecting] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalError, setModalError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -33,7 +36,7 @@ export default function PuterConnectBanner({
         return;
       }
       const signed = await isPuterSignedIn();
-      if (active) setVisible(forceShow ? !signed : !signed);
+      if (active) setVisible(!signed);
     };
     void check();
     return () => {
@@ -43,53 +46,74 @@ export default function PuterConnectBanner({
 
   if (!visible) return null;
 
-  const handleConnect = async () => {
+  const confirmConnect = async () => {
     setConnecting(true);
+    setModalError("");
     try {
       const ok = await puterSignIn();
       if (ok) {
         setVisible(false);
+        setModalOpen(false);
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("biohq-ai-updated"));
         }
         if (onConnected) await onConnected();
+      } else {
+        setModalError("החלון נסגר לפני השלמת ההתחברות. אפשר לנסות שוב או לסגור ולעבוד בינתיים במצב המקומי.");
       }
-    } catch {
-      // user closed popup — keep button available
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "ההתחברות בוטלה — אפשר לנסות שוב בכל רגע.");
     } finally {
       setConnecting(false);
     }
   };
 
-  if (compact) {
-    return (
-      <button
-        type="button"
-        disabled={connecting}
-        onClick={() => void handleConnect()}
-        className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold shadow-xs disabled:opacity-60 cursor-pointer"
-      >
-        {connecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-        <span>הפעל AI חינמי בקליק (ללא מפתח)</span>
-      </button>
-    );
-  }
-
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-brand bg-brand-soft px-4 py-2.5 text-xs">
-      <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-100">
-        <Sparkles className="h-4 w-4 shrink-0 text-brand" />
-        <span>{message}</span>
-      </div>
-      <button
-        type="button"
-        disabled={connecting}
-        onClick={() => void handleConnect()}
-        className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-xs disabled:opacity-60 cursor-pointer"
-      >
-        {connecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-        <span>הפעל AI חינמי בקליק (ללא מפתח)</span>
-      </button>
-    </div>
+    <>
+      {compact ? (
+        <button
+          type="button"
+          disabled={connecting}
+          onClick={() => {
+            setModalError("");
+            setModalOpen(true);
+          }}
+          className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold shadow-xs disabled:opacity-60 cursor-pointer"
+        >
+          {connecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+          <span>הפעל AI חינמי בקליק (ללא מפתח)</span>
+        </button>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-brand bg-brand-soft px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-100">
+            <Sparkles className="h-4 w-4 shrink-0 text-brand" />
+            <span>{message}</span>
+          </div>
+          <button
+            type="button"
+            disabled={connecting}
+            onClick={() => {
+              setModalError("");
+              setModalOpen(true);
+            }}
+            className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-xs disabled:opacity-60 cursor-pointer"
+          >
+            {connecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+            <span>הפעל AI חינמי בקליק (ללא מפתח)</span>
+          </button>
+        </div>
+      )}
+
+      <PuterExplanationModal
+        open={modalOpen}
+        connecting={connecting}
+        errorMsg={modalError}
+        onCancel={() => {
+          setConnecting(false);
+          setModalOpen(false);
+        }}
+        onConfirm={() => void confirmConnect()}
+      />
+    </>
   );
 }

@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { resolveStoredPath, StoredExam } from "./db";
+import rawExamTextsJson from "../../content/exams/exam-texts.json";
 
 export interface ExamTextIndex {
   examFilename: string;
@@ -15,15 +16,16 @@ let cachedStaticIndex: Record<string, ExamTextIndex> | null = null;
 
 export function getStaticExamIndexMap(): Record<string, ExamTextIndex> {
   if (cachedStaticIndex) return cachedStaticIndex;
+  cachedStaticIndex = rawExamTextsJson as unknown as Record<string, ExamTextIndex>;
   try {
     if (fs.existsSync(INDEX_JSON_PATH)) {
-      cachedStaticIndex = JSON.parse(fs.readFileSync(INDEX_JSON_PATH, "utf-8")) as Record<string, ExamTextIndex>;
-      return cachedStaticIndex;
+      const fromDisk = JSON.parse(fs.readFileSync(INDEX_JSON_PATH, "utf-8")) as Record<string, ExamTextIndex>;
+      cachedStaticIndex = { ...cachedStaticIndex, ...fromDisk };
     }
   } catch {
-    // ignore corrupt index
+    // bundled JSON stays active on serverless
   }
-  return {};
+  return cachedStaticIndex;
 }
 
 function normalizePunctuation(line: string): string {

@@ -37,6 +37,7 @@ import { BootstrapData, CourseId, DeepeningTrackId, PlayerStageEntry, SummaryIte
 import { DEEPENING_COMPARISON } from "@/lib/bagrut-knowledge";
 import { formatHebrewDate } from "@/lib/hebrew-date";
 import { computeStudentProgress, emitProgressChanged } from "@/lib/progress";
+import { formatShortPlayerName } from "@/lib/curriculum";
 import { aiFetch } from "@/lib/ai-client";
 import { buildWeeklySlotIcsEvents, downloadScheduleIcs, printScheduleHtml } from "@/lib/ics-export";
 import DailyLogAndQuizModal from "./DailyLogAndQuizModal";
@@ -189,30 +190,27 @@ export default function HomeTab({
     return filtered.length > 0 ? filtered : data.units;
   }, [data.units, selectedCourseFilter]);
 
-  // Dynamic first uncompleted subchapter (honoring the student's permanently saved stage!)
+  // Dynamic next uncompleted subchapter (strictly honoring the student's active stage forward!)
   const nextUncompleted = useMemo(() => {
-    const savedSubId = data.playerStage?.subchapterId;
-    if (savedSubId && !(data.subchapterDoneBy[savedSubId] || []).includes(player)) {
-      for (const u of data.units) {
-        const sc = (u.subchapters || []).find((s) => s.id === savedSubId);
-        if (sc) {
-          return {
-            unitId: u.id,
-            subchapterId: sc.id,
-            label: `תת-פרק ${sc.id}`,
-            title: sc.title,
-            unitTitle: u.shortTitle,
-          };
-        }
-      }
-    }
-
     const activeCid = data.playerStage?.courseId || data.curriculumConfig?.activeCourseId || "cell";
     const activeUnits = data.units.filter((u) => u.courseId === activeCid);
     const pool = activeUnits.length > 0 ? activeUnits : displayedUnits;
-    for (const u of pool) {
-      for (const sc of u.subchapters || []) {
-        if (!(data.subchapterDoneBy[sc.id] || []).includes(player)) {
+    const flatSubs = pool.flatMap((u) =>
+      (u.subchapters || []).map((sc) => ({
+        unitId: u.id,
+        subchapterId: sc.id,
+        label: `תת-פרק ${sc.id}`,
+        title: sc.title,
+        unitTitle: u.shortTitle,
+      }))
+    );
+
+    const savedSubId = data.playerStage?.subchapterId;
+    if (savedSubId) {
+      // Find saved subchapter across all units first
+      for (const u of data.units) {
+        const sc = (u.subchapters || []).find((s) => s.id === savedSubId);
+        if (sc && !(data.subchapterDoneBy[sc.id] || []).includes(player)) {
           return {
             unitId: u.id,
             subchapterId: sc.id,
@@ -222,7 +220,18 @@ export default function HomeTab({
           };
         }
       }
+      // If saved subchapter itself is already marked done, scan FORWARD from its index (never jump back to 1.6!)
+      const savedIdx = flatSubs.findIndex((s) => s.subchapterId === savedSubId);
+      if (savedIdx >= 0) {
+        const nextAfter = flatSubs.slice(savedIdx + 1).find((s) => !(data.subchapterDoneBy[s.subchapterId] || []).includes(player));
+        if (nextAfter) return nextAfter;
+        return flatSubs[savedIdx];
+      }
     }
+
+    const firstUndone = flatSubs.find((s) => !(data.subchapterDoneBy[s.subchapterId] || []).includes(player));
+    if (firstUndone) return firstUndone;
+
     const first = pool[0] || data.units[0];
     return {
       unitId: first?.id || 1,
@@ -842,13 +851,15 @@ export default function HomeTab({
               {data.courses.map((c, idx) => {
                 const isSelected = selectedCourseFilter === c.id;
                 const courseUnits = data.units.filter((u) => u.courseId === c.id);
-                const totalSubs = courseUnits.reduce((acc, u) => acc + u.subchapters.length, 0);
-                const doneSubs = courseUnits.reduce(
+                const rawTotalSubs = courseUnits.reduce((acc, u) => acc + u.subchapters.length, 0);
+                const rawDoneSubs = courseUnits.reduce(
                   (acc, u) =>
                     acc + u.subchapters.filter((sc) => (data.subchapterDoneBy[sc.id] || []).includes(player)).length,
                   0
                 );
-                const pct = totalSubs > 0 ? Math.round((doneSubs / totalSubs) * 100) : 0;
+                const totalSubs = c.id === "cell" ? cellProgress.total : rawTotalSubs;
+                const doneSubs = c.id === "cell" ? cellProgress.done : rawDoneSubs;
+                const pct = c.id === "cell" ? cellProgress.percent : totalSubs > 0 ? Math.round((doneSubs / totalSubs) * 100) : 0;
 
                 return (
                   <div
@@ -1075,14 +1086,16 @@ export default function HomeTab({
                                 {doneBy.length > 0 && (
                                   <div className="mt-1 flex flex-wrap items-center gap-1">
                                     <span className="text-[10px] text-slate-400">למדו:</span>
-                                    {doneBy.map((name) => (
+                                    {doneBy
+                                      .filter((name) => name !== "יהודה קפלן" && name !== "יהודה")
+                                      .map((name) => (
                                       <span
                                         key={name}
                                         title={name}
                                         className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
                                       >
                                         <span>{getInitials(name)}</span>
-                                        <span className="hidden sm:inline">{name.split(" ")[0]}</span>
+                                        <span className="hidden sm:inline">{formatShortPlayerName(name, data.players)}</span>
                                       </span>
                                     ))}
                                   </div>
@@ -1281,12 +1294,15 @@ export default function HomeTab({
                       </div>
                     </button>
                     <div className="flex flex-wrap items-center gap-1">
-                      {m.completedBy.map((p) => (
+                      {m.completedBy
+                        .filter((p) => p !== "יהודה קפלן" && p !== "יהודה")
+                        .map((p) => (
                         <span
                           key={p}
+                          title={p}
                           className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
                         >
-                          ✓ {p.split(" ")[0]}
+                          ✓ {formatShortPlayerName(p, data.players)}
                         </span>
                       ))}
                       <button

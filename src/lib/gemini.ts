@@ -36,8 +36,13 @@ export interface GeminiCallResult {
   endpointUsed: "ai-studio" | "vertex-express" | "puter" | "groq";
 }
 
-// Server-side Gemini fallback chain (editable via custom model in Settings)
-export const MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"] as const;
+// Server-side Gemini fallback chain (editable via custom model in Settings; supports GEMINI_API_KEY in Vercel env)
+export const MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-2.5-flash",
+] as const;
 export const GROQ_TEXT_MODEL = "llama-3.3-70b-versatile";
 export const GROQ_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
 
@@ -203,8 +208,7 @@ export async function callGemini(options: GeminiCallOptions): Promise<GeminiCall
 
   const endpoints = getEndpointOrder();
   const customModel = (options.modelOverride || store?.model || "").trim();
-  const isValidCustomGemini =
-    Boolean(customModel) && customModel.startsWith("gemini") && customModel !== "gemini-2.5-flash";
+  const isValidCustomGemini = Boolean(customModel) && /^gemini-/i.test(customModel);
   const modelChain = Array.from(
     new Set([
       ...(isValidCustomGemini ? [customModel] : []),

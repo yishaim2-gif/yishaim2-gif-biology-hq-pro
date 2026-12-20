@@ -72,3 +72,21 @@ export function formatGregorianDate(date: Date = new Date()): string {
 export function dayIndex(date: Date = new Date()): number {
   return Math.floor(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 86400000);
 }
+
+/**
+ * Converts any legacy cached numeric Hebrew date string (e.g. "10 בטבת 5787")
+ * into standard Hebrew gematria ("י׳ בטבת תשפ״ז") so old cloud-saved study plans render cleanly.
+ */
+export function normalizeHebrewDateString(raw: string): string {
+  if (!raw) return raw;
+  const m = raw.trim().match(/^(\d{1,2})\s+([^\d\s]+)\s+(\d{4})$/);
+  if (m) {
+    const dayNum = Number(m[1]);
+    const month = m[2].startsWith("ב") ? m[2] : `ב${m[2]}`;
+    const yearNum = Number(m[3]);
+    if (Number.isFinite(dayNum) && Number.isFinite(yearNum) && yearNum >= 5700 && yearNum <= 5900) {
+      return `${numberToHebrewGematria(dayNum)} ${month} ${numberToHebrewGematria(yearNum % 1000)}`;
+    }
+  }
+  return raw.replace(/\b(57\d{2}|58\d{2})\b/g, (y) => numberToHebrewGematria(Number(y) % 1000));
+}

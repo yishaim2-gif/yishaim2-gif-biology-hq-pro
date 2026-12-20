@@ -1,5 +1,6 @@
 "use client";
-import { aiFetch } from "@/lib/ai-client";
+import { aiFetch, getAiEngine, hasPersonalApiKey, isPuterSignedIn, puterSignIn } from "@/lib/ai-client";
+import PuterExplanationModal from "./PuterExplanationModal";
 
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -70,6 +71,12 @@ export default function TutorModule({
     text: string;
     image: string | null;
   } | null>(null);
+  const [puterPrompt, setPuterPrompt] = useState<{
+    open: boolean;
+    connecting: boolean;
+    error: string;
+    pending?: { quickAction?: "graph" | "simplify" | "compare"; customText?: string; overrideImage?: string | null };
+  }>({ open: false, connecting: false, error: "" });
 
   // Save-to-database state per message (defaults to student's saved stage unit)
   const [saveTargetUnit, setSaveTargetUnit] = useState<number>(playerStage?.unitId || 4);
@@ -245,12 +252,30 @@ export default function TutorModule({
   const sendMessage = async (
     quickAction?: "graph" | "simplify" | "compare",
     customText?: string,
-    overrideImage?: string | null
+    overrideImage?: string | null,
+    skipPuterCheck = false
   ) => {
     const textToSend = (customText ?? inputText).trim();
     const imgToSend = overrideImage !== undefined ? overrideImage : pendingImage;
 
     if (!textToSend && !imgToSend && !quickAction) return;
+
+    if (!skipPuterCheck) {
+      const eng = getAiEngine();
+      const hasPersonal = eng === "puter" ? false : hasPersonalApiKey(eng);
+      if (eng === "puter" && !aiConfigured && !hasPersonal) {
+        const signed = await isPuterSignedIn();
+        if (!signed) {
+          setPuterPrompt({
+            open: true,
+            connecting: false,
+            error: "",
+            pending: { quickAction, customText: textToSend, overrideImage: imgToSend },
+          });
+          return;
+        }
+      }
+    }
 
     const displayUserText =
       textToSend ||
@@ -828,6 +853,48 @@ export default function TutorModule({
         </form>
       </div>
       </div>
+
+      <PuterExplanationModal
+        open={puterPrompt.open}
+        connecting={puterPrompt.connecting}
+        errorMsg={puterPrompt.error}
+        onCancel={() => {
+          setSending(false);
+          setPuterPrompt({ open: false, connecting: false, error: "" });
+        }}
+        onConfirm={() => {
+          const pending = puterPrompt.pending;
+          setPuterPrompt((prev) => ({ ...prev, connecting: true, error: "" }));
+          void (async () => {
+            try {
+              const ok = await puterSignIn();
+              if (!ok) {
+                setSending(false);
+                setPuterPrompt((prev) => ({
+                  ...prev,
+                  connecting: false,
+                  error: "חלון ההתחברות נסגר לפני האישור — אפשר לנסות שוב או לבטל.",
+                }));
+                return;
+              }
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new Event("biohq-ai-updated"));
+              }
+              setPuterPrompt({ open: false, connecting: false, error: "" });
+              if (pending) {
+                await sendMessage(pending.quickAction, pending.customText, pending.overrideImage, true);
+              }
+            } catch (err) {
+              setSending(false);
+              setPuterPrompt((prev) => ({
+                ...prev,
+                connecting: false,
+                error: err instanceof Error ? err.message : "ההתחברות בוטלה — אפשר לנסות שוב.",
+              }));
+            }
+          })();
+        }}
+      />
     </div>
   );
 }

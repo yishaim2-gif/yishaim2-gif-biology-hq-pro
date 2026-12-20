@@ -644,6 +644,27 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
     db.settings.group_pin = "1234";
     mutated = true;
   }
+  if (db.settings.migrated_players_350 !== "1") {
+    const isYehuda = (name: string) => name.trim() === "יהודה קפלן" || name.trim() === "יהודה";
+    if (Array.isArray(db.schedule)) {
+      for (const ms of db.schedule) {
+        if (Array.isArray(ms.completedBy)) {
+          const filtered = ms.completedBy.filter((n) => !isYehuda(String(n || "")));
+          if (filtered.length !== ms.completedBy.length) {
+            ms.completedBy = filtered;
+            mutated = true;
+          }
+        }
+      }
+    }
+    if (Array.isArray(db.subchapterProgress)) {
+      const before = db.subchapterProgress.length;
+      db.subchapterProgress = db.subchapterProgress.filter((s) => !isYehuda(String(s.playerName || "")));
+      if (db.subchapterProgress.length !== before) mutated = true;
+    }
+    db.settings.migrated_players_350 = "1";
+    mutated = true;
+  }
 
   return { db, mutated };
 }

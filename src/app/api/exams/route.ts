@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import { EXAMS_DIR, getPlayersList, readDbAsync, StoredExam, updateDbAsync } from "@/lib/db";
 import { syncContentFolders } from "@/lib/content";
+import { BAGRUT_043381_STRUCTURE, getBundledExamMetaById, mergeWithBundledExams } from "@/lib/bundled-exams";
 import { extractPdfTextFromBuffer } from "@/lib/exam-texts";
 import { uploadToSupabaseStorage } from "@/lib/supabase";
 
@@ -53,17 +54,29 @@ function buildTextExamIndex(rawText: string, examFilename: string) {
 }
 
 function mapExam(e: StoredExam) {
+  const meta = getBundledExamMetaById(e.id);
+  const qCount = e.extractedIndex?.questions
+    ? Object.keys(e.extractedIndex.questions).filter((k) => /^\d+$/.test(k)).length
+    : 0;
   return {
     id: e.id,
     title: e.title,
     year: e.year,
+    hebrewYear: meta?.hebrewYear || "",
     moed: e.moed,
+    moedLabel: meta?.moedLabel || e.moed,
     mimeType: e.mimeType,
     sizeBytes: e.sizeBytes,
     hasRubric: Boolean(e.rubricFilename),
     analysis: e.analysis || "",
     hasSolution: Boolean(e.solution),
-    officialUrl: e.officialUrl || "",
+    officialUrl: e.officialUrl || meta?.officialUrl || "",
+    teachersCenterUrl: meta?.teachersCenterUrl || "",
+    extraLinks: meta?.extraLinks || [],
+    partsBreakdown: meta?.partsBreakdown || BAGRUT_043381_STRUCTURE,
+    questionCount: qCount,
+    isBundled: Boolean(meta),
+    isTextOnlyPractice: Boolean(meta?.isTextOnlyPractice),
     uploaderName: e.uploaderName || "",
     createdAt: e.createdAt,
     fileUrl: e.publicUrl || `/api/exams/${e.id}/file`,
@@ -75,9 +88,7 @@ export async function GET() {
   try {
     syncContentFolders();
     const db = await readDbAsync();
-    const exams = db.exams
-      .slice()
-      .sort((a, b) => (b.year || "").localeCompare(a.year || "") || b.createdAt.localeCompare(a.createdAt));
+    const exams = mergeWithBundledExams(db.exams);
     return NextResponse.json({ exams: exams.map(mapExam) });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "שגיאה בטעינת הבגרויות." }, { status: 500 });

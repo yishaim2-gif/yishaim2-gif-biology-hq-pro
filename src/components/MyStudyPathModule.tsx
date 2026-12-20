@@ -22,6 +22,8 @@ import {
   type StudyPathConfig,
 } from "@/lib/study-path";
 import { emitProgressChanged, PROGRESS_CHANGED_EVENT } from "@/lib/progress";
+import { dedupFetchJson, readCache, writeCache } from "@/lib/client-cache";
+import { normalizeHebrewDateString } from "@/lib/hebrew-date";
 import type { PlayerStageEntry } from "@/types/app";
 import MiniGuideBanner from "./MiniGuideBanner";
 
@@ -44,20 +46,32 @@ export default function MyStudyPathModule({
   const [cloudSavedMsg, setCloudSavedMsg] = useState("");
   const [draftCfg, setDraftCfg] = useState<StudyPathConfig>(DEFAULT_STUDY_PATH_CONFIG);
 
-  const loadPlan = useCallback(async () => {
-    setLoading(true);
+  const cacheKey = `study_plan_v1:${player}`;
+
+  const loadPlan = useCallback(async (forceFresh = false) => {
+    const cached = !forceFresh ? readCache<{ plan?: SavedStudyPlan }>(cacheKey) : null;
+    if (cached?.plan) {
+      setPlan(cached.plan);
+      setDraftCfg(cached.plan.config);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch(`/api/study-plan?player=${encodeURIComponent(player)}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const json = await res.json();
+      const json = await dedupFetchJson<{ plan?: SavedStudyPlan }>(
+        `/api/study-plan?player=${encodeURIComponent(player)}`,
+        { cacheKey, forceFresh }
+      );
       if (json.plan) {
         setPlan(json.plan);
         setDraftCfg(json.plan.config);
       }
+    } catch {
+      // keep cached plan if offline
     } finally {
       setLoading(false);
     }
-  }, [player]);
+  }, [player, cacheKey]);
 
   useEffect(() => {
     void loadPlan();
@@ -113,7 +127,11 @@ export default function MyStudyPathModule({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "toggle_item", playerName: player, itemId, done: nextDone }),
     });
-    if (res.ok) flashCloudSaved("נשמר בענן");
+    if (res.ok) {
+      const json = await res.json().catch(() => null);
+      if (json?.plan) writeCache(cacheKey, { plan: json.plan });
+      flashCloudSaved("נשמר בענן");
+    }
     emitProgressChanged({ player, reason: "study_plan_self" });
   };
 
@@ -134,6 +152,7 @@ export default function MyStudyPathModule({
         if (json.plan) {
           setPlan(json.plan);
           setDraftCfg(json.plan.config);
+          writeCache(cacheKey, { plan: json.plan });
           setSettingsOpen(false);
           flashCloudSaved(action === "save_config" ? "היעד והשעות נשמרו בענן" : "חושב מחדש ונשמר בענן");
           emitProgressChanged({ player, reason: "study_plan_self" });
@@ -187,7 +206,7 @@ export default function MyStudyPathModule({
           </div>
           {todaySession && (
             <p className="mt-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
-              {todaySession.weekdayLabel} • {todaySession.hebrewDate} ({todaySession.dateIso}) —{" "}
+              {todaySession.weekdayLabel} • {normalizeHebrewDateString(todaySession.hebrewDate)} ({todaySession.dateIso}) —{" "}
               <span className="text-brand">{todaySession.totalQuestions} שאלות קמפוס IL</span> ({todaySession.hours} שע׳)
             </p>
           )}
@@ -405,7 +424,7 @@ export default function MyStudyPathModule({
                 >
                   <td className="whitespace-nowrap px-3 py-2.5 align-top">
                     <div className="font-black text-slate-900 dark:text-white">{s.weekdayLabel} • {s.dateIso}</div>
-                    <div className="text-[11px] text-slate-500">{s.hebrewDate}</div>
+                    <div className="text-[11px] text-slate-500">{normalizeHebrewDateString(s.hebrewDate)}</div>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 align-top text-[11px] font-bold">
                     {s.hours} שע׳ ({s.sharePct}%)

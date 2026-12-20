@@ -1,5 +1,5 @@
 import { CELL_SUBCHAPTERS_MAP } from "./cell-course-data";
-import { formatHebrewDate } from "./hebrew-date";
+import { formatHebrewDate, normalizeHebrewDateString } from "./hebrew-date";
 
 export type StudyItemKind = "lesson" | "exam" | "unseen" | "final_exam";
 
@@ -307,7 +307,7 @@ export function printStudyPathHtml(
           return `${check} ${it.subchapterId}${part} ${it.title}${badge} — ${it.questionCount} שאלות`;
         })
         .join("<br/>");
-      return `<tr><td>${s.weekdayLabel}<br/><small>${s.dateIso}</small></td><td>${s.hebrewDate}</td><td>${s.hours} שע׳ (${s.sharePct}%)</td><td>${desc}</td><td><strong>${s.totalQuestions}</strong></td></tr>`;
+      return `<tr><td>${s.weekdayLabel}<br/><small>${s.dateIso}</small></td><td>${normalizeHebrewDateString(s.hebrewDate)}</td><td>${s.hours} שע׳ (${s.sharePct}%)</td><td>${desc}</td><td><strong>${s.totalQuestions}</strong></td></tr>`;
     })
     .join("");
 

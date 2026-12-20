@@ -16,7 +16,9 @@ export const PUTER_MODELS: Array<{ id: string; label: string }> = [
 
 export const GEMINI_MODELS: Array<{ id: string; label: string }> = [
   { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (ברירת מחדל — מהיר וחיסכוני)" },
+  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite (יציב ומהיר)" },
   { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (מתקדם ומדויק)" },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (ניתוב אוטומטי לגרסה עדכנית)" },
 ];
 
 export const GROQ_MODELS: Array<{ id: string; label: string }> = [
@@ -55,7 +57,7 @@ function isModelCompatibleWithEngine(model: string, engine: AiEngine): boolean {
   const m = model.trim();
   if (!m) return false;
   if (engine === "puter") return PUTER_FALLBACK_CHAIN.includes(m);
-  if (engine === "gemini") return m.startsWith("gemini") && m !== "gemini-2.5-flash";
+  if (engine === "gemini") return /^gemini-/i.test(m);
   // groq: disallow gemini / claude / gpt names
   return !/^(gemini|claude|gpt-)/i.test(m);
 }
@@ -143,11 +145,21 @@ export async function isPuterSignedIn(): Promise<boolean> {
   }
 }
 
-export async function puterSignIn(): Promise<boolean> {
+export async function puterSignIn(timeoutMs = 45_000): Promise<boolean> {
   const p = await ensurePuter();
   if (p.auth?.isSignedIn?.()) return true;
-  await p.auth.signIn();
-  return Boolean(p.auth?.isSignedIn?.());
+  try {
+    await Promise.race([
+      p.auth.signIn(),
+      new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error("ההתחברות בוטלה או לקחה יותר מדי זמן — נסה שוב כשתרצה.")), timeoutMs)
+      ),
+    ]);
+    return Boolean(p.auth?.isSignedIn?.());
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("בוטלה")) throw err;
+    throw new Error("חלון ההתחברות נסגר לפני האישור — אפשר לנסות שוב בכל רגע.");
+  }
 }
 
 export async function puterSignOut() {
@@ -233,7 +245,10 @@ export async function runPuterRequest(
 ): Promise<{ text: string; model: string }> {
   const p = await ensurePuter();
   if (!p.auth?.isSignedIn?.()) {
-    await p.auth.signIn();
+    const ok = await puterSignIn();
+    if (!ok) {
+      throw new Error("ההתחברות ל-Puter בוטלה — נסה שוב כשתרצה או בחר מנוע AI אחר בהגדרות.");
+    }
   }
 
   const system =
@@ -328,14 +343,6 @@ export async function aiFetch(url: string, init: RequestInit = {}): Promise<Resp
       ...(personalGemini ? { apiKeyOverride: personalGemini } : {}),
       ...(personalGroq ? { groqKeyOverride: personalGroq } : {}),
     });
-  }
-
-  if (typeof window !== "undefined" && window.puter && !window.puter.auth?.isSignedIn?.()) {
-    try {
-      await window.puter.auth.signIn();
-    } catch {
-      /* handled below */
-    }
   }
 
   const aiResults: Array<{ text: string; model: string }> = [];

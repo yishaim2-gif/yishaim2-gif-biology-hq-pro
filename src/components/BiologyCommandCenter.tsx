@@ -45,6 +45,7 @@ import ErrorBoundary from "./ErrorBoundary";
 import WhatsNewModal349 from "./WhatsNewModal349";
 import PersonalPinModal from "./PersonalPinModal";
 import { computeStudentProgress, emitProgressChanged, PROGRESS_CHANGED_EVENT } from "@/lib/progress";
+import { dedupFetchJson, readCache } from "@/lib/client-cache";
 import QuickSearchModal from "./QuickSearchModal";
 import AdminPanel from "./AdminPanel";
 import WelcomeTourModal from "./WelcomeTourModal";
@@ -188,12 +189,12 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setAiStatus("ready");
         return;
       }
-      const res = await fetch("/api/settings", { cache: "no-store" });
-      if (!res.ok) {
-        setAiStatus("missing");
-        return;
-      }
-      const j = await res.json();
+      const cached = readCache<{ hasGroqKey?: boolean; hasKey?: boolean }>("settings_v1", 60_000);
+      const j =
+        cached ||
+        (await dedupFetchJson<{ hasGroqKey?: boolean; hasKey?: boolean }>("/api/settings", {
+          cacheKey: "settings_v1",
+        }));
       const has = eng === "groq" ? Boolean(j.hasGroqKey) : Boolean(j.hasKey);
       setAiStatus(has ? "ready" : "missing");
     } catch {
@@ -347,25 +348,17 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     return () => document.removeEventListener("mousedown", onDown);
   }, []);
 
-  // Poll chat lightly for unread badge when on other tabs
+  // Poll chat lightly for unread badge when on other tabs (skip when chat tab owns polling)
   useEffect(() => {
-    if (!loggedIn || !sc.featureFlags.chat) return;
+    if (!loggedIn || !sc.featureFlags.chat || activeTab === "chat") return;
     const poll = async () => {
       try {
-        const res = await fetch("/api/chat", { cache: "no-store" });
-        if (!res.ok) return;
-        const j = await res.json();
-        const msgs: Array<{ id: string; playerName: string }> = j.messages || [];
+        const j = await dedupFetchJson<{ messages?: Array<{ id: string; playerName: string }> }>("/api/chat", {
+          cacheKey: "chat_messages_v1",
+        });
+        const msgs = j.messages || [];
         if (msgs.length === 0) return;
         const newest = msgs[msgs.length - 1];
-        if (activeTab === "chat") {
-          lastSeenChatIdRef.current = newest.id;
-          try {
-            localStorage.setItem("biohq_last_chat_id", newest.id);
-          } catch {}
-          setUnreadChat(0);
-          return;
-        }
         const seenId = lastSeenChatIdRef.current;
         if (!seenId) {
           lastSeenChatIdRef.current = newest.id;
@@ -379,9 +372,12 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         // ignore offline
       }
     };
-    void poll();
-    const t = window.setInterval(() => void poll(), 15000);
-    return () => window.clearInterval(t);
+    const kickoff = window.setTimeout(() => void poll(), 2500);
+    const t = window.setInterval(() => void poll(), 25000);
+    return () => {
+      window.clearTimeout(kickoff);
+      window.clearInterval(t);
+    };
   }, [activeTab, loggedIn, player, sc.featureFlags.chat]);
 
   // Clear unread counter on entering chat tab

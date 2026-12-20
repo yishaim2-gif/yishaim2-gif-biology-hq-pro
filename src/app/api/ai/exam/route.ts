@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withAiBridge } from "@/lib/ai-bridge";
 import fs from "fs";
 import { readDbAsync, resolveStoredPath, StoredExam, updateDbAsync } from "@/lib/db";
+import { mergeWithBundledExams } from "@/lib/bundled-exams";
 import { CAMPUS_IL_UNITS } from "@/lib/curriculum";
 import {
   findQuestionText,
@@ -18,7 +19,7 @@ function imagePartIfNeeded(exam: StoredExam, rubric = false): GeminiContentPart 
   const mime = rubric ? exam.rubricMime : exam.mimeType;
   if (mime && !mime.startsWith("image/")) return null;
   const stored = rubric ? exam.rubricFilename : exam.storedFilename;
-  if (!stored) return null;
+  if (!stored || stored.startsWith("bundled:")) return null;
   const p = resolveStoredPath("exams", stored);
   if (!fs.existsSync(p)) return null;
   return {
@@ -39,7 +40,7 @@ async function handlePost(req: NextRequest): Promise<Response> {
     const body = await req.json();
     const action = String(body.action || "");
     const db = await readDbAsync();
-    const exam = db.exams.find((e) => e.id === body.examId);
+    const exam = mergeWithBundledExams(db.exams).find((e) => e.id === body.examId);
     if (!exam) return NextResponse.json({ error: "הבגרות לא נמצאה." }, { status: 404 });
 
     // Clear cached analysis/solution on request

@@ -103,7 +103,6 @@ export async function GET() {
 
     const playerSummaries = Array.from(playerAgg.values())
       .map((p) => {
-        const subCount = db.subchapterProgress.filter((s) => s.playerName === p.playerName && s.completed).length;
         const accuracy = p.totalAnswered > 0 ? Math.round((p.totalCorrect / p.totalAnswered) * 100) : 0;
         const stageEntry = db.playerStages?.[p.playerName] || null;
         const stageText = stageEntry?.stageText || "";
@@ -115,6 +114,12 @@ export async function GET() {
           playerStage: stageEntry,
           doneSubchapterList,
         });
+        const reachedCellUnits = Math.max(0, (globalProg.unitId <= 12 ? globalProg.unitId - 1 : 0));
+        const completedCellUnitsFromSubs = CELL_COURSE_UNIT_LIST.filter((u) => {
+          const subIds = Object.keys(u.subchapters);
+          return subIds.length > 0 && subIds.every((id) => globalProg.doneSubchapterIds.includes(id));
+        }).length;
+        const unifiedCompletedUnits = Math.max(p.completedUnits, reachedCellUnits, completedCellUnitsFromSubs);
         const weeklyPractices =
           db.leaderboard.filter((l) => l.playerName === p.playerName && l.createdAt >= weekAgoIso).length +
           db.studyLogs.filter((l) => l.playerName === p.playerName && l.createdAt >= weekAgoIso).length;
@@ -124,8 +129,8 @@ export async function GET() {
           totalAnswered: p.totalAnswered,
           totalCorrect: p.totalCorrect,
           accuracy,
-          completedUnits: p.completedUnits,
-          masteryPct: Math.min(100, Math.round((accuracy * 0.6) + Math.min(40, subCount))),
+          completedUnits: unifiedCompletedUnits,
+          masteryPct: Math.min(100, Math.round((accuracy * 0.6) + Math.min(40, Math.round((globalProg.percent / 100) * 40)))),
           bestStreak: p.bestStreak,
           stageText,
           cellPercent: globalProg.percent,
