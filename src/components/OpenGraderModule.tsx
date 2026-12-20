@@ -20,6 +20,7 @@ import {
   BarChart3,
 } from "lucide-react";
 import { aiFetch } from "@/lib/ai-client";
+import { shareToChavrutaChat } from "@/lib/share-to-chat";
 import { compressImageFile } from "@/lib/image-compress";
 import { CAMPUS_IL_UNITS } from "@/lib/curriculum";
 import {
@@ -593,6 +594,23 @@ export default function OpenGraderModule({
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Editor Column */}
         <form onSubmit={handleGradeAnswer} className="space-y-4 xl:col-span-6">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await shareToChavrutaChat({
+                  playerName: (typeof window !== "undefined" ? localStorage.getItem("biohq_active_player") : null) || "חבר קבוצה",
+                  kind: "שאלה פתוחה",
+                  subchapterOrUnit: mode === "unseen_12_2" ? "אנסין 12.2" : `יחידה ${unitId}`,
+                  promptText: questionText,
+                });
+                if (ok) alert("השאלה הפתוחה שותפה בצ׳אט החברותא!");
+              }}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+            >
+              💬 שתף בצ׳אט החברותא
+            </button>
+          </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
             <label className="mb-2 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
               <span>

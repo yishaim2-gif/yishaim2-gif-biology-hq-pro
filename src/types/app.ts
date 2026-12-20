@@ -177,12 +177,15 @@ export interface ChatMessage {
   createdAt: string;
 }
 
+export type ChavrutaStatus = "mastering" | "reviewing" | "needs_help";
+
 export interface LiveRoomParticipant {
   playerName: string;
   score: number;
   answered: number;
   weakUnits: number[];
   finished: boolean;
+  studyStatus?: ChavrutaStatus;
 }
 
 export interface LiveRoom {
@@ -190,6 +193,9 @@ export interface LiveRoom {
   title: string;
   hostName: string;
   unitId: number;
+  subchapterId?: string;
+  pomodoroMode?: "25-5" | "45-10";
+  pomodoroStartedAt?: string;
   questionIds: string[];
   participants: LiveRoomParticipant[];
   status: "open" | "closed";
@@ -223,6 +229,10 @@ export interface LeaderboardData {
     masteryPct?: number;
     bestStreak?: number;
     stageText?: string;
+    cellPercent?: number;
+    studyStreakDays?: number;
+    weeklyPractices?: number;
+    kudosCount?: number;
   }>;
   totalUnits?: number;
 }

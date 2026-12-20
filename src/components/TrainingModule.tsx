@@ -1,5 +1,7 @@
 "use client";
 
+import { shareToChavrutaChat } from "@/lib/share-to-chat";
+
 import React, { useMemo, useState } from "react";
 import {
   Target,
@@ -317,6 +319,24 @@ export default function TrainingModule({ data, player, onDataChanged }: Training
               </h3>
 
               <div className="space-y-2.5">
+                <div className="mb-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const opts = diagCurrent.options.map((o, i) => `${i + 1}. ${o}`).join("\n");
+                      const ok = await shareToChavrutaChat({
+                        playerName: player,
+                        kind: "שאלה אמריקאית",
+                        subchapterOrUnit: diagCurrent.subchapterId ? `תת-פרק ${diagCurrent.subchapterId}` : `יחידה ${diagCurrent.unitId}`,
+                        promptText: `${diagCurrent.question}\n${opts}`,
+                      });
+                      if (ok) alert("השאלה שותפה בצ׳אט החברותא!");
+                    }}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                  >
+                    💬 שתף בצ׳אט החברותא
+                  </button>
+                </div>
                 {diagCurrent.options.map((opt, idx) => {
                   const chosen = diagSelected === idx;
                   const isCorrect = idx === diagCurrent.correctIndex;

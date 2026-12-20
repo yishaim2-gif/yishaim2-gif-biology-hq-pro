@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { getPlayersList, readDbAsync, updateDbAsync } from "@/lib/db";
 import { getSupabaseServer, loadLiveRoomsFromSupabase } from "@/lib/supabase";
-import type { LiveRoom } from "@/types/app";
+import type { ChavrutaStatus, LiveRoom } from "@/types/app";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,34 +16,52 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const unitId = Number(body?.unitId) || 0;
+    const isChavruta = body?.kind === "chavruta";
+    const subchapterId = typeof body?.subchapterId === "string" ? body.subchapterId.trim() : "";
+    const unitId = Number(body?.unitId) || (subchapterId ? Number(subchapterId.split(".")[0]) || 0 : 0);
     const count = body?.count === 10 ? 10 : 5;
+    const pomodoroMode: "25-5" | "45-10" = body?.pomodoroMode === "45-10" ? "45-10" : "25-5";
+    const pomodoroStartedAt = new Date().toISOString();
+    const validStatuses = new Set<ChavrutaStatus>(["mastering", "reviewing", "needs_help"]);
+    const hostStatus: ChavrutaStatus | undefined = validStatuses.has(body?.studyStatus) ? body.studyStatus : "reviewing";
 
     const room = await updateDbAsync((db) => {
       const players = getPlayersList(db);
       const reqHost = typeof body?.hostName === "string" ? body.hostName.trim() : "";
       const hostName = players.includes(reqHost) ? reqHost : players[0];
 
-      const pool = db.questions.filter((q) => !q.flagged && (unitId === 0 || q.unitId === unitId));
+      const pool = isChavruta ? [] : db.questions.filter((q) => !q.flagged && (unitId === 0 || q.unitId === unitId));
       const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, count);
       const questionIds = shuffled.map((q) => q.id);
 
       const title =
         typeof body?.title === "string" && body.title.trim()
           ? body.title.trim().slice(0, 80)
-          : unitId > 0
-            ? `תרגול חי: יחידה ${unitId} (${count} שאלות)`
-            : `תרגול חי מעורב (${count} שאלות)`;
+          : isChavruta
+            ? `חברותא חיה: תת-פרק ${subchapterId || unitId || "כללי"}`
+            : unitId > 0
+              ? `תרגול חי: יחידה ${unitId} (${count} שאלות)`
+              : `תרגול חי מעורב (${count} שאלות)`;
 
       const created: LiveRoom = {
         id: `room-${Date.now()}-${crypto.randomBytes(2).toString("hex")}`,
         title,
         hostName,
         unitId,
+        ...(isChavruta ? { subchapterId, pomodoroMode, pomodoroStartedAt } : {}),
         questionIds,
-        participants: [{ playerName: hostName, score: 0, answered: 0, weakUnits: [], finished: false }],
+        participants: [
+          {
+            playerName: hostName,
+            score: 0,
+            answered: 0,
+            weakUnits: [],
+            finished: false,
+            ...(isChavruta ? { studyStatus: hostStatus } : {}),
+          },
+        ],
         status: "open",
-        createdAt: new Date().toISOString(),
+        createdAt: pomodoroStartedAt,
       };
 
       db.liveRooms.unshift(created);
@@ -67,7 +85,9 @@ export async function POST(req: NextRequest) {
           title: room.title,
           host_name: room.hostName,
           unit_id: room.unitId,
-          question_ids: room.questionIds,
+          question_ids: room.subchapterId
+            ? ["__chavruta__", room.subchapterId, room.pomodoroMode || "25-5", room.pomodoroStartedAt || room.createdAt]
+            : room.questionIds,
           participants: room.participants,
           status: room.status,
           created_at: room.createdAt,
@@ -111,6 +131,15 @@ export async function PATCH(req: NextRequest) {
       if (typeof body?.answered === "number") part.answered = body.answered;
       if (Array.isArray(body?.weakUnits)) part.weakUnits = body.weakUnits.map(Number);
       if (typeof body?.finished === "boolean") part.finished = body.finished;
+      if (body?.studyStatus === "mastering" || body?.studyStatus === "reviewing" || body?.studyStatus === "needs_help") {
+        part.studyStatus = body.studyStatus;
+      }
+      if (body?.pomodoroMode === "25-5" || body?.pomodoroMode === "45-10") {
+        room.pomodoroMode = body.pomodoroMode;
+      }
+      if (typeof body?.pomodoroStartedAt === "string" && body.pomodoroStartedAt) {
+        room.pomodoroStartedAt = body.pomodoroStartedAt;
+      }
       if (body?.status === "closed") room.status = "closed";
 
       return { ...room };
@@ -122,7 +151,20 @@ export async function PATCH(req: NextRequest) {
     if (sb) {
       await sb
         .from("live_rooms")
-        .update({ participants: updated.participants, status: updated.status })
+        .update({
+          participants: updated.participants,
+          status: updated.status,
+          ...(updated.subchapterId
+            ? {
+                question_ids: [
+                  "__chavruta__",
+                  updated.subchapterId,
+                  updated.pomodoroMode || "25-5",
+                  updated.pomodoroStartedAt || updated.createdAt,
+                ],
+              }
+            : {}),
+        })
         .eq("id", roomId);
     }
 

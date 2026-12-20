@@ -1,5 +1,7 @@
 "use client";
 
+import { shareToChavrutaChat } from "@/lib/share-to-chat";
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Layers, Lightbulb, RotateCcw, Shuffle, X } from "lucide-react";
 import { CAMPUS_IL_UNITS, CORE_AND_DEEPENING_COURSES, CourseId, CurriculumCourse, CurriculumUnit } from "@/lib/curriculum";
@@ -369,6 +371,22 @@ export default function FlashcardsModule({
                 כרטיסייה {idx + 1} מתוך {order.length}
               </span>
               <span>לחצו על הכרטיסייה כדי להפוך</span>
+              <button
+                type="button"
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  const ok = await shareToChavrutaChat({
+                    playerName: player,
+                    kind: "כרטיסיית מושג",
+                    subchapterOrUnit: current.subchapterId ? `תת-פרק ${current.subchapterId}` : `יחידה ${current.unitId}`,
+                    promptText: current.term,
+                  });
+                  if (ok) alert("המושג שותף בצ׳אט החברותא!");
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+              >
+                💬 שתף בצ׳אט החברותא
+              </button>
             </div>
 
             <button

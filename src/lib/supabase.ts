@@ -208,16 +208,23 @@ export async function loadLiveRoomsFromSupabase(): Promise<LiveRoom[] | null> {
       .limit(20);
     if (error) logSupabaseError("select live_rooms", error);
     if (error || !Array.isArray(data)) return null;
-    return data.map((r) => ({
-      id: String(r.id),
-      title: String(r.title || ""),
-      hostName: String(r.host_name || ""),
-      unitId: Number(r.unit_id || 0),
-      questionIds: Array.isArray(r.question_ids) ? r.question_ids.map(String) : [],
-      participants: Array.isArray(r.participants) ? r.participants : [],
-      status: r.status === "closed" ? "closed" : "open",
-      createdAt: String(r.created_at || new Date().toISOString()),
-    }));
+    return data.map((r) => {
+      const qIds = Array.isArray(r.question_ids) ? r.question_ids.map(String) : [];
+      const isChavruta = qIds[0] === "__chavruta__";
+      return {
+        id: String(r.id),
+        title: String(r.title || ""),
+        hostName: String(r.host_name || ""),
+        unitId: Number(r.unit_id || 0),
+        subchapterId: isChavruta ? qIds[1] || undefined : undefined,
+        pomodoroMode: isChavruta && (qIds[2] === "45-10" || qIds[2] === "25-5") ? qIds[2] : undefined,
+        pomodoroStartedAt: isChavruta ? qIds[3] || undefined : undefined,
+        questionIds: isChavruta ? [] : qIds,
+        participants: Array.isArray(r.participants) ? r.participants : [],
+        status: r.status === "closed" ? "closed" : "open",
+        createdAt: String(r.created_at || new Date().toISOString()),
+      };
+    });
   } catch (err) {
     logSupabaseError("select live_rooms (exception)", err);
     return null;

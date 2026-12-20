@@ -24,6 +24,7 @@ import { getSupabaseBrowser } from "@/lib/supabase";
 import { compressImageFile } from "@/lib/image-compress";
 import TrapText from "./TrapText";
 import LeaderboardModule from "./LeaderboardModule";
+import LiveChavrutaCard from "./LiveChavrutaCard";
 import { useUiFeedback } from "./UiFeedback";
 
 interface GroupChatTabProps {
@@ -403,6 +404,8 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
 
       {/* VIEW 1: GROUP CHAT + SILENT POMODORO + DAILY TRAP */}
       {subTab === "chat" && (
+        <>
+        <LiveChavrutaCard player={player} onInviteSent={() => void loadChat()} />
         <div className="space-y-4">
           {/* Upgrade 7: Group Silent Study Session (Pomodoro 20m) Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
@@ -775,9 +778,11 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
             </form>
           </div>
         </div>
+        </>
       )}
 
       {/* VIEW 2: LIVE GROUP PRACTICE ROOMS */}
+
       {subTab === "rooms" && (
         <div className="space-y-4">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">

@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
-import { getCurriculumUnits, getPlayersList, readDbAsync } from "@/lib/db";
+import { NextRequest, NextResponse } from "next/server";
+import { getCurriculumUnits, getPlayersList, readDbAsync, updateDbAsync } from "@/lib/db";
+import { CELL_COURSE_UNIT_LIST } from "@/lib/cell-course-data";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,11 +76,44 @@ export async function GET() {
       }
     }
 
+    const allCellSubIds = CELL_COURSE_UNIT_LIST.flatMap((u) => Object.keys(u.subchapters));
+    const weekAgoIso = new Date(Date.now() - 7 * 86400000).toISOString();
+
+    const calcStreak = (name: string) => {
+      const dates = new Set(db.studyLogs.filter((l) => l.playerName === name).map((l) => l.dateIso));
+      if (dates.size === 0) return 0;
+      const today = new Date();
+      const todayIso = today.toISOString().slice(0, 10);
+      const yest = new Date(today);
+      yest.setDate(today.getDate() - 1);
+      const yestIso = yest.toISOString().slice(0, 10);
+      const cursor = dates.has(todayIso) ? new Date(today) : dates.has(yestIso) ? yest : null;
+      if (!cursor) return 0;
+      let st = 0;
+      for (let i = 0; i < 60; i++) {
+        if (!dates.has(cursor.toISOString().slice(0, 10))) break;
+        st++;
+        cursor.setDate(cursor.getDate() - 1);
+      }
+      return st;
+    };
+
     const playerSummaries = Array.from(playerAgg.values())
       .map((p) => {
         const subCount = db.subchapterProgress.filter((s) => s.playerName === p.playerName && s.completed).length;
         const accuracy = p.totalAnswered > 0 ? Math.round((p.totalCorrect / p.totalAnswered) * 100) : 0;
-        const stageText = db.playerStages?.[p.playerName]?.stageText || "";
+        const stageEntry = db.playerStages?.[p.playerName];
+        const stageText = stageEntry?.stageText || "";
+        const stageIdx = stageEntry?.subchapterId ? allCellSubIds.indexOf(stageEntry.subchapterId) : -1;
+        const cellDone = Math.max(
+          db.subchapterProgress.filter((s) => s.playerName === p.playerName && s.completed && allCellSubIds.includes(s.subchapterId)).length,
+          stageIdx >= 0 ? stageIdx : 0
+        );
+        const cellPercent = Math.min(100, Math.round((cellDone / (allCellSubIds.length || 80)) * 100));
+        const weeklyPractices =
+          db.leaderboard.filter((l) => l.playerName === p.playerName && l.createdAt >= weekAgoIso).length +
+          db.studyLogs.filter((l) => l.playerName === p.playerName && l.createdAt >= weekAgoIso).length;
+        const kudosCount = Number(db.settings[`kudos:${p.playerName}`] || 0) || 0;
         return {
           playerName: p.playerName,
           totalAnswered: p.totalAnswered,
@@ -89,6 +123,10 @@ export async function GET() {
           masteryPct: Math.min(100, Math.round((accuracy * 0.6) + Math.min(40, subCount))),
           bestStreak: p.bestStreak,
           stageText,
+          cellPercent,
+          studyStreakDays: calcStreak(p.playerName),
+          weeklyPractices,
+          kudosCount,
         };
       })
       .sort((a, b) => b.totalCorrect - a.totalCorrect || b.totalAnswered - a.totalAnswered);
@@ -102,5 +140,26 @@ export async function GET() {
   } catch (err) {
     const message = err instanceof Error ? err.message : "שגיאה בטעינת טבלת המובילים.";
     return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    if (body?.action === "kudos") {
+      const target = typeof body?.targetPlayer === "string" ? body.targetPlayer.trim() : "";
+      if (!target) return NextResponse.json({ error: "חסר שם תלמיד." }, { status: 400 });
+      let nextCount = 0;
+      await updateDbAsync((db) => {
+        if (!getPlayersList(db).includes(target)) return;
+        const key = `kudos:${target}`;
+        nextCount = (Number(db.settings[key] || 0) || 0) + 1;
+        db.settings[key] = String(nextCount);
+      });
+      return NextResponse.json({ ok: true, targetPlayer: target, kudosCount: nextCount });
+    }
+    return NextResponse.json({ error: "פעולה לא נתמכת." }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "שגיאה בעדכון." }, { status: 400 });
   }
 }
