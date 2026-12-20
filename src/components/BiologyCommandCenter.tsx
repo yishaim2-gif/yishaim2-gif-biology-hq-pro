@@ -39,6 +39,7 @@ import SummariesModule from "./SummariesModule";
 import TutorAndLabsTab from "./TutorAndLabsTab";
 import GroupChatTab from "./GroupChatTab";
 import SettingsModal from "./SettingsModal";
+import HeaderDateBadge from "./HeaderDateBadge";
 import QuickSearchModal from "./QuickSearchModal";
 import AdminPanel from "./AdminPanel";
 import WelcomeTourModal from "./WelcomeTourModal";
@@ -728,9 +729,13 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 <Dna className="h-4 w-4" />
               </div>
               <ActiveIcon className="hidden h-4 w-4 text-brand lg:inline" />
-              <span className="text-xs font-black text-slate-800 sm:text-sm dark:text-white">
-                {activeNav?.label || sc.title}
-              </span>
+              <div className="flex flex-col leading-tight">
+                <span className="text-xs font-black text-slate-800 sm:text-sm dark:text-white">
+                  {activeNav?.label || sc.title}
+                </span>
+              </div>
+              <span className="mx-1 hidden h-6 w-px bg-slate-200 sm:block dark:bg-slate-700" aria-hidden="true" />
+              <HeaderDateBadge player={player} />
             </div>
 
             {/* Center: Command Search Bar */}
@@ -1071,6 +1076,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
       {/* Modals */}
       <SettingsModal
+        player={player}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onSettingsChanged={async () => {

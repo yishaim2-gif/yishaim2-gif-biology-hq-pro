@@ -28,22 +28,31 @@
 /* 3-Layer Surface Hierarchy & Default Teal Brand Palette */
 :root,
 [data-accent="teal"] {
-  --surface-canvas: #f4f7fa;
+  --surface-canvas: #f3f6f9;
   --surface-card: #ffffff;
-  --surface-subtle: #f8fafc;
-  --ink-primary: #0f172a;
+  --surface-subtle: #f7f9fb;
+  --ink-primary: #0b1b33;
   --ink-secondary: #475569;
   --border-subtle: rgba(203, 213, 225, 0.75);
 
-  --brand-50: #f0fdfa;
-  --brand-100: #ccfbf1;
-  --brand-200: #99f6e4;
-  --brand-500: #14b8a6;
-  --brand-600: #0d9488;
-  --brand-700: #0f766e;
-  --brand-soft: rgba(20, 184, 166, 0.12);
-  --brand-ring: rgba(13, 148, 136, 0.35);
-  --brand-glow: rgba(20, 184, 166, 0.20);
+  /* Calm academic palette: deep navy, emerald, soft gold */
+  --navy-900: #0a1a33;
+  --navy-800: #0f2747;
+  --navy-700: #153761;
+  --gold-300: #ecd9a0;
+  --gold-400: #e0bf6a;
+  --gold-500: #c9a24a;
+  --hero-gradient: linear-gradient(to left, #0f2747 0%, #0d4a49 55%, #0b6b54 100%);
+
+  --brand-50: #ecfdf5;
+  --brand-100: #d1fae5;
+  --brand-200: #a7f3d0;
+  --brand-500: #12a07a;
+  --brand-600: #0b7a5e;
+  --brand-700: #075e49;
+  --brand-soft: rgba(16, 150, 112, 0.12);
+  --brand-ring: rgba(11, 122, 94, 0.38);
+  --brand-glow: rgba(16, 150, 112, 0.16);
 }
 
 [data-accent="indigo"] {
@@ -95,9 +104,10 @@
 }
 
 .dark {
-  --surface-canvas: #090f1a;
-  --surface-card: #111b2e;
-  --surface-subtle: #172338;
+  --hero-gradient: linear-gradient(to left, #0a1a33 0%, #0b3a3d 58%, #0a5a48 100%);
+  --surface-canvas: #080e1b;
+  --surface-card: #101b30;
+  --surface-subtle: #16233b;
   --ink-primary: #f1f5f9;
   --ink-secondary: #94a3b8;
   --border-subtle: rgba(255, 255, 255, 0.10);
@@ -294,4 +304,75 @@ input[type="range"].bio-slider::-webkit-slider-thumb:hover {
     page-break-inside: avoid;
     break-inside: avoid;
   }
+}
+
+/* ===== v3.4.5 — calm academic look: depth, typography, micro-interactions ===== */
+[data-accent]:not([data-accent="teal"]) {
+  --hero-gradient: linear-gradient(to left, var(--brand-700), var(--brand-600), var(--brand-500));
+}
+
+body {
+  line-height: 1.65;
+  letter-spacing: 0;
+  text-rendering: optimizeLegibility;
+}
+h1, h2, h3 {
+  font-family: var(--font-assistant), var(--font-heebo), system-ui, sans-serif;
+  text-wrap: balance;
+}
+p, li { text-wrap: pretty; }
+
+/* Subtle gold בס״ד badge */
+.basad-badge {
+  color: #8a6a1f;
+  font-family: var(--font-assistant), var(--font-heebo), serif;
+}
+.dark .basad-badge { color: var(--gold-400); }
+
+/* Prominent gold call-to-action (dark navy text on gold: AAA contrast) */
+.btn-gold {
+  background: linear-gradient(135deg, #f0d98f, var(--gold-400) 55%, #cfa94f);
+  color: #0a1a33;
+  box-shadow: 0 6px 18px -6px rgba(201, 162, 74, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+.btn-gold:hover { transform: translateY(-1px); filter: brightness(1.04); box-shadow: 0 10px 24px -8px rgba(201, 162, 74, 0.8), inset 0 1px 0 rgba(255,255,255,.5); }
+.btn-gold:active { transform: translateY(0) scale(0.99); }
+.btn-gold:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+
+.progress-ring-arc { transition: stroke-dashoffset 0.9s cubic-bezier(.2,.8,.2,1); }
+
+/* Cards: gentle depth + lift on hover (pointer devices only) */
+main .rounded-2xl.border,
+main .rounded-3xl.border {
+  box-shadow: 0 1px 2px rgba(10, 26, 51, 0.04), 0 8px 24px -14px rgba(10, 26, 51, 0.18);
+}
+.dark main .rounded-2xl.border,
+.dark main .rounded-3xl.border {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px -16px rgba(0, 0, 0, 0.6);
+}
+@media (hover: hover) {
+  main button, main a { transition: background-color .18s ease, border-color .18s ease, transform .18s ease, box-shadow .18s ease; }
+  main button:not(:disabled):hover { transform: translateY(-1px); }
+}
+main button:not(:disabled):active { transform: scale(0.985); }
+
+:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; border-radius: 6px; }
+
+/* Mobile polish: comfortable tap targets and safe spacing */
+@media (max-width: 640px) {
+  main button, main a { min-height: 40px; }
+  main { padding-left: 0.75rem; padding-right: 0.75rem; }
+  h1 { line-height: 1.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  main button:not(:disabled):hover,
+  .btn-gold:hover { transform: none; }
 }

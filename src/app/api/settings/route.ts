@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin";
 import { getPlayersList, readDbAsync, updateDbAsync } from "@/lib/db";
+import { normalizeUiPrefs } from "@/lib/ui-prefs";
 import { resolveGeminiApiKey, resolveGroqApiKey } from "@/lib/gemini";
 
 export const runtime = "nodejs";
@@ -12,12 +13,20 @@ function maskKey(key: string): string {
   return `${key.slice(0, 6)}••••${key.slice(-4)}`;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const db = await readDbAsync();
+  const playerParam = req.nextUrl.searchParams.get("player") || "";
+  let uiPrefs = normalizeUiPrefs(null);
+  try {
+    uiPrefs = normalizeUiPrefs(JSON.parse(db.settings[`ui_prefs:${playerParam}`] || "{}"));
+  } catch {
+    // keep defaults
+  }
   const geminiKey = resolveGeminiApiKey();
   const groqKey = resolveGroqApiKey();
 
   return NextResponse.json({
+    uiPrefs,
     hasKey: Boolean(geminiKey),
     hasGroqKey: Boolean(groqKey),
     maskedKey: maskKey(geminiKey),
@@ -39,6 +48,20 @@ export async function POST(req: NextRequest) {
       const expected = db.settings.group_pin || "1234";
       const valid = String(body?.pin || "").trim() === expected;
       return NextResponse.json({ valid });
+    }
+
+    // Open action: per-student header preferences (בס״ד badge + Hebrew date), saved in biohq_state.
+    if (body?.action === "set_ui_prefs") {
+      const name = typeof body?.playerName === "string" ? body.playerName.trim() : "";
+      const prefs = normalizeUiPrefs(body?.uiPrefs);
+      let saved = false;
+      await updateDbAsync((db) => {
+        if (!getPlayersList(db).includes(name)) return;
+        db.settings[`ui_prefs:${name}`] = JSON.stringify(prefs);
+        saved = true;
+      });
+      if (!saved) return NextResponse.json({ error: "תלמיד לא מוכר." }, { status: 400 });
+      return NextResponse.json({ ok: true, uiPrefs: prefs });
     }
 
     const wantsChange =

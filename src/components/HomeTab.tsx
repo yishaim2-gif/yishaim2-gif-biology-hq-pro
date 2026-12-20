@@ -35,11 +35,13 @@ import {
 } from "lucide-react";
 import { BootstrapData, CourseId, DeepeningTrackId, PlayerStageEntry, SummaryItem } from "@/types/app";
 import { DEEPENING_COMPARISON } from "@/lib/bagrut-knowledge";
+import { formatHebrewDate } from "@/lib/hebrew-date";
 import { aiFetch } from "@/lib/ai-client";
 import { buildWeeklySlotIcsEvents, downloadScheduleIcs, printScheduleHtml } from "@/lib/ics-export";
 import WeeklySessionCard from "./WeeklySessionCard";
 import DailyLogAndQuizModal from "./DailyLogAndQuizModal";
 import ConceptWebModal from "./ConceptWebModal";
+import HeroProgressAndTip from "./HeroProgressAndTip";
 import PwaInstallBanner from "./PwaInstallBanner";
 import StagePickerInput from "./StagePickerInput";
 import { useUiFeedback } from "./UiFeedback";
@@ -268,18 +270,21 @@ export default function HomeTab({
   const [aiPlan, setAiPlan] = useState<{ title: string; notes: string; items: AiScheduleItem[] } | null>(null);
   const [applyingSchedule, setApplyingSchedule] = useState(false);
 
-  const hebrewDate = useMemo(() => {
-    try {
-      return new Intl.DateTimeFormat("he-IL-u-ca-hebrew", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }).format(new Date());
-    } catch {
-      return new Date().toLocaleDateString("he-IL");
-    }
-  }, []);
+  const hebrewDate = useMemo(() => formatHebrewDate(new Date()), []);
+
+  // Progress ring: position of the student's saved stage among the 80 official cell-course subchapters
+  const cellProgress = useMemo(() => {
+    const all = data.units
+      .filter((u) => u.courseId === "cell")
+      .flatMap((u) => (u.subchapters || []).map((sc) => sc.id));
+    const total = all.length || 80;
+    const doneByMe = all.filter((id) => (data.subchapterDoneBy[id] || []).includes(player)).length;
+    const stageSub = data.playerStage?.subchapterId;
+    const stageIdx = stageSub ? all.indexOf(stageSub) : -1;
+    const reached = stageIdx >= 0 ? stageIdx : 0;
+    const done = Math.max(doneByMe, reached);
+    return { total, done, percent: (done / total) * 100 };
+  }, [data.units, data.subchapterDoneBy, data.playerStage, player]);
 
   const bagrutCountdownDays = useMemo(() => {
     const iso = data.curriculumConfig?.targetBagrutDateIso || "2028-06-15";
@@ -561,7 +566,7 @@ export default function HomeTab({
       <section
         className="rounded-3xl p-5 text-white shadow-lg sm:p-6"
         style={{
-          backgroundImage: "linear-gradient(to left, var(--brand-700), var(--brand-600), var(--brand-500))",
+          backgroundImage: "var(--hero-gradient)",
         }}
       >
         {/* Top Meta Strip */}
@@ -694,6 +699,22 @@ export default function HomeTab({
             </div>
           </div>
         </div>
+
+        <HeroProgressAndTip
+          percent={cellProgress.percent}
+          stageLabel={data.playerStage?.stageText || ""}
+          doneCount={cellProgress.done}
+          totalCount={cellProgress.total}
+          streakDays={studyDayStreak}
+          continueLabel={
+            lastVisited ? lastVisited.label : `${nextUncompleted.label}: ${nextUncompleted.title}`
+          }
+          onContinue={() =>
+            lastVisited
+              ? handleStartWithMemory(lastVisited.unitId, lastVisited.subchapterId, lastVisited.label)
+              : handleStartWithMemory(nextUncompleted.unitId, nextUncompleted.subchapterId, nextUncompleted.label)
+          }
+        />
 
         {/* Inline Permanent Stage Editor */}
         {stageEditorOpen && (

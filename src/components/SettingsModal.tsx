@@ -36,13 +36,16 @@ import {
   setPersonalApiKey,
 } from "@/lib/ai-client";
 
+import HeaderPrefsToggles from "./HeaderPrefsToggles";
+
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
   onSettingsChanged: () => Promise<void>;
+  player?: string;
 }
 
-export default function SettingsModal({ open, onClose, onSettingsChanged }: SettingsModalProps) {
+export default function SettingsModal({ open, onClose, onSettingsChanged, player }: SettingsModalProps) {
   const [geminiKeyInput, setGeminiKeyInput] = useState("");
   const [groqKeyInput, setGroqKeyInput] = useState("");
   const [serverMaskedKey, setServerMaskedKey] = useState("");
@@ -564,6 +567,8 @@ export default function SettingsModal({ open, onClose, onSettingsChanged }: Sett
               </div>
             )}
           </div>
+
+          {player && <HeaderPrefsToggles player={player} open={open} />}
 
           {/* Backup & Restore Questions */}
           <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">
