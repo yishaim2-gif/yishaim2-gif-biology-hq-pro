@@ -3,8 +3,16 @@
 import { shareToChavrutaChat } from "@/lib/share-to-chat";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Layers, Lightbulb, RotateCcw, Shuffle, X } from "lucide-react";
+import { CalendarClock, Layers, Lightbulb, RotateCcw, Shuffle } from "lucide-react";
 import { CAMPUS_IL_UNITS, CORE_AND_DEEPENING_COURSES, CourseId, CurriculumCourse, CurriculumUnit } from "@/lib/curriculum";
+import {
+  computeNextSm2,
+  formatIntervalLabel,
+  isDueNow,
+  SM2_RATINGS,
+  type Sm2Rating,
+  type Sm2State,
+} from "@/lib/sm2";
 
 interface Card {
   id: string;
@@ -16,6 +24,7 @@ interface Card {
   source: string;
   known: boolean;
   seen: boolean;
+  sm2?: Sm2State;
 }
 
 export default function FlashcardsModule({
@@ -40,6 +49,7 @@ export default function FlashcardsModule({
   const [unit, setUnit] = useState<number>(defaultUnitId || 4);
   const [subFilter, setSubFilter] = useState<string>("");
   const [onlyUnknown, setOnlyUnknown] = useState(false);
+  const [onlyDue, setOnlyDue] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -111,14 +121,26 @@ export default function FlashcardsModule({
 
   const hasSubTaggedCardsInUnit = Object.keys(subCardCounts).length > 0;
 
+  // Live count of cards due for SM-2 review today (filtered up to playerStage)
+  const dueTodayUpToStage = useMemo(() => {
+    const maxUnit = defaultUnitId && defaultUnitId >= 1 && defaultUnitId <= 12 ? defaultUnitId : 12;
+    return cards.filter((c) => c.unitId <= maxUnit && isDueNow(c.sm2)).length;
+  }, [cards, defaultUnitId]);
+
   const scopedCards = useMemo(
     () => (subFilter ? unitCards.filter((c) => c.subchapterId === subFilter) : unitCards),
     [unitCards, subFilter]
   );
 
   const pool = useMemo(
-    () => scopedCards.filter((c) => !onlyUnknown || !c.known),
-    [scopedCards, onlyUnknown]
+    () =>
+      onlyDue
+        ? cards.filter((c) => {
+            const maxUnit = defaultUnitId && defaultUnitId >= 1 && defaultUnitId <= 12 ? defaultUnitId : 12;
+            return c.unitId <= maxUnit && isDueNow(c.sm2);
+          })
+        : scopedCards.filter((c) => !onlyUnknown || !c.known),
+    [scopedCards, onlyUnknown, onlyDue, cards, defaultUnitId]
   );
 
   const poolKey = pool.map((c) => c.id).join(",");
@@ -127,7 +149,7 @@ export default function FlashcardsModule({
     setIdx(0);
     setFlipped(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unit, subFilter, onlyUnknown, cards.length]);
+  }, [unit, subFilter, onlyUnknown, onlyDue, cards.length]);
 
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const current = order[idx] ? byId.get(order[idx]) : undefined;
@@ -145,13 +167,17 @@ export default function FlashcardsModule({
     setFlipped(false);
   };
 
-  const mark = async (known: boolean) => {
+  const rateSm2 = async (rating: Sm2Rating) => {
     if (!current) return;
-    setCards((prev) => prev.map((c) => (c.id === current.id ? { ...c, known, seen: true } : c)));
+    const isKnown = rating === "good" || rating === "easy";
+    const nextSm2 = computeNextSm2(current.sm2, rating);
+    setCards((prev) =>
+      prev.map((c) => (c.id === current.id ? { ...c, known: isKnown, seen: true, sm2: nextSm2 } : c))
+    );
     void fetch("/api/flashcards", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ playerName: player, cardId: current.id, known }),
+      body: JSON.stringify({ action: "rate_sm2", playerName: player, cardId: current.id, rating }),
     });
     setFlipped(false);
     setTimeout(() => setIdx((i) => Math.min(i + 1, order.length)), 120);
@@ -175,24 +201,40 @@ export default function FlashcardsModule({
               </p>
             </div>
           </div>
-          {stageLabel && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                if (defaultCourseId) setCourseId(defaultCourseId);
-                if (defaultUnitId) setUnit(defaultUnitId);
-                if (defaultSubchapterId && cards.some((c) => c.subchapterId === defaultSubchapterId)) {
-                  setSubFilter(defaultSubchapterId);
-                } else {
-                  setSubFilter("");
-                }
-              }}
-              className="rounded-full bg-brand-soft px-3 py-1 text-xs font-extrabold text-brand transition hover:opacity-85 cursor-pointer"
-              title="קפוץ ליחידה ולתת-הפרק השמורים שלך"
+              onClick={() => setOnlyDue((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-extrabold transition cursor-pointer ${
+                onlyDue
+                  ? "border-amber-500 bg-amber-500 text-white"
+                  : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+              }`}
+              title="סינון כרטיסיות הממתינות לחזרה היום עד השלב האישי שלך"
             >
-              📍 השלב שלך: {stageLabel}
+              <CalendarClock className="h-3.5 w-3.5" />
+              <span className="tabular-nums">ממתין לחזרה היום: {dueTodayUpToStage}</span>
             </button>
-          )}
+            {stageLabel && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyDue(false);
+                  if (defaultCourseId) setCourseId(defaultCourseId);
+                  if (defaultUnitId) setUnit(defaultUnitId);
+                  if (defaultSubchapterId && cards.some((c) => c.subchapterId === defaultSubchapterId)) {
+                    setSubFilter(defaultSubchapterId);
+                  } else {
+                    setSubFilter("");
+                  }
+                }}
+                className="rounded-full bg-brand-soft px-3 py-1 text-xs font-extrabold text-brand transition hover:opacity-85 cursor-pointer"
+                title="קפוץ ליחידה ולתת-הפרק השמורים שלך"
+              >
+                📍 השלב שלך: {stageLabel}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Course Pillar Filter */}
@@ -414,23 +456,33 @@ export default function FlashcardsModule({
               )}
             </button>
 
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => mark(false)}
-                className="flex items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 py-3.5 text-sm font-extrabold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-                צריך חזרה
-              </button>
-              <button
-                type="button"
-                onClick={() => mark(true)}
-                className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3.5 text-sm font-extrabold text-white shadow-md shadow-emerald-600/20 transition hover:bg-emerald-700 cursor-pointer"
-              >
-                <Check className="h-5 w-5" />
-                ידעתי!
-              </button>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                <span>חזרה אקטיבית חכמה (SM-2) — איך זכרת את המושג?</span>
+                {current.sm2 && (
+                  <span className="tabular-nums">
+                    חזרה קודמת: {formatIntervalLabel(current.sm2.intervalDays)}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {SM2_RATINGS.map((r) => {
+                  const preview = computeNextSm2(current.sm2, r.id);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => void rateSm2(r.id)}
+                      className={`flex flex-col items-center justify-center rounded-2xl border px-3 py-2.5 text-center transition cursor-pointer ${r.tone}`}
+                    >
+                      <span className="text-sm font-black">{r.label}</span>
+                      <span className="mt-0.5 text-[10px] font-bold opacity-80">
+                        {formatIntervalLabel(preview.intervalDays, r.id)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )

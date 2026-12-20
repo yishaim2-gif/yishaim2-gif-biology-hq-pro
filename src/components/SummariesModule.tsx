@@ -39,6 +39,7 @@ import { BAGRUT_PHRASING_BANK } from "@/lib/phrasing-bank";
 import { PlayerStageEntry, SummaryItem } from "@/types/app";
 import BioText from "./BioText";
 import { useUiFeedback } from "./UiFeedback";
+import ComparisonTablesLibrary from "./ComparisonTablesLibrary";
 
 interface SummariesModuleProps {
   player: string;
@@ -61,7 +62,7 @@ function resolveInitialCellPosition(stage?: PlayerStageEntry | null): { unitId: 
 export default function SummariesModule({ player, playerStage = null, onQuestionsGenerated }: SummariesModuleProps) {
   const { toast, confirm } = useUiFeedback();
   const initialPos = resolveInitialCellPosition(playerStage);
-  const [subTab, setSubTab] = useState<"campus_cell" | "library" | "cheatsheet" | "generator" | "phrasing">("campus_cell");
+  const [subTab, setSubTab] = useState<"campus_cell" | "comparisons" | "library" | "cheatsheet" | "generator" | "phrasing">("campus_cell");
   const [cellUnitId, setCellUnitId] = useState<number>(initialPos.unitId);
   const [cellSubId, setCellSubId] = useState<string>(initialPos.subId);
   const [cellSearch, setCellSearch] = useState<string>("");
@@ -413,6 +414,19 @@ export default function SummariesModule({ player, playerStage = null, onQuestion
             <Layers className="h-4 w-4" />
             <span>טבלאות וגרפים</span>
           </button>
+          <button
+            id="tab-bagrut-comparisons"
+            type="button"
+            onClick={() => setSubTab("comparisons")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+              subTab === "comparisons"
+                ? "btn-brand shadow-xs"
+                : "text-slate-600 dark:text-slate-300"
+            }`}
+          >
+            <Layers className="h-4 w-4" />
+            <span>8 טבלאות השוואה</span>
+          </button>
         </div>
       </div>
 
@@ -428,6 +442,8 @@ export default function SummariesModule({ player, playerStage = null, onQuestion
           <span>{statusBanner.text}</span>
         </div>
       )}
+
+      {subTab === "comparisons" && <ComparisonTablesLibrary />}
 
       {/* ================================================================= */}
       {/* TAB 0 (DEFAULT): CAMPUS IL CELL COURSE — 12 UNITS, 80 SUBCHAPTERS */}

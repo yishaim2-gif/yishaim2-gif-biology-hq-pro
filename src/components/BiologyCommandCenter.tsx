@@ -1087,9 +1087,12 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       <QuickSearchModal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        onJump={(tab, unitId) => {
+        player={player}
+        units={effectiveData.units}
+        subchapterDoneBy={effectiveData.subchapterDoneBy}
+        onJump={(tab, unitId, subchapterId) => {
           if (tab === "practice" && unitId) {
-            setPracticeLaunch({ section: "smart", unitId });
+            setPracticeLaunch({ section: "smart", unitId, subchapterId });
           }
           selectTab(tab);
         }}

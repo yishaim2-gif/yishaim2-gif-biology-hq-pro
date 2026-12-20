@@ -38,6 +38,8 @@ import OpenQuestionCard from "./OpenQuestionCard";
 import BagrutScoreSimulator from "./BagrutScoreSimulator";
 import BagrutSimulator from "./BagrutSimulator";
 import BagrutTrapsCenter from "./BagrutTrapsCenter";
+import WeakSpotRadar from "./WeakSpotRadar";
+import UnseenGraphsLab from "./UnseenGraphsLab";
 import GraphDecoderCard from "./GraphDecoderCard";
 import PuterConnectBanner from "./PuterConnectBanner";
 
@@ -84,7 +86,7 @@ export default function PracticeHub({
   onGoToChat,
 }: PracticeHubProps) {
   const [section, setSection] = useState<"hub" | "smart" | "wrong_flash" | "bagrut" | "mocks">("hub");
-  const [bagrutSub, setBagrutSub] = useState<"simulator" | "traps" | "exams" | "open" | "research">("simulator");
+  const [bagrutSub, setBagrutSub] = useState<"simulator" | "traps" | "unseen_lab" | "exams" | "open" | "research">("simulator");
   const [wrongSub, setWrongSub] = useState<"wrong" | "flashcards">("wrong");
 
   // Smart Practice filters (initialized from the student's permanently saved stage)
@@ -1032,6 +1034,35 @@ export default function PracticeHub({
       {/* =================================================================== */}
       {section === "wrong_flash" && (
         <div className="space-y-4">
+          <WeakSpotRadar
+            units={data.units}
+            onStartTargetedDrill={async (weakUnitIds) => {
+              try {
+                const res = await fetch(
+                  `/api/questions?mode=exam&unitIds=${weakUnitIds.join(",")}&limit=10&player=${encodeURIComponent(player)}`,
+                  { cache: "no-store" }
+                );
+                const json = await res.json();
+                const ids: string[] = Array.isArray(json.questions)
+                  ? json.questions.map((q: { id: string }) => q.id)
+                  : [];
+                if (ids.length > 0) {
+                  void startQuizRun({
+                    mode: "exam",
+                    ids,
+                    title: `אימון חיזוק ממוקד (יחידות ${weakUnitIds.join(", ")})`,
+                  });
+                }
+              } catch {
+                // ignore
+              }
+            }}
+            onSelectUnit={(unitId) => {
+              setFilterUnit(unitId);
+              setFilterSub("");
+              setSection("smart");
+            }}
+          />
           <div className="flex gap-2">
             <button
               type="button"
@@ -1091,6 +1122,7 @@ export default function PracticeHub({
             {[
               { id: "simulator" as const, label: "סימולטור 043381 (25/90/15 דק׳)" },
               { id: "traps" as const, label: "מוקשי בגרות (59) + בזק 5" },
+              { id: "unseen_lab" as const, label: "מעבדת 6 אנסינים וגרפים" },
               { id: "open" as const, label: "X-Ray Grader (פתוחות)" },
               { id: "exams" as const, label: "בגרויות אמיתיות (2018–2024)" },
               { id: "research" as const, label: "מפצח ניסויים ומחקר (פרק ג׳)" },
@@ -1125,6 +1157,7 @@ export default function PracticeHub({
             />
           )}
           {bagrutSub === "traps" && <BagrutTrapsCenter player={player} />}
+          {bagrutSub === "unseen_lab" && <UnseenGraphsLab />}
           {bagrutSub === "exams" && <ExamsModule player={player} aiConfigured={data.aiConfigured} />}
           {bagrutSub === "open" && (
             <OpenGraderModule
