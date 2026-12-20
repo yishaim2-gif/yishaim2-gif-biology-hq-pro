@@ -395,6 +395,27 @@ export default function BagrutSimulator({
     return () => window.clearInterval(id);
   }, [phase, finishExam]);
 
+  // Keyboard shortcuts: 1-4 select MCQ option during Part A
+  useEffect(() => {
+    if (phase !== "running" || activePart !== "A") return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
+        return;
+      }
+      if (e.key >= "1" && e.key <= "4") {
+        const cur = mcqs[mcqIdx];
+        const oIdx = Number(e.key) - 1;
+        if (cur && oIdx < cur.options.length) {
+          e.preventDefault();
+          setChosenMap((prev) => ({ ...prev, [cur.id]: oIdx }));
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phase, activePart, mcqs, mcqIdx]);
+
   const toggleEliminate = (qId: string, optIdx: number) => {
     setEliminatedMap((prev) => {
       const cur = new Set(prev[qId] || []);

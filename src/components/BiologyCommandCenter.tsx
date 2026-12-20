@@ -40,6 +40,9 @@ import TutorAndLabsTab from "./TutorAndLabsTab";
 import GroupChatTab from "./GroupChatTab";
 import SettingsModal from "./SettingsModal";
 import HeaderDateBadge from "./HeaderDateBadge";
+import SyncStatusBadge from "./SyncStatusBadge";
+import ErrorBoundary from "./ErrorBoundary";
+import WhatsNewModal345 from "./WhatsNewModal345";
 import QuickSearchModal from "./QuickSearchModal";
 import AdminPanel from "./AdminPanel";
 import WelcomeTourModal from "./WelcomeTourModal";
@@ -69,7 +72,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   const [player, setPlayer] = useState<string>(initialData.player);
   const [data, setData] = useState<BootstrapData>(initialData);
   const [darkMode, setDarkMode] = useState(false);
-  const [fontScale, setFontScale] = useState<"sm" | "md" | "lg">("md");
+  const [fontScale, setFontScale] = useState<"sm" | "md" | "lg" | "xl">("md");
+  const [whatsNew345Open, setWhatsNew345Open] = useState(false);
   const [fxMuted, setFxMuted] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
 
@@ -209,9 +213,13 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   useEffect(() => {
     try {
       setDarkMode(document.documentElement.classList.contains("dark"));
-      const savedScale = localStorage.getItem("biohq_font_scale") as "sm" | "md" | "lg" | null;
-      if (savedScale === "sm" || savedScale === "md" || savedScale === "lg") {
+      const savedScale = localStorage.getItem("biohq_font_scale") as "sm" | "md" | "lg" | "xl" | null;
+      if (savedScale === "sm" || savedScale === "md" || savedScale === "lg" || savedScale === "xl") {
         setFontScale(savedScale);
+        document.documentElement.setAttribute("data-font-scale", savedScale);
+      }
+      if (localStorage.getItem("biohq_seen_3_4_5") !== "1") {
+        setWhatsNew345Open(true);
       }
       setFxMuted(isEffectsMuted());
 
@@ -405,11 +413,15 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       } else if (e.key === "?" && !isTyping) {
         e.preventDefault();
         setChangelogOpen((v) => !v);
+      } else if ((e.key === "f" || e.key === "F" || e.key === "כ") && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setZenMode((v) => !v);
       } else if (e.key === "Escape") {
         setProfileMenuOpen(false);
         setTourOpen(false);
         setGlossaryOpen(false);
         setChangelogOpen(false);
+        setWhatsNew345Open(false);
         setSettingsOpen(false);
         setSearchOpen(false);
         setAdminOpen(false);
@@ -440,7 +452,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     } catch {}
   };
 
-  const changeFontScale = (next: "sm" | "md" | "lg") => {
+  const changeFontScale = (next: "sm" | "md" | "lg" | "xl") => {
     setFontScale(next);
     document.documentElement.setAttribute("data-font-scale", next);
     try {
@@ -611,7 +623,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
-                  title="מה חדש ב-v3.4 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.4.5 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -754,8 +766,25 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               </kbd>
             </button>
 
-            {/* Left: Search (mobile) + Glossary (mobile) + Profile Avatar Pill + Dark Mode + Help + Admin */}
+            {/* Left: Sync Badge + Focus Mode + Search (mobile) + Glossary (mobile) + Profile Avatar Pill + Dark Mode + Help + Admin */}
             <div className="flex items-center gap-1.5">
+              <SyncStatusBadge
+                isOffline={isOffline}
+                storageMode={effectiveData.storageMode}
+                onReconnectSync={() => void fetchBootstrap(player)}
+              />
+
+              <button
+                type="button"
+                onClick={() => setZenMode((v) => !v)}
+                title="מצב סדר לימוד / מיקוד (F)"
+                aria-label="מצב סדר לימוד"
+                className="hidden rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] font-extrabold text-slate-700 hover:border-brand sm:inline-flex sm:items-center sm:gap-1 dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
+              >
+                <Maximize2 className="h-3.5 w-3.5 text-brand" />
+                <span className="hidden xl:inline">מיקוד</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
@@ -943,7 +972,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               <button
                 type="button"
                 onClick={() => setChangelogOpen(true)}
-                title="עזרה, מדריך התחלה ומה חדש ב-v3.4 (?)"
+                title="עזרה, מדריך התחלה ומה חדש ב-v3.4.5 (?)"
                 aria-label="עזרה ומה חדש"
                 className="rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
               >
@@ -978,57 +1007,59 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             </div>
           )}
 
-          {activeTab === "home" && (
-            <HomeTab
-              data={effectiveData}
-              player={player}
-              onStartUnit={(unitId, subchapterId) => {
-                setPracticeLaunch({ section: "smart", unitId, subchapterId });
-                selectTab("practice");
-              }}
-              onStartSprint={() => {
-                setPracticeLaunch({ section: "smart", sprint: true });
-                selectTab("practice");
-              }}
-              onNavigateTab={(t) => selectTab(t)}
-              onDataChanged={() => fetchBootstrap(player)}
-              onStageUpdated={(saved) => setLocalStages((prev) => ({ ...prev, [player]: saved }))}
-            />
-          )}
+          <ErrorBoundary key={activeTab} moduleName={activeNav?.label}>
+            {activeTab === "home" && (
+              <HomeTab
+                data={effectiveData}
+                player={player}
+                onStartUnit={(unitId, subchapterId) => {
+                  setPracticeLaunch({ section: "smart", unitId, subchapterId });
+                  selectTab("practice");
+                }}
+                onStartSprint={() => {
+                  setPracticeLaunch({ section: "smart", sprint: true });
+                  selectTab("practice");
+                }}
+                onNavigateTab={(t) => selectTab(t)}
+                onDataChanged={() => fetchBootstrap(player)}
+                onStageUpdated={(saved) => setLocalStages((prev) => ({ ...prev, [player]: saved }))}
+              />
+            )}
 
-          {activeTab === "practice" && (
-            <PracticeHub
-              data={effectiveData}
-              player={player}
-              launchConfig={practiceLaunch}
-              onClearLaunch={() => setPracticeLaunch(null)}
-              onDataChanged={() => fetchBootstrap(player)}
-              onGoToChat={() => selectTab("chat")}
-            />
-          )}
+            {activeTab === "practice" && (
+              <PracticeHub
+                data={effectiveData}
+                player={player}
+                launchConfig={practiceLaunch}
+                onClearLaunch={() => setPracticeLaunch(null)}
+                onDataChanged={() => fetchBootstrap(player)}
+                onGoToChat={() => selectTab("chat")}
+              />
+            )}
 
-          {activeTab === "summaries" && (
-            <SummariesModule
-              player={player}
-              playerStage={effectiveData.playerStage}
-              onQuestionsGenerated={() => fetchBootstrap(player)}
-            />
-          )}
+            {activeTab === "summaries" && (
+              <SummariesModule
+                player={player}
+                playerStage={effectiveData.playerStage}
+                onQuestionsGenerated={() => fetchBootstrap(player)}
+              />
+            )}
 
-          {activeTab === "tutor" && (
-            <TutorAndLabsTab
-              aiConfigured={effectiveData.aiConfigured}
-              labsEnabled={sc.featureFlags.labs}
-              onQuestionSaved={() => fetchBootstrap(player)}
-              player={player}
-              units={effectiveData.units}
-              playerStage={effectiveData.playerStage}
-            />
-          )}
+            {activeTab === "tutor" && (
+              <TutorAndLabsTab
+                aiConfigured={effectiveData.aiConfigured}
+                labsEnabled={sc.featureFlags.labs}
+                onQuestionSaved={() => fetchBootstrap(player)}
+                player={player}
+                units={effectiveData.units}
+                playerStage={effectiveData.playerStage}
+              />
+            )}
 
-          {activeTab === "chat" && sc.featureFlags.chat && (
-            <GroupChatTab data={effectiveData} player={player} onJoinLiveRoom={handleJoinLiveRoom} />
-          )}
+            {activeTab === "chat" && sc.featureFlags.chat && (
+              <GroupChatTab data={effectiveData} player={player} onJoinLiveRoom={handleJoinLiveRoom} />
+            )}
+          </ErrorBoundary>
         </main>
       </div>
 
@@ -1121,6 +1152,17 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         open={changelogOpen}
         onClose={() => setChangelogOpen(false)}
         onOpenGuide={() => openGuideAt(0)}
+      />
+      <WhatsNewModal345
+        open={whatsNew345Open}
+        onClose={() => {
+          setWhatsNew345Open(false);
+          try {
+            localStorage.setItem("biohq_seen_3_4_5", "1");
+          } catch {
+            // ignore
+          }
+        }}
       />
     </div>
   );

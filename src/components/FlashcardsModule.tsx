@@ -186,6 +186,23 @@ export default function FlashcardsModule({
   const finished = order.length > 0 && idx >= order.length;
   void poolKey;
 
+  // Keyboard shortcut: Space flips the current flashcard
+  useEffect(() => {
+    if (finished || !current) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+        return;
+      }
+      if (e.code === "Space") {
+        e.preventDefault();
+        setFlipped((f) => !f);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [finished, current]);
+
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <header className="rounded-3xl border border-white/70 bg-white/80 p-6 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-[#111c2e]">

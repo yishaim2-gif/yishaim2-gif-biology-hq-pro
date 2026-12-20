@@ -257,7 +257,7 @@ export function ChangelogAndHelpModal({
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 dark:text-white">
             <Sparkles className="h-5 w-5 text-brand" />
-            <span>מה חדש ב-v3.4 + מדריך מהיר</span>
+            <span>מה חדש ב-v3.4.5 + מדריך מהיר</span>
           </h2>
           <button type="button" onClick={onClose} aria-label="סגור חלון" className="rounded-xl p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -289,13 +289,13 @@ export function ChangelogAndHelpModal({
           <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
             <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
               <HelpCircle className="h-4 w-4" />
-              <span>חידושי גרסה 3.4</span>
+              <span>חידושי גרסה 3.4.5</span>
             </h3>
             <ul className="mt-2 list-disc space-y-1.5 pr-5">
-              <li><strong>קורס &lsquo;התא&rsquo; המלא של קמפוס IL (12 יחידות • 80 תתי-פרקים):</strong> סיכומים מובנים, 59 זרקורי ומוקשי בגרות, 16 טבלאות השוואה ו-19 ניסויי מפתח הנפתחים אוטומטית על השלב האישי שלך.</li>
-              <li><strong>מאגר המבחנים המסכמים וכרטיסיות מושגים:</strong> 80 שאלות בגרות חדשות ליחידות 5–12 (סה״כ 304 שאלות) ו-48 כרטיסיות מושגים חדשות עם סינון לפי תת-פרק.</li>
-              <li><strong>אנסין 12.2 (פרקינסון ותאי גזע) + 24 שאלות פתוחות:</strong> מצב אנסין מלא בבודק הרנטגן עם נתוני ניסויים 1 ו-2 וכל 7 שאלות הבגרות עם מושגי המחוון.</li>
-              <li><strong>חיבור מורה ה-AI ומחולל הסיכומים לקמפוס IL:</strong> הזרקה ישירה של חומר תת-הפרק, המוקשים והניסויים לכל תשובות ה-AI (גם במצב החינמי של Puter.js).</li>
+              <li><strong>אווירה ישיבתית-מדעית וכותרת חכמה:</strong> תגית בס״ד ותאריך עברי חי, פלטת כחול-עמוק/אזמרגד/זהב, חיווי סנכרון Supabase חי, מצב סדר לימוד (F) וטבעת התקדמות + טיפ בגרות יומי.</li>
+              <li><strong>חברותא חיה והתקדמות קבוצתית:</strong> חדרי פומודורו מסונכרנים (25/5 או 45/10), תגי סטטוס, יעד קבוצתי שבועי, פרגון &ldquo;יישר כוח&rdquo; ושיתוף שאלות לצ׳אט.</li>
+              <li><strong>סימולטור בגרות 043381 + 59 מוקשים:</strong> 3 מצבים (25/90/15 דק׳), פוסל מסיחים, דגל בדיקה, תחקיר עם מגמת ציונים ב-Supabase, מרכז 59 מוקשי בגרות + בזק 5.</li>
+              <li><strong>X-Ray Grader, SM-2, מעבדת 6 אנסינים ו-8 טבלאות השוואה:</strong> סרגל גורם←מנגנון←תוצאה חי, מנוע חזרה אקטיבית SM-2, מכ״ם נקודות תורפה, חיפוש Ctrl+K עם סימניות, גרפי SVG עם רנטגן גרף ו-8 טבלאות השוואה.</li>
             </ul>
           </div>
 
@@ -305,9 +305,12 @@ export function ChangelogAndHelpModal({
               <span>קיצורי מקלדת שימושיים</span>
             </h3>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Ctrl+K</kbd> — חיפוש גלובלי בכל השאלות והמושגים</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Ctrl+K</kbd> — חיפוש גלובלי ב-80 תתי-פרקים, כרטיסיות ומוקשים</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">F</kbd> — הפעלה/כיבוי של מצב סדר לימוד (מיקוד)</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">1–4</kbd> — בחירת תשובה בשאלות אמריקאיות וסימולטור</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Space</kbd> — היפוך כרטיסיית מושגים</div>
               <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Alt+1..5</kbd> — מעבר מהיר בין הלשוניות</div>
-              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">?</kbd> — פתיחת חלון עזרה וחידושים זה</div>
+              <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">?</kbd> — פתיחת חלון קיצורים ועזרה זה</div>
               <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Esc</kbd> — סגירת חלונות קופצים</div>
               <div><kbd className="rounded bg-white px-1.5 py-0.5 font-mono font-bold dark:bg-slate-800">Ctrl+M</kbd> — מצב ניהול ומערכת (Super-Admin)</div>
             </div>

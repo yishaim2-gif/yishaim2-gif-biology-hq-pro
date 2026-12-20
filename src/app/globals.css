@@ -124,6 +124,9 @@ html[data-font-scale="md"] {
 html[data-font-scale="lg"] {
   font-size: 17.75px;
 }
+html[data-font-scale="xl"] {
+  font-size: 19.5px;
+}
 
 /* Semantic Global Brand Utilities */
 .btn-brand {
