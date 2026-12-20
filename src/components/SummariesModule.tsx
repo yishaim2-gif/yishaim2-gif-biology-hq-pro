@@ -24,6 +24,10 @@ import {
   Search,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Play,
   Lightbulb,
   Table2,
   Microscope,
@@ -36,6 +40,7 @@ import {
 } from "@/lib/cell-course-data";
 import { COMMAND_WORDS } from "@/lib/bagrut-guide";
 import { BAGRUT_PHRASING_BANK } from "@/lib/phrasing-bank";
+import { emitProgressChanged } from "@/lib/progress";
 import { PlayerStageEntry, SummaryItem } from "@/types/app";
 import BioText from "./BioText";
 import { useUiFeedback } from "./UiFeedback";
@@ -45,6 +50,7 @@ interface SummariesModuleProps {
   player: string;
   playerStage?: PlayerStageEntry | null;
   onQuestionsGenerated: () => Promise<void>;
+  onJumpToPractice?: (unitId: number, subchapterId?: string) => void;
 }
 
 function resolveInitialCellPosition(stage?: PlayerStageEntry | null): { unitId: number; subId: string } {
@@ -59,13 +65,22 @@ function resolveInitialCellPosition(stage?: PlayerStageEntry | null): { unitId: 
   return { unitId: 1, subId: "1.1" };
 }
 
-export default function SummariesModule({ player, playerStage = null, onQuestionsGenerated }: SummariesModuleProps) {
+export default function SummariesModule({
+  player,
+  playerStage = null,
+  onQuestionsGenerated,
+  onJumpToPractice,
+}: SummariesModuleProps) {
   const { toast, confirm } = useUiFeedback();
   const initialPos = resolveInitialCellPosition(playerStage);
   const [subTab, setSubTab] = useState<"campus_cell" | "comparisons" | "library" | "cheatsheet" | "generator" | "phrasing">("campus_cell");
   const [cellUnitId, setCellUnitId] = useState<number>(initialPos.unitId);
   const [cellSubId, setCellSubId] = useState<string>(initialPos.subId);
   const [cellSearch, setCellSearch] = useState<string>("");
+  const [navExpanded, setNavExpanded] = useState<boolean>(false);
+  const [markingDone, setMarkingDone] = useState<boolean>(false);
+  const [markedDoneMap, setMarkedDoneMap] = useState<Record<string, boolean>>({});
+  const [quickAnswerOpen, setQuickAnswerOpen] = useState<Record<string, boolean>>({});
   const lastStageKeyRef = useRef<string>("");
   const [phrasingTopic, setPhrasingTopic] = useState<string>("הכל");
   const [quizBlankMode, setQuizBlankMode] = useState(false);
@@ -536,120 +551,138 @@ export default function SummariesModule({ player, playerStage = null, onQuestion
               </div>
             </div>
 
-            {/* 12 Units Quick Selector */}
-            <div className="mt-4">
-              <div className="mb-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                בחר יחידה (1–12):
+            {/* Compact Collapsible Unit/Subchapter Toolbar */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNavExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-extrabold text-slate-800 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 cursor-pointer"
+                >
+                  {navExpanded ? <ChevronUp className="h-3.5 w-3.5 text-brand" /> : <ChevronDown className="h-3.5 w-3.5 text-brand" />}
+                  <span>{navExpanded ? "הסתר בורר יחידות ותתי-פרקים" : `החלף יחידה / תת-פרק (יח׳ ${activeCellUnit.unitId} • ${activeCellSub.id})`}</span>
+                </button>
               </div>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-                {CELL_COURSE_UNIT_LIST.map((u) => {
-                  const isActive = u.unitId === activeCellUnit.unitId;
-                  const isSavedUnit = savedCellPos?.unitId === u.unitId;
-                  return (
-                    <button
-                      key={u.unitId}
-                      type="button"
-                      onClick={() => selectCellUnit(u.unitId)}
-                      className={`relative flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-right text-xs font-bold transition cursor-pointer ${
-                        isActive
-                          ? "btn-brand border-transparent shadow-xs"
-                          : "border-slate-200 bg-slate-50/80 text-slate-700 hover:border-teal-400 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200"
-                      }`}
-                    >
-                      <span
-                        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-black ${
-                          isActive
-                            ? "bg-white/20 text-white"
-                            : "bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                        }`}
-                      >
-                        {u.unitId}
-                      </span>
-                      <span className="truncate">{u.title}</span>
-                      {isSavedUnit && (
-                        <span
-                          title="השלב השמור שלך"
-                          className={`mr-auto h-2 w-2 shrink-0 rounded-full ${
-                            isActive ? "bg-amber-300" : "bg-emerald-500"
-                          }`}
-                        />
-                      )}
-                    </button>
-                  );
-                })}
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={activeGlobalSubIdx <= 0}
+                  onClick={() => {
+                    if (activeGlobalSubIdx > 0) selectCellSub(allCellSubchapters[activeGlobalSubIdx - 1].id);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                  <span>הקודם</span>
+                </button>
+                <span className="px-1 font-mono text-[11px] font-bold text-slate-400">
+                  {activeGlobalSubIdx + 1} / {allCellSubchapters.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={activeGlobalSubIdx < 0 || activeGlobalSubIdx >= allCellSubchapters.length - 1}
+                  onClick={() => {
+                    if (activeGlobalSubIdx >= 0 && activeGlobalSubIdx < allCellSubchapters.length - 1) {
+                      selectCellSub(allCellSubchapters[activeGlobalSubIdx + 1].id);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                >
+                  <span>הבא</span>
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
 
-            {/* Subchapters Selector for Selected Unit */}
-            <div className="mt-4 border-t border-slate-100 pt-3 dark:border-slate-800">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
-                  יחידה {activeCellUnit.unitId}: {activeCellUnit.title} ({activeUnitSubList.length} תתי-פרקים)
-                </span>
-                <div className="inline-flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={activeGlobalSubIdx <= 0}
-                    onClick={() => {
-                      if (activeGlobalSubIdx > 0) selectCellSub(allCellSubchapters[activeGlobalSubIdx - 1].id);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
-                  >
-                    <ChevronRight className="h-3.5 w-3.5" />
-                    <span>הקודם</span>
-                  </button>
-                  <span className="px-1 font-mono text-[11px] font-bold text-slate-400">
-                    {activeGlobalSubIdx + 1} / {allCellSubchapters.length}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={activeGlobalSubIdx < 0 || activeGlobalSubIdx >= allCellSubchapters.length - 1}
-                    onClick={() => {
-                      if (activeGlobalSubIdx >= 0 && activeGlobalSubIdx < allCellSubchapters.length - 1) {
-                        selectCellSub(allCellSubchapters[activeGlobalSubIdx + 1].id);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
-                  >
-                    <span>הבא</span>
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {activeUnitSubList.map((sc) => {
-                  const isSubActive = sc.id === activeCellSub.id;
-                  const isSavedSub = savedCellPos?.subId === sc.id;
-                  return (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      onClick={() => setCellSubId(sc.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                        isSubActive
-                          ? "border-teal-600 bg-teal-600 text-white shadow-xs"
-                          : "border-slate-200 bg-white text-slate-700 hover:border-teal-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                      }`}
-                    >
-                      <span className="font-mono text-[11px] font-black opacity-90">{sc.id}</span>
-                      <span>{sc.title}</span>
-                      {isSavedSub && (
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                            isSubActive
-                              ? "bg-white/20 text-white"
-                              : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200"
+            {navExpanded && (
+              <>
+                {/* 12 Units Quick Selector */}
+                <div className="mt-3">
+                  <div className="mb-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    בחר יחידה (1–12):
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                    {CELL_COURSE_UNIT_LIST.map((u) => {
+                      const isActive = u.unitId === activeCellUnit.unitId;
+                      const isSavedUnit = savedCellPos?.unitId === u.unitId;
+                      return (
+                        <button
+                          key={u.unitId}
+                          type="button"
+                          onClick={() => selectCellUnit(u.unitId)}
+                          className={`relative flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-right text-xs font-bold transition cursor-pointer ${
+                            isActive
+                              ? "btn-brand border-transparent shadow-xs"
+                              : "border-slate-200 bg-slate-50/80 text-slate-700 hover:border-teal-400 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200"
                           }`}
                         >
-                          השלב שלי
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                          <span
+                            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-[11px] font-black ${
+                              isActive
+                                ? "bg-white/20 text-white"
+                                : "bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            }`}
+                          >
+                            {u.unitId}
+                          </span>
+                          <span className="truncate">{u.title}</span>
+                          {isSavedUnit && (
+                            <span
+                              title="השלב השמור שלך"
+                              className={`mr-auto h-2 w-2 shrink-0 rounded-full ${
+                                isActive ? "bg-amber-300" : "bg-emerald-500"
+                              }`}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Subchapters Selector for Selected Unit */}
+                <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <div className="mb-2 text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                    יחידה {activeCellUnit.unitId}: {activeCellUnit.title} ({activeUnitSubList.length} תתי-פרקים)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeUnitSubList.map((sc) => {
+                      const isSubActive = sc.id === activeCellSub.id;
+                      const isSavedSub = savedCellPos?.subId === sc.id;
+                      return (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          onClick={() => {
+                            setCellSubId(sc.id);
+                            setNavExpanded(false);
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                            isSubActive
+                              ? "border-teal-600 bg-teal-600 text-white shadow-xs"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-teal-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          }`}
+                        >
+                          <span className="font-mono text-[11px] font-black opacity-90">{sc.id}</span>
+                          <span>{sc.title}</span>
+                          {isSavedSub && (
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                isSubActive
+                                  ? "bg-white/20 text-white"
+                                  : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200"
+                              }`}
+                            >
+                              השלב שלי
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Focused Subchapter Summary Card */}
@@ -663,25 +696,81 @@ export default function SummariesModule({ player, playerStage = null, onQuestion
                   <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     יחידה {activeCellUnit.unitId}: {activeCellUnit.title}
                   </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    <Clock className="h-3 w-3" />
+                    <span>
+                      זמן קריאה: כ-{Math.max(1, Math.ceil((activeCellSub.keyPoints.join(" ").split(/\s+/).length + activeCellSub.examTip.split(/\s+/).length) / 55))} דק׳
+                    </span>
+                  </span>
                 </div>
                 <h3 className="mt-2 text-xl font-black text-slate-900 dark:text-white">
                   {activeCellSub.title}
                 </h3>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setGenUnits([activeCellUnit.unitId]);
-                  setGenSubchapterId(activeCellSub.id);
-                  setGenTopic(`${activeCellSub.id} — ${activeCellSub.title}`);
-                  setSubTab("generator");
-                }}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3.5 py-2 text-xs font-extrabold text-teal-800 transition hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-200 cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>הרחב עם מחולל סיכום AI</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={markingDone}
+                  onClick={async () => {
+                    setMarkingDone(true);
+                    try {
+                      const nextDone = !markedDoneMap[activeCellSub.id];
+                      const res = await fetch("/api/subchapters/toggle", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          playerName: player,
+                          subchapterId: activeCellSub.id,
+                          completed: nextDone,
+                        }),
+                      });
+                      if (res.ok) {
+                        setMarkedDoneMap((prev) => ({ ...prev, [activeCellSub.id]: nextDone }));
+                        emitProgressChanged({ player, reason: "summary_subchapter_toggle" });
+                        toast(
+                          nextDone ? `תת-פרק ${activeCellSub.id} סומן כהושלם!` : `בוטל סימון ההשלמה לתת-פרק ${activeCellSub.id}`,
+                          "success"
+                        );
+                        await onQuestionsGenerated();
+                      }
+                    } finally {
+                      setMarkingDone(false);
+                    }
+                  }}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition cursor-pointer ${
+                    markedDoneMap[activeCellSub.id]
+                      ? "border-emerald-500 bg-emerald-600 text-white"
+                      : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>{markedDoneMap[activeCellSub.id] ? "הושלם ✓" : "סמן פרק כהושלם"}</span>
+                </button>
+                {onJumpToPractice && (
+                  <button
+                    type="button"
+                    onClick={() => onJumpToPractice(activeCellUnit.unitId, activeCellSub.id)}
+                    className="btn-brand inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold cursor-pointer"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>קפוץ לתרגול על הפרק</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGenUnits([activeCellUnit.unitId]);
+                    setGenSubchapterId(activeCellSub.id);
+                    setGenTopic(`${activeCellSub.id} — ${activeCellSub.title}`);
+                    setSubTab("generator");
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-teal-300 bg-teal-50 px-3 py-2 text-xs font-extrabold text-teal-800 transition hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-200 cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>הרחב עם AI</span>
+                </button>
+              </div>
             </div>
 
             <ul className="mt-4 space-y-2.5">
@@ -704,6 +793,37 @@ export default function SummariesModule({ player, playerStage = null, onQuestion
                 <span className="ml-1 font-extrabold">טיפ לבגרות (043381):</span>
                 <BioText text={activeCellSub.examTip} />
               </div>
+            </div>
+
+            {/* Quick 1-Question Self-Check at End of Subchapter */}
+            <div className="mt-4 rounded-xl border border-teal-200/80 bg-teal-50/40 p-4 text-xs dark:border-teal-800/60 dark:bg-teal-950/25">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black text-teal-900 dark:text-teal-200">
+                  ⚡ שאלת סיכום מהירה ({activeCellSub.id}):
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQuickAnswerOpen((prev) => ({ ...prev, [activeCellSub.id]: !prev[activeCellSub.id] }))
+                  }
+                  className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-extrabold text-teal-800 shadow-2xs hover:bg-teal-100 dark:bg-slate-900 dark:text-teal-200 cursor-pointer"
+                >
+                  {quickAnswerOpen[activeCellSub.id] ? "הסתר תשובת מופת" : "בדוק את עצמך ← חשוף תשובה"}
+                </button>
+              </div>
+              <p className="mt-2 font-bold text-slate-800 dark:text-slate-100">
+                נסח במשפט בגרות אחד (גורם ← מנגנון ← תוצאה) את העיקרון המרכזי של &ldquo;{activeCellSub.title}&rdquo; והסבר ממה להיזהר בו.
+              </p>
+              {quickAnswerOpen[activeCellSub.id] && (
+                <div className="mt-2.5 rounded-lg border border-emerald-300/70 bg-white/90 p-3 leading-relaxed text-slate-700 dark:border-emerald-800 dark:bg-[#111b2e] dark:text-slate-200">
+                  <div>
+                    <strong>עיקר התשובה:</strong> <BioText text={activeCellSub.keyPoints[0] || ""} />
+                  </div>
+                  <div className="mt-1 text-teal-800 dark:text-teal-300">
+                    <strong>דגש מחוון:</strong> <BioText text={activeCellSub.examTip} />
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 

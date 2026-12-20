@@ -48,22 +48,22 @@ export default function SyncStatusBadge({ isOffline, storageMode, onReconnectSyn
   const meta: Record<SyncState, { label: string; cls: string; title: string }> = {
     synced: {
       label: "מסונכרן לענן",
-      cls: "border-emerald-200/80 bg-emerald-50/70 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300",
+      cls: "border-emerald-400/70 bg-emerald-50 text-emerald-900 dark:border-emerald-500/60 dark:bg-emerald-950/60 dark:text-emerald-200",
       title: "הנתונים שלך מסונכרנים בענן",
     },
     saving: {
       label: "שומר...",
-      cls: "border-amber-200/80 bg-amber-50/70 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200",
+      cls: "border-amber-400/80 bg-amber-50 text-amber-950 dark:border-amber-500/60 dark:bg-amber-950/60 dark:text-amber-200",
       title: "מסנכרן שינויים עם השרת...",
     },
     offline: {
       label: "מצב לא מקוון",
-      cls: "border-rose-200/80 bg-rose-50/70 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/30 dark:text-rose-300",
+      cls: "border-rose-400/80 bg-rose-50 text-rose-900 dark:border-rose-500/60 dark:bg-rose-950/60 dark:text-rose-200",
       title: "אין חיבור לאינטרנט — הנתונים יסתנכרנו אוטומטית בחזרת החיבור",
     },
     local: {
       label: "שמירה מקומית",
-      cls: "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300",
+      cls: "border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100",
       title: "פועל במצב מקומי במכשיר זה",
     },
   };

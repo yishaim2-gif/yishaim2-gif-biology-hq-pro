@@ -53,6 +53,7 @@ const PLATES: Record<"osmosis" | "enzymes", Plate[]> = {
 export default function LabAtlas({ topic }: { topic: "osmosis" | "enzymes" }) {
   const plates = PLATES[topic];
   const [open, setOpen] = useState<number | null>(null);
+  const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (open === null) return;
@@ -71,19 +72,35 @@ export default function LabAtlas({ topic }: { topic: "osmosis" | "enzymes" }) {
         <span className="text-xs text-slate-400">לחצו על איור להגדלה</span>
       </div>
       <div className={`grid gap-4 ${plates.length > 1 ? "md:grid-cols-2" : ""}`}>
-        {plates.map((p, i) => (
-          <figure key={p.src} className="overflow-hidden rounded-2xl border border-slate-100 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <button type="button" onClick={() => setOpen(i)} className="block w-full cursor-zoom-in bg-white">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.src} alt={p.title} className="h-56 w-full object-contain p-2" loading="lazy" />
-            </button>
-            <figcaption className="space-y-1 border-t border-slate-100 p-3.5 dark:border-slate-800">
-              <p className="text-sm font-bold text-slate-900 dark:text-white">{p.title}</p>
-              <p className="text-xs leading-6 text-slate-600 dark:text-slate-300">{p.caption}</p>
-              {p.credit && <p className="text-[10px] text-slate-400" dir="ltr">{p.credit}</p>}
-            </figcaption>
-          </figure>
-        ))}
+        {plates.map((p, i) => {
+          const isLoaded = Boolean(loadedMap[p.src]);
+          return (
+            <figure key={p.src} className="overflow-hidden rounded-2xl border border-slate-100 bg-white dark:border-slate-800 dark:bg-slate-900">
+              <button type="button" onClick={() => setOpen(i)} className="relative block h-56 w-full cursor-zoom-in bg-white">
+                {!isLoaded && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-100 dark:bg-slate-800">
+                    <div className="h-24 w-3/4 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-700" />
+                    <span className="text-[11px] font-bold text-slate-400">טוען איור מעבדה...</span>
+                  </div>
+                )}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={p.src}
+                  alt={p.title}
+                  onLoad={() => setLoadedMap((prev) => ({ ...prev, [p.src]: true }))}
+                  onError={() => setLoadedMap((prev) => ({ ...prev, [p.src]: true }))}
+                  className={`h-56 w-full object-contain p-2 transition-opacity duration-300 ${isLoaded ? "opacity-100" : "opacity-0"}`}
+                  loading="lazy"
+                />
+              </button>
+              <figcaption className="space-y-1 border-t border-slate-100 p-3.5 dark:border-slate-800">
+                <p className="text-sm font-bold text-slate-900 dark:text-white">{p.title}</p>
+                <p className="text-xs leading-6 text-slate-600 dark:text-slate-300">{p.caption}</p>
+                {p.credit && <p className="text-[10px] text-slate-400" dir="ltr">{p.credit}</p>}
+              </figcaption>
+            </figure>
+          );
+        })}
       </div>
 
       {open !== null && (

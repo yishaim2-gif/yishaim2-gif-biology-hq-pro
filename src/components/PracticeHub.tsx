@@ -31,6 +31,7 @@ import { getTrapEnabled, setTrapEnabled } from "@/lib/trap-words";
 import { recordStudyActivity } from "@/lib/bagrut-guide";
 import { launchSubtleConfetti } from "@/lib/confetti";
 import { clearSession, loadSession, saveSession, type SavedSessionKind } from "@/lib/session-store";
+import { playTimerChime } from "@/lib/timer-sound";
 import ResumeSessionBanner from "./ResumeSessionBanner";
 import TrapText from "./TrapText";
 import BioText from "./BioText";
@@ -50,6 +51,7 @@ import PuterConnectBanner from "./PuterConnectBanner";
 
 export interface PracticeLaunchConfig {
   section?: "hub" | "smart" | "wrong_flash" | "bagrut" | "mocks";
+  wrongSub?: "wrong" | "flashcards";
   unitId?: number;
   subchapterId?: string;
   sprint?: boolean;
@@ -152,7 +154,10 @@ export default function PracticeHub({
   useEffect(() => {
     if (!running || reviewing || quizMode !== "sprint" || quizPaused) return;
     const interval = window.setInterval(() => {
-      setSprintSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+      setSprintSecondsLeft((s) => {
+        if (s === 1) playTimerChime();
+        return s > 0 ? s - 1 : 0;
+      });
     }, 1000);
     return () => window.clearInterval(interval);
   }, [running, reviewing, quizMode, quizPaused]);
@@ -328,6 +333,9 @@ export default function PracticeHub({
       });
     } else if (launchConfig.section) {
       setSection(launchConfig.section);
+      if (launchConfig.section === "wrong_flash" && launchConfig.wrongSub) {
+        setWrongSub(launchConfig.wrongSub);
+      }
     }
     onClearLaunch();
   }, [launchConfig, onClearLaunch, startQuizRun, handleResumeSavedSession]);
@@ -1216,14 +1224,41 @@ export default function PracticeHub({
               <p className="mt-1 text-xs text-slate-500">
                 טעויות בביטחון גבוה מופיעות ראשונות. כל שאלה משתחררת רק לאחר 2 תשובות נכונות רצופות בביטחון!
               </p>
-              <button
-                type="button"
-                disabled={data.stats.wrongBankCount === 0}
-                onClick={() => void startQuizRun({ mode: "wrong_bank", title: "בנק הטעויות שלי" })}
-                className="mt-4 rounded-2xl bg-rose-600 px-6 py-3 text-sm font-extrabold text-white hover:bg-rose-700 disabled:opacity-40 cursor-pointer"
-              >
-                {data.stats.wrongBankCount > 0 ? "התחל ניקוי בנק הטעויות" : "אין טעויות ממתינות – כל הכבוד!"}
-              </button>
+              {data.stats.wrongBankCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void startQuizRun({ mode: "wrong_bank", title: "בנק הטעויות שלי" })}
+                  className="mt-4 rounded-2xl bg-rose-600 px-6 py-3 text-sm font-extrabold text-white hover:bg-rose-700 cursor-pointer"
+                >
+                  התחל ניקוי בנק הטעויות ({data.stats.wrongBankCount})
+                </button>
+              ) : (
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void startQuizRun({
+                        mode: "single",
+                        unitId: data.playerStage?.unitId || 1,
+                        subchapterId: data.playerStage?.subchapterId,
+                        title: data.playerStage?.stageText
+                          ? `תרגול השלב שלי: ${data.playerStage.stageText}`
+                          : "תרגול שאלות חדשות",
+                      })
+                    }
+                    className="btn-brand rounded-2xl px-5 py-2.5 text-sm font-extrabold cursor-pointer"
+                  >
+                    אפס טעויות! תרגל שאלות חדשות עכשיו 🎉
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWrongSub("flashcards")}
+                    className="rounded-2xl border border-teal-300 bg-teal-50 px-5 py-2.5 text-sm font-extrabold text-teal-800 hover:bg-teal-100 dark:border-teal-700 dark:bg-teal-950/40 dark:text-teal-200 cursor-pointer"
+                  >
+                    חזור על כרטיסיות SM-2
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <FlashcardsModule

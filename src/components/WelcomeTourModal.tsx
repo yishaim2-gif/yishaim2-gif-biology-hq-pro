@@ -175,8 +175,8 @@ export default function WelcomeTourModal({
             </div>
           </div>
 
-          {/* Clickable 6 Step Tabs */}
-          <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
+          {/* Clickable 6 Step Tabs (unclipped, balanced 3x2 grid) */}
+          <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
             {STEP_TABS.map((t) => {
               const TabIcon = t.icon;
               const active = step === t.id;
@@ -185,7 +185,7 @@ export default function WelcomeTourModal({
                   key={t.id}
                   type="button"
                   onClick={() => setStep(t.id)}
-                  className={`flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[10px] font-extrabold transition cursor-pointer ${
+                  className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-extrabold leading-tight transition cursor-pointer ${
                     active
                       ? "btn-brand shadow-xs"
                       : step > t.id
@@ -194,7 +194,7 @@ export default function WelcomeTourModal({
                   }`}
                 >
                   <TabIcon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{t.shortLabel}</span>
+                  <span className="whitespace-nowrap">{t.shortLabel}</span>
                 </button>
               );
             })}
@@ -208,7 +208,7 @@ export default function WelcomeTourModal({
             <div className="space-y-4">
               <div>
                 <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                  ברוכים הבאים למפקדת הביולוגיה PRO (v3.4.9)
+                  ברוכים הבאים למפקדת הביולוגיה PRO (v3.5.0)
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                   המערכת האישית והקבוצתית שלנו להכנה לבגרות 5 יח״ל בביולוגיה (שאלון 043381 + קורס התא בקמפוס IL) — מסונכרנת אוטומטית בענן בין כל המכשירים.

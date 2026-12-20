@@ -26,6 +26,7 @@ export default function LeaderboardModule({
   const [data, setData] = useState<LeaderboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [kudosBusy, setKudosBusy] = useState<string>("");
+  const [boardTab, setBoardTab] = useState<"weekly" | "all_time">("weekly");
 
   const load = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
@@ -48,6 +49,7 @@ export default function LeaderboardModule({
   }, [load]);
 
   const sendKudos = async (targetPlayer: string) => {
+    if (targetPlayer === currentPlayer) return;
     setKudosBusy(targetPlayer);
     try {
       const res = await fetch("/api/leaderboard", {
@@ -92,7 +94,11 @@ export default function LeaderboardModule({
     : Math.max(20, data.playerSummaries.length * 7);
   const weeklyPct = Math.min(100, Math.round((totalWeekly / Math.max(1, weeklyGoal)) * 100));
   const weeklyLeaders = [...data.playerSummaries].sort(
-    (a, b) => (b.weeklyPractices || 0) - (a.weeklyPractices || 0) || b.totalCorrect - a.totalCorrect
+    (a, b) =>
+      (b.weeklyPractices || 0) - (a.weeklyPractices || 0) ||
+      (b.cellPercent || 0) - (a.cellPercent || 0) ||
+      b.completedUnits - a.completedUnits ||
+      b.totalCorrect - a.totalCorrect
   );
 
   return (
@@ -101,9 +107,13 @@ export default function LeaderboardModule({
       <div className="rounded-3xl border border-emerald-200/80 bg-gradient-to-l from-emerald-50/80 via-white to-amber-50/50 p-5 shadow-xs dark:border-emerald-800/50 dark:from-emerald-950/30 dark:via-[#111b2e] dark:to-amber-950/20">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-black text-slate-900 dark:text-white">יעד קבוצתי שבועי</h2>
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-teal-700 dark:text-teal-400">
+              <Users className="h-3.5 w-3.5" />
+              <span>יעד קבוצתי שבועי מסונכרן בענן</span>
+            </div>
+            <h2 className="mt-0.5 text-lg font-black text-slate-900 dark:text-white">החברותא שלנו — מובילים והתקדמות</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              תרגולים ורישומי לימוד משותפים של כל החברותא השבוע
+              תרגולים ורישומי לימוד משותפים השבוע (שובר שוויון לפי התקדמות בקורס התא).
             </p>
           </div>
           <span className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-black text-white tabular-nums">
@@ -118,107 +128,134 @@ export default function LeaderboardModule({
         </div>
       </div>
 
-      {/* כרטיס לכל חבר בקבוצה עם פרגון מהיר */}
+      {/* כרטיס לכל חבר בקבוצה עם פרגון מהיר (מוסתר על הכרטיס האישי) */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {data.playerSummaries.map((p) => (
-          <div
-            key={p.playerName}
-            className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/10 dark:bg-[#111b2e]"
-          >
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-black text-slate-900 dark:text-white">{p.playerName}</span>
-                {p.stageText && (
-                  <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-bold text-brand">
-                    שלב {p.stageText}
-                  </span>
-                )}
-              </div>
-              <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center text-[11px]">
-                <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-900/60">
-                  <div className="font-black text-emerald-600 tabular-nums">{p.cellPercent ?? 0}%</div>
-                  <div className="text-slate-500">קורס התא</div>
-                </div>
-                <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-900/60">
-                  <div className="font-black text-amber-600 tabular-nums">🔥 {p.studyStreakDays ?? 0}</div>
-                  <div className="text-slate-500">ימי רצף</div>
-                </div>
-                <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-900/60">
-                  <div className="font-black text-sky-600 tabular-nums">{p.weeklyPractices ?? 0}</div>
-                  <div className="text-slate-500">השבוע</div>
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={kudosBusy === p.playerName}
-              onClick={() => void sendKudos(p.playerName)}
-              className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300/70 bg-amber-50/70 px-3 py-1.5 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-200 cursor-pointer"
+        {data.playerSummaries.map((p) => {
+          const isMe = p.playerName === currentPlayer;
+          return (
+            <div
+              key={p.playerName}
+              className={`flex flex-col justify-between rounded-2xl border bg-white p-4 shadow-xs dark:bg-[#111b2e] ${
+                isMe ? "border-brand/50 ring-1 ring-brand/20" : "border-slate-200 dark:border-white/10"
+              }`}
             >
-              <span>👏 יישר כוח</span>
-              <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-black tabular-nums dark:bg-slate-900/70">
-                {p.kudosCount ?? 0}
-              </span>
-            </button>
-          </div>
-        ))}
-      </div>
-
-      {/* טבלת מובילים שבועית נקייה */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
-        <h3 className="mb-3 text-sm font-black text-slate-900 dark:text-white">טבלת מובילים שבועית</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800">
-                <th className="py-2 font-bold">#</th>
-                <th className="py-2 font-bold">חבר/ת קבוצה</th>
-                <th className="py-2 font-bold">שלב</th>
-                <th className="py-2 font-bold">תרגולים השבוע</th>
-                <th className="py-2 font-bold">רצף ימים</th>
-                <th className="py-2 font-bold">דיוק</th>
-              </tr>
-            </thead>
-            <tbody>
-              {weeklyLeaders.map((p, idx) => (
-                <tr key={p.playerName} className="border-b border-slate-100 last:border-0 dark:border-slate-800/60">
-                  <td className="py-2 font-black tabular-nums">{idx + 1}</td>
-                  <td className="py-2 font-bold text-slate-900 dark:text-white">{p.playerName}</td>
-                  <td className="py-2 text-slate-600 dark:text-slate-300">{p.stageText || "—"}</td>
-                  <td className="py-2 font-extrabold text-emerald-600 tabular-nums">{p.weeklyPractices ?? 0}</td>
-                  <td className="py-2 tabular-nums">{p.studyStreakDays ?? 0}</td>
-                  <td className="py-2 tabular-nums">{p.accuracy}%</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
-        <div className="flex items-center gap-2 text-xs font-semibold text-teal-700 dark:text-teal-400">
-          <Users className="h-4 w-4" />
-          <span>טבלת קבוצת הלמידה (מסונכרנת לכל החברים)</span>
-        </div>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">
-          טבלת המובילים ושיאי הישרדות
-        </h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          מעקב תחרותי נקי ומדרבן אחר השלב הנוכחי של כל חבר, אחוזי דיוק, יחידות שהושלמו ורצפי הישרדות.
-        </p>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-sm font-black text-slate-900 dark:text-white">
+                    <span>{p.playerName}</span>
+                    {isMe && (
+                      <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand">
+                        אתה
+                      </span>
+                    )}
+                  </span>
+                  {p.stageText && (
+                    <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-bold text-brand">
+                      שלב {p.stageText}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center text-[11px]">
+                  <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-900/60">
+                    <div className="font-black text-emerald-600 tabular-nums">{p.cellPercent ?? 0}%</div>
+                    <div className="text-slate-500">קורס התא</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-900/60">
+                    <div className="font-black text-amber-600 tabular-nums">🔥 {p.studyStreakDays ?? 0}</div>
+                    <div className="text-slate-500">ימי רצף</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-900/60">
+                    <div className="font-black text-sky-600 tabular-nums">{p.weeklyPractices ?? 0}</div>
+                    <div className="text-slate-500">השבוע</div>
+                  </div>
+                </div>
+              </div>
+              {!isMe ? (
+                <button
+                  type="button"
+                  disabled={kudosBusy === p.playerName}
+                  onClick={() => void sendKudos(p.playerName)}
+                  className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300/70 bg-amber-50/70 px-3 py-1.5 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-200 cursor-pointer"
+                >
+                  <span>👏 יישר כוח</span>
+                  <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-black tabular-nums dark:bg-slate-900/70">
+                    {p.kudosCount ?? 0}
+                  </span>
+                </button>
+              ) : (
+                <div className="mt-3 rounded-xl bg-slate-50 px-3 py-1.5 text-center text-[11px] font-bold text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">
+                  קיבלת {p.kudosCount ?? 0} פרגונים מהחברים 👏
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Player Mastery Standings */}
+        {/* Unified Tabbed Leaderboard (Weekly vs All-Time) */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-7 dark:border-slate-800 dark:bg-[#111c2e]">
-          <h2 className="mb-4 flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
-            <Trophy className="h-5 w-5 text-amber-500" />
-            <span>דירוג מצטבר של חברי הקבוצה</span>
-          </h2>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+              <Trophy className="h-5 w-5 text-amber-500" />
+              <span>{boardTab === "weekly" ? "טבלת מובילים שבועית" : "דירוג מצטבר של חברי הקבוצה"}</span>
+            </h2>
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => setBoardTab("weekly")}
+                className={`rounded-lg px-3 py-1 text-xs font-extrabold cursor-pointer ${
+                  boardTab === "weekly" ? "btn-brand" : "text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                שבועי
+              </button>
+              <button
+                type="button"
+                onClick={() => setBoardTab("all_time")}
+                className={`rounded-lg px-3 py-1 text-xs font-extrabold cursor-pointer ${
+                  boardTab === "all_time" ? "btn-brand" : "text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                מצטבר
+              </button>
+            </div>
+          </div>
 
           {!data || data.playerSummaries.length === 0 ? (
             <p className="py-8 text-center text-sm text-slate-500">
               עדיין אין תרגולים רשומים. השלם תרגול ראשון כדי להופיע בדירוג!
             </p>
+          ) : boardTab === "weekly" ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800">
+                    <th className="py-2 font-bold">#</th>
+                    <th className="py-2 font-bold">חבר/ת קבוצה</th>
+                    <th className="py-2 font-bold">שלב</th>
+                    <th className="py-2 font-bold">השבוע</th>
+                    <th className="py-2 font-bold">קורס התא</th>
+                    <th className="py-2 font-bold">דיוק</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                  {weeklyLeaders.map((p, idx) => (
+                    <tr
+                      key={p.playerName}
+                      className={p.playerName === currentPlayer ? "bg-teal-50/60 dark:bg-teal-950/25" : ""}
+                    >
+                      <td className="py-2.5 font-black tabular-nums">{idx + 1}</td>
+                      <td className="py-2.5 font-bold text-slate-900 dark:text-white">{p.playerName}</td>
+                      <td className="py-2.5 text-slate-600 dark:text-slate-300">{p.stageText || "—"}</td>
+                      <td className="py-2.5 font-extrabold text-emerald-600 tabular-nums">{p.weeklyPractices ?? 0}</td>
+                      <td className="py-2.5 font-bold tabular-nums">{p.cellPercent ?? 0}%</td>
+                      <td className="py-2.5 tabular-nums">{p.accuracy}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-right text-sm">
@@ -226,11 +263,11 @@ export default function LeaderboardModule({
                   <tr className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-800">
                     <th className="pb-2.5">#</th>
                     <th className="pb-2.5">שם</th>
-                    <th className="pb-2.5">שלב נוכחי</th>
-                    <th className="pb-2.5">שאלות שנענו</th>
+                    <th className="pb-2.5">שלב</th>
+                    <th className="pb-2.5">שאלות</th>
                     <th className="pb-2.5">דיוק</th>
                     <th className="pb-2.5">יחידות</th>
-                    <th className="pb-2.5">שיא הישרדות</th>
+                    <th className="pb-2.5">הישרדות</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -239,21 +276,10 @@ export default function LeaderboardModule({
                     return (
                       <tr
                         key={p.playerName}
-                        className={
-                          p.playerName === currentPlayer
-                            ? "bg-teal-50/60 dark:bg-teal-950/25"
-                            : ""
-                        }
+                        className={p.playerName === currentPlayer ? "bg-teal-50/60 dark:bg-teal-950/25" : ""}
                       >
                         <td className="py-3 font-bold text-slate-400">{idx + 1}</td>
-                        <td className="py-3 font-bold text-slate-900 dark:text-white">
-                          {p.playerName}
-                          {p.playerName === currentPlayer && (
-                            <span className="mr-1.5 rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800 dark:bg-teal-950 dark:text-teal-300">
-                              אתה
-                            </span>
-                          )}
-                        </td>
+                        <td className="py-3 font-bold text-slate-900 dark:text-white">{p.playerName}</td>
                         <td className="py-3">
                           {stageLabel ? (
                             <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-extrabold text-brand">

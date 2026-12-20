@@ -25,6 +25,7 @@ import { OPEN_QUESTION_BANK, OpenQ, UNSEEN_PARKINSON_12_2 } from "@/lib/open-ban
 import type { PlayerStageEntry, QuizQuestion } from "@/types/app";
 import type { SimHistoryEntry, SimUnitBreakdown, SimWeakSubchapter } from "@/lib/bagrut-traps";
 import { clearSession, loadSession, saveSession } from "@/lib/session-store";
+import { playTimerChime } from "@/lib/timer-sound";
 import BioText from "./BioText";
 import MiniGuideBanner from "./MiniGuideBanner";
 import TrapText from "./TrapText";
@@ -571,6 +572,7 @@ export default function BagrutSimulator({
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           window.clearInterval(id);
+          playTimerChime();
           void finishExam();
           return 0;
         }

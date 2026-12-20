@@ -37,6 +37,7 @@ import TrapText from "./TrapText";
 import BioText from "./BioText";
 import { evaluateAnswerLocally } from "@/lib/local-xray";
 import { clearSession, loadSession, saveSession } from "@/lib/session-store";
+import VoiceDictationButton from "./VoiceDictationButton";
 
 interface OpenGraderModuleProps {
   player?: string;
@@ -890,10 +891,38 @@ export default function OpenGraderModule({
               </div>
             </div>
 
-            <label className="mb-2 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+            {/* Command-verb quick tooltip bubbles detected in the active question */}
+            {(() => {
+              const matchedVerbs = BAGRUT_COMMAND_VERBS.filter((v) => questionText.includes(v.verb));
+              if (matchedVerbs.length === 0) return null;
+              return (
+                <div className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="font-bold text-slate-500 dark:text-slate-400">פעלי הוראה בשאלה:</span>
+                  {matchedVerbs.map((v) => (
+                    <span
+                      key={v.verb}
+                      title={`${v.meaning} חובה לכלול: ${v.mustInclude}`}
+                      className="cursor-help rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 font-extrabold text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200"
+                    >
+                      {v.verb} — {v.meaning.split(" — ")[0]}
+                    </span>
+                  ))}
+                </div>
+              );
+            })()}
+
+            <label className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
               <span>התשובה שלך (גורם ← מנגנון ← תוצאה)</span>
-              <span className="font-normal text-slate-400 tabular-nums">
-                {studentAnswer.trim() ? `${studentAnswer.trim().split(/\s+/).length} מילים` : "0 מילים"}
+              <span className="flex items-center gap-2">
+                <VoiceDictationButton
+                  label="הכתב"
+                  onTranscript={(txt) =>
+                    setStudentAnswer((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+                  }
+                />
+                <span className="font-normal text-slate-400 tabular-nums">
+                  {studentAnswer.trim() ? `${studentAnswer.trim().split(/\s+/).length} מילים` : "0 מילים"}
+                </span>
               </span>
             </label>
             <textarea

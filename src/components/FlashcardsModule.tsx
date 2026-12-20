@@ -549,34 +549,46 @@ export default function FlashcardsModule({
               )}
             </button>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
-                <span>חזרה אקטיבית חכמה (SM-2) — איך זכרת את המושג?</span>
-                {current.sm2 && (
-                  <span className="tabular-nums">
-                    חזרה קודמת: {formatIntervalLabel(current.sm2.intervalDays)}
-                  </span>
-                )}
+            {flipped ? (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
+                  <span>חזרה אקטיבית (SM-2) — שכחתי: 10 דק׳ • קשה: 12 שע׳ • טוב: יומיים • קל: 4 ימים</span>
+                  {current.sm2 && (
+                    <span className="tabular-nums">
+                      חזרה קודמת: {formatIntervalLabel(current.sm2.intervalDays)}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {SM2_RATINGS.map((r) => {
+                    const preview = computeNextSm2(current.sm2, r.id);
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => void rateSm2(r.id)}
+                        className={`flex flex-col items-center justify-center rounded-2xl border px-3 py-2.5 text-center transition cursor-pointer ${r.tone}`}
+                      >
+                        <span className="text-sm font-black">{r.label}</span>
+                        <span className="mt-0.5 text-[10px] font-bold opacity-80">
+                          {formatIntervalLabel(preview.intervalDays, r.id)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {SM2_RATINGS.map((r) => {
-                  const preview = computeNextSm2(current.sm2, r.id);
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => void rateSm2(r.id)}
-                      className={`flex flex-col items-center justify-center rounded-2xl border px-3 py-2.5 text-center transition cursor-pointer ${r.tone}`}
-                    >
-                      <span className="text-sm font-black">{r.label}</span>
-                      <span className="mt-0.5 text-[10px] font-bold opacity-80">
-                        {formatIntervalLabel(preview.intervalDays, r.id)}
-                      </span>
-                    </button>
-                  );
-                })}
+            ) : (
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setFlipped(true)}
+                  className="btn-brand inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm font-black shadow-sm cursor-pointer"
+                >
+                  <span>הצג הגדרה ודרג שליטה (Space)</span>
+                </button>
               </div>
-            </div>
+            )}
           </div>
         )
       )}

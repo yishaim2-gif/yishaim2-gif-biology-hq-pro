@@ -58,6 +58,7 @@ interface HomeTabProps {
   onStartSprint: () => void;
   onStartAdaptiveMock?: () => void;
   onResumeSession?: (kind: SavedSessionKind) => void;
+  onOpenWrongBank?: () => void;
   onNavigateTab: (tab: "summaries" | "tutor" | "practice") => void;
   onDataChanged: () => Promise<void>;
   onStageUpdated?: (stage: PlayerStageEntry) => void;
@@ -83,6 +84,7 @@ export default function HomeTab({
   onStartSprint,
   onStartAdaptiveMock,
   onResumeSession,
+  onOpenWrongBank,
   onNavigateTab,
   onDataChanged,
   onStageUpdated,
@@ -599,9 +601,9 @@ export default function HomeTab({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => onNavigateTab("practice")}
+              onClick={() => (onOpenWrongBank ? onOpenWrongBank() : onNavigateTab("practice"))}
               className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold tabular-nums backdrop-blur-xs transition hover:bg-white/25 cursor-pointer"
-              title="מעבר לבנק השגיאות"
+              title="מעבר ישיר לבנק השגיאות"
             >
               <span>🎯 בנק שגיאות: {data.stats.wrongBankCount}</span>
             </button>
@@ -1238,7 +1240,7 @@ export default function HomeTab({
                   type="button"
                   onClick={() =>
                     printScheduleHtml(
-                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.4.9",
+                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.5.0",
                       data.schedule.map((m) => ({
                         month: `${m.hebrewMonth} (${m.gregorianHint})`,
                         goal: m.goal,

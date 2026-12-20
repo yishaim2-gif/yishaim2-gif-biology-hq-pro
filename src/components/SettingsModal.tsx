@@ -275,7 +275,7 @@ export default function SettingsModal({ open, onClose, onSettingsChanged, player
     >
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6 dark:border-slate-800 dark:bg-[#111c2e]">
         <div className="flex items-center justify-between border-b border-slate-200 pb-3.5 dark:border-slate-800">
-          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">הגדרות מנוע AI וסנכרון</h2>
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">הגדרות כלליות ו-AI</h2>
           <button
             type="button"
             onClick={onClose}

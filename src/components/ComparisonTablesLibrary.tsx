@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Eye, EyeOff, Table2 } from "lucide-react";
+import { Check, Eye, EyeOff, Printer, Table2, X } from "lucide-react";
 
 interface ComparisonTableDef {
   id: string;
@@ -122,11 +122,22 @@ export default function ComparisonTablesLibrary() {
   const [selectedId, setSelectedId] = useState<string>(EIGHT_BAGRUT_TABLES[0].id);
   const [quizMode, setQuizMode] = useState<boolean>(false);
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [cellScores, setCellScores] = useState<Record<string, "know" | "miss">>({});
 
   const tbl = EIGHT_BAGRUT_TABLES.find((t) => t.id === selectedId) || EIGHT_BAGRUT_TABLES[0];
   const totalCells = tbl.rows.length * 2;
   const revealedCount = tbl.rows.reduce(
     (acc, _, rIdx) => acc + (revealed[`${tbl.id}:${rIdx}:a`] ? 1 : 0) + (revealed[`${tbl.id}:${rIdx}:b`] ? 1 : 0),
+    0
+  );
+  const knownCount = tbl.rows.reduce(
+    (acc, _, rIdx) =>
+      acc + (cellScores[`${tbl.id}:${rIdx}:a`] === "know" ? 1 : 0) + (cellScores[`${tbl.id}:${rIdx}:b`] === "know" ? 1 : 0),
+    0
+  );
+  const missedCount = tbl.rows.reduce(
+    (acc, _, rIdx) =>
+      acc + (cellScores[`${tbl.id}:${rIdx}:a`] === "miss" ? 1 : 0) + (cellScores[`${tbl.id}:${rIdx}:b`] === "miss" ? 1 : 0),
     0
   );
 
@@ -144,6 +155,44 @@ export default function ComparisonTablesLibrary() {
       });
       return next;
     });
+    if (!val) {
+      setCellScores((prev) => {
+        const next = { ...prev };
+        tbl.rows.forEach((_, rIdx) => {
+          delete next[`${tbl.id}:${rIdx}:a`];
+          delete next[`${tbl.id}:${rIdx}:b`];
+        });
+        return next;
+      });
+    }
+  };
+
+  const handlePrintCard = () => {
+    if (typeof window === "undefined") return;
+    const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const rowsHtml = tbl.rows
+      .map(([c, a, b]) => `<tr><td><strong>${esc(c)}</strong></td><td>${esc(a)}</td><td>${esc(b)}</td></tr>`)
+      .join("");
+    const html = `<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"/>
+<title>${esc(tbl.title)}</title>
+<style>
+  body { font-family: Arial, "Segoe UI", sans-serif; margin: 24px; color: #0f172a; }
+  h1 { color: #0f766e; font-size: 20px; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #cbd5e1; padding: 10px 12px; text-align: right; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 800; }
+  .foot { margin-top: 14px; font-size: 11px; color: #64748b; }
+</style></head><body>
+<h1>${esc(tbl.title)} — כרטיסיית השוואה (בגרות 043381)</h1>
+<table><thead><tr><th style="width:24%">קריטריון השוואה</th><th style="width:38%">${esc(tbl.colA)}</th><th style="width:38%">${esc(tbl.colB)}</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+<div class="foot">הופק מתוך מפקדת הביולוגיה PRO</div>
+<script>window.onload = () => setTimeout(() => window.print(), 200);</script>
+</body></html>`;
+    const w = window.open("", "_blank", "width=850,height=600");
+    if (!w) return;
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
   };
 
   return (
@@ -156,10 +205,18 @@ export default function ComparisonTablesLibrary() {
               <span>ספריית 8 טבלאות השוואה בגרותיות</span>
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              עמודת קריטריון השוואה מסודרת + מצב &ldquo;בחן את עצמך&rdquo; להסתרת תאים וחשיפה בלחיצה.
+              עמודת קריטריון השוואה מסודרת + מצב &ldquo;בחן את עצמך&rdquo; עם ניקוד עצמי (ידעתי ✓ / לא ידעתי ✗) והדפסת כרטיסייה.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrintCard}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-extrabold text-slate-700 hover:border-brand hover:text-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>הדפס כרטיסייה</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -178,6 +235,12 @@ export default function ComparisonTablesLibrary() {
             </button>
             {quizMode && (
               <>
+                <span className="rounded-lg bg-emerald-500/15 px-2 py-1 text-[11px] font-black text-emerald-700 tabular-nums dark:text-emerald-300">
+                  ✓ {knownCount}
+                </span>
+                <span className="rounded-lg bg-rose-500/15 px-2 py-1 text-[11px] font-black text-rose-700 tabular-nums dark:text-rose-300">
+                  ✗ {missedCount}
+                </span>
                 <span className="text-[11px] font-bold text-slate-500 tabular-nums">
                   {revealedCount}/{totalCells}
                 </span>
@@ -193,7 +256,7 @@ export default function ComparisonTablesLibrary() {
                   onClick={() => setAllForTable(false)}
                   className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-bold hover:bg-slate-50 dark:border-slate-700 cursor-pointer"
                 >
-                  הסתר הכול
+                  אפס
                 </button>
               </>
             )}
@@ -236,8 +299,12 @@ export default function ComparisonTablesLibrary() {
             </thead>
             <tbody>
               {tbl.rows.map(([criterion, valA, valB], rIdx) => {
-                const showA = !quizMode || Boolean(revealed[`${tbl.id}:${rIdx}:a`]);
-                const showB = !quizMode || Boolean(revealed[`${tbl.id}:${rIdx}:b`]);
+                const keyA = `${tbl.id}:${rIdx}:a`;
+                const keyB = `${tbl.id}:${rIdx}:b`;
+                const showA = !quizMode || Boolean(revealed[keyA]);
+                const showB = !quizMode || Boolean(revealed[keyB]);
+                const scoreA = cellScores[keyA];
+                const scoreB = cellScores[keyB];
                 return (
                   <tr
                     key={criterion}
@@ -246,32 +313,62 @@ export default function ComparisonTablesLibrary() {
                     <td className="border-l border-slate-200 px-3.5 py-3 font-extrabold text-slate-800 dark:border-slate-700 dark:text-slate-100">
                       {criterion}
                     </td>
-                    <td className="border-l border-slate-200 p-2 dark:border-slate-700">
-                      <button
-                        type="button"
-                        onClick={() => quizMode && toggleCell(rIdx, "a")}
-                        className={`w-full rounded-xl px-2.5 py-2 text-right transition ${
-                          showA
-                            ? "text-slate-700 dark:text-slate-200"
-                            : "bg-slate-200/80 text-center font-bold text-slate-500 hover:bg-amber-100 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-amber-950/50 cursor-pointer"
-                        }`}
-                      >
-                        {showA ? valA : "לחץ לחשיפה"}
-                      </button>
-                    </td>
-                    <td className="p-2">
-                      <button
-                        type="button"
-                        onClick={() => quizMode && toggleCell(rIdx, "b")}
-                        className={`w-full rounded-xl px-2.5 py-2 text-right transition ${
-                          showB
-                            ? "text-slate-700 dark:text-slate-200"
-                            : "bg-slate-200/80 text-center font-bold text-slate-500 hover:bg-amber-100 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-amber-950/50 cursor-pointer"
-                        }`}
-                      >
-                        {showB ? valB : "לחץ לחשיפה"}
-                      </button>
-                    </td>
+                    {([
+                      { col: "a" as const, key: keyA, show: showA, score: scoreA, val: valA, border: true },
+                      { col: "b" as const, key: keyB, show: showB, score: scoreB, val: valB, border: false },
+                    ]).map((cell) => (
+                      <td key={cell.col} className={`${cell.border ? "border-l border-slate-200 dark:border-slate-700 " : ""}p-2`}>
+                        <div
+                          className={`rounded-xl p-2 transition ${
+                            !cell.show
+                              ? "bg-slate-200/80 dark:bg-slate-800"
+                              : cell.score === "know"
+                                ? "bg-emerald-500/10 ring-1 ring-emerald-400/50"
+                                : cell.score === "miss"
+                                  ? "bg-rose-500/10 ring-1 ring-rose-400/50"
+                                  : ""
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => quizMode && toggleCell(rIdx, cell.col)}
+                            className={`w-full text-right ${
+                              cell.show
+                                ? "text-slate-700 dark:text-slate-200"
+                                : "py-1 text-center font-bold text-slate-500 hover:text-amber-700 dark:text-slate-400 cursor-pointer"
+                            }`}
+                          >
+                            {cell.show ? cell.val : "לחץ לחשיפה"}
+                          </button>
+                          {quizMode && cell.show && (
+                            <div className="mt-1.5 flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setCellScores((prev) => ({ ...prev, [cell.key]: "know" }))}
+                                className={`inline-flex items-center gap-0.5 rounded-lg px-2 py-0.5 text-[10px] font-extrabold cursor-pointer ${
+                                  cell.score === "know"
+                                    ? "bg-emerald-600 text-white"
+                                    : "border border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50 dark:bg-slate-900 dark:text-emerald-300"
+                                }`}
+                              >
+                                <Check className="h-3 w-3" /> ידעתי
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCellScores((prev) => ({ ...prev, [cell.key]: "miss" }))}
+                                className={`inline-flex items-center gap-0.5 rounded-lg px-2 py-0.5 text-[10px] font-extrabold cursor-pointer ${
+                                  cell.score === "miss"
+                                    ? "bg-rose-600 text-white"
+                                    : "border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 dark:bg-slate-900 dark:text-rose-300"
+                                }`}
+                              >
+                                <X className="h-3 w-3" /> לא ידעתי
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    ))}
                   </tr>
                 );
               })}

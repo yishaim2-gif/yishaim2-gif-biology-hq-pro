@@ -139,7 +139,15 @@ export async function GET() {
           kudosCount,
         };
       })
-      .sort((a, b) => b.totalCorrect - a.totalCorrect || b.totalAnswered - a.totalAnswered);
+      .sort(
+        (a, b) =>
+          b.totalCorrect - a.totalCorrect ||
+          b.totalAnswered - a.totalAnswered ||
+          (b.cellPercent || 0) - (a.cellPercent || 0) ||
+          b.completedUnits - a.completedUnits ||
+          (b.studyStreakDays || 0) - (a.studyStreakDays || 0) ||
+          b.accuracy - a.accuracy
+      );
 
     return NextResponse.json({
       survivalTop,

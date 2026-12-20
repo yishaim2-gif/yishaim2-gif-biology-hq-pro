@@ -139,6 +139,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   const selectTab = useCallback(
     (tab: NavTab) => {
       setActiveTab(tab);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
       try {
         localStorage.setItem(`biohq_active_tab_${player}`, tab);
       } catch {
@@ -227,7 +230,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_4_9") !== "1") {
+      if (localStorage.getItem("biohq_seen_3_5_0") !== "1") {
         setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
@@ -665,10 +668,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         <button
           type="button"
           onClick={() => setZenMode(false)}
-          className="no-print fixed top-3 left-3 z-40 inline-flex items-center gap-1.5 rounded-full border border-brand bg-white/95 px-3.5 py-2 text-xs font-extrabold text-brand shadow-lg backdrop-blur-md dark:bg-slate-900/95 cursor-pointer"
+          className="no-print fixed top-4 left-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-brand bg-white/95 px-4 py-2 text-xs font-extrabold text-brand shadow-lg backdrop-blur-md dark:bg-slate-900/95 cursor-pointer"
         >
           <Minimize2 className="h-3.5 w-3.5" />
-          <span>יציאה ממצב מיקוד</span>
+          <span>יציאה ממצב מיקוד (F)</span>
         </button>
       )}
 
@@ -685,7 +688,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
-                  title="מה חדש ב-v3.4.9 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.5.0 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -785,7 +788,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             >
               <span className="flex items-center gap-2">
                 <Settings className="h-4 w-4 text-brand" />
-                <span>הגדרות מנוע AI</span>
+                <span>הגדרות כלליות ו-AI</span>
               </span>
               <span className={`h-2.5 w-2.5 rounded-full ${aiDotColor}`} title={aiDotLabel} />
             </button>
@@ -796,14 +799,14 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
         {!zenMode && (
-          <header className="no-print sticky top-3 z-30 mx-3 mt-3 flex items-center justify-between gap-2 overflow-visible rounded-2xl border border-white/70 bg-white/85 px-3 py-2 shadow-sm backdrop-blur-xl sm:mx-6 lg:mr-0 dark:border-white/10 dark:bg-[#111b2e]/90">
+          <header className="no-print sticky top-3 z-30 mx-3 mt-3 flex items-center justify-between gap-3 overflow-visible rounded-2xl border border-white/70 bg-white/85 px-3.5 py-2 shadow-sm backdrop-blur-xl sm:mx-6 lg:mr-0 dark:border-white/10 dark:bg-[#111b2e]/90">
             {/* Right: Active Screen Title + Compact Date Badge */}
             <div className="flex min-w-0 shrink-0 items-center gap-2">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand lg:hidden">
                 <Dna className="h-4 w-4" />
               </div>
               <ActiveIcon className="hidden h-4 w-4 shrink-0 text-brand lg:inline" />
-              <span className="truncate whitespace-nowrap text-xs font-black text-slate-800 sm:text-sm dark:text-white">
+              <span className="whitespace-nowrap text-xs font-black text-slate-800 sm:text-sm dark:text-white">
                 {activeNav?.shortLabel || sc.title}
               </span>
               <span className="mx-0.5 hidden h-5 w-px shrink-0 bg-slate-200 xl:block dark:bg-slate-700" aria-hidden="true" />
@@ -812,16 +815,16 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               </div>
             </div>
 
-            {/* Center: Command Search Bar */}
+            {/* Center: Command Search Bar (airy, unclipped) */}
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               title="חיפוש מהיר (Ctrl+K)"
-              className="hidden min-w-0 max-w-xs flex-1 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-brand md:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-400 cursor-pointer"
+              className="hidden min-w-[200px] max-w-sm flex-1 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-brand md:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <Search className="h-3.5 w-3.5 shrink-0 text-brand" />
-                <span className="truncate">חיפוש ב-80 תתי-פרקים ומושגים...</span>
+                <span className="truncate">חיפוש ב-80 תתי-פרקים...</span>
               </span>
               <kbd className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-300" dir="ltr">
                 Ctrl+K
@@ -969,19 +972,37 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         </button>
                       </div>
 
-                      {!effectiveData.hasPinByPlayer?.[player] && (
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-600 dark:text-slate-300">מצב תצוגה:</span>
                         <button
                           type="button"
-                          onClick={() => {
-                            setProfileMenuOpen(false);
-                            setPinModal({ mode: "setup", targetPlayer: player });
-                          }}
-                          className="flex w-full items-center justify-between rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-900 hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer"
+                          onClick={toggleDarkMode}
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
                         >
-                          <span>הגדר קוד אישי (PIN) לפרופיל</span>
-                          <Lock className="h-3.5 w-3.5" />
+                          {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                          <span>{darkMode ? "בהיר" : "כהה"}</span>
                         </button>
-                      )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          setPinModal({ mode: "setup", targetPlayer: player });
+                        }}
+                        className={`flex w-full items-center justify-between rounded-xl border px-3 py-1.5 text-xs font-extrabold cursor-pointer ${
+                          effectiveData.hasPinByPlayer?.[player]
+                            ? "border-emerald-300/70 bg-emerald-50/70 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-700/60 dark:bg-emerald-950/35 dark:text-emerald-200"
+                            : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200"
+                        }`}
+                      >
+                        <span>
+                          {effectiveData.hasPinByPlayer?.[player]
+                            ? "שנה קוד אישי (PIN)"
+                            : "הגדר קוד אישי (PIN) לפרופיל"}
+                        </span>
+                        <Lock className="h-3.5 w-3.5" />
+                      </button>
 
                       <button
                         type="button"
@@ -1067,7 +1088,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               <button
                 type="button"
                 onClick={() => setChangelogOpen(true)}
-                title="קיצורי מקלדת ומה חדש ב-v3.4.9 (?)"
+                title="קיצורי מקלדת ומה חדש ב-v3.5.0 (?)"
                 aria-label="קיצורי מקלדת ומה חדש"
                 className="hidden shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand sm:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
               >
@@ -1087,7 +1108,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           </header>
         )}
 
-        <main className={`mx-auto w-full flex-1 p-4 pb-24 sm:p-6 lg:pb-8 ${zenMode ? "max-w-5xl pt-14" : "max-w-6xl"}`}>
+        <main className={`mx-auto w-full flex-1 p-4 pb-24 sm:p-6 lg:pb-8 ${zenMode ? "max-w-5xl pt-20" : "max-w-6xl"}`}>
           {isOffline && (
             <div className="no-print mb-4 flex items-center gap-2 rounded-2xl border border-amber-300 bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-900 dark:text-amber-200">
               <WifiOff className="h-4 w-4 shrink-0" />
@@ -1123,6 +1144,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                   setPracticeLaunch({ resumeSession: kind });
                   selectTab("practice");
                 }}
+                onOpenWrongBank={() => {
+                  setPracticeLaunch({ section: "wrong_flash", wrongSub: "wrong" });
+                  selectTab("practice");
+                }}
                 onNavigateTab={(t) => selectTab(t)}
                 onDataChanged={() => fetchBootstrap(player)}
                 onStageUpdated={(saved) => setLocalStages((prev) => ({ ...prev, [player]: saved }))}
@@ -1145,6 +1170,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 player={player}
                 playerStage={effectiveData.playerStage}
                 onQuestionsGenerated={() => fetchBootstrap(player)}
+                onJumpToPractice={(unitId, subchapterId) => {
+                  setPracticeLaunch({ section: "smart", unitId, subchapterId });
+                  selectTab("practice");
+                }}
               />
             )}
 
@@ -1270,7 +1299,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         onClose={() => {
           setWhatsNew349Open(false);
           try {
-            localStorage.setItem("biohq_seen_3_4_9", "1");
+            localStorage.setItem("biohq_seen_3_5_0", "1");
           } catch {
             // ignore
           }

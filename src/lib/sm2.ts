@@ -30,24 +30,25 @@ export function computeNextSm2(prev: Sm2State | undefined, rating: Sm2Rating, no
     intervalDays = 0;
     ease = Math.max(1.3, +(ease - 0.2).toFixed(2));
   } else if (rating === "hard") {
+    // Clear distinction from "good": 12 hours on new/re-learned cards
     reps = reps === 0 ? 1 : reps + 1;
-    intervalDays = intervalDays === 0 ? 1 : Math.max(1, Math.round(intervalDays * 1.2));
+    intervalDays = intervalDays === 0 ? 0.5 : Math.max(1, Math.round(intervalDays * 1.2));
     ease = Math.max(1.3, +(ease - 0.15).toFixed(2));
   } else if (rating === "good") {
-    if (reps === 0) intervalDays = 1;
-    else if (reps === 1) intervalDays = 3;
-    else intervalDays = Math.max(2, Math.round(intervalDays * ease));
+    if (reps === 0) intervalDays = 2;
+    else if (reps === 1) intervalDays = 4;
+    else intervalDays = Math.max(3, Math.round(intervalDays * ease));
     reps += 1;
   } else {
     // easy
     if (reps === 0) intervalDays = 4;
-    else if (reps === 1) intervalDays = 6;
-    else intervalDays = Math.max(4, Math.round(intervalDays * ease * 1.3));
+    else if (reps === 1) intervalDays = 7;
+    else intervalDays = Math.max(5, Math.round(intervalDays * ease * 1.3));
     reps += 1;
     ease = Math.min(3.0, +(ease + 0.15).toFixed(2));
   }
 
-  // "again" comes back shortly today (10 minutes)
+  // "again" comes back shortly today (10 minutes); 0.5 days = 12 hours
   const dueMs = rating === "again" ? nowMs + 10 * 60_000 : nowMs + intervalDays * 86_400_000;
   return {
     reps,
@@ -60,7 +61,9 @@ export function computeNextSm2(prev: Sm2State | undefined, rating: Sm2Rating, no
 
 export function formatIntervalLabel(intervalDays: number, rating?: Sm2Rating): string {
   if (rating === "again" || intervalDays <= 0) return "בעוד 10 דק׳";
+  if (intervalDays < 1) return "בעוד 12 שע׳";
   if (intervalDays === 1) return "מחר";
+  if (intervalDays === 2) return "בעוד יומיים";
   if (intervalDays < 30) return `בעוד ${intervalDays} ימים`;
   const months = Math.round((intervalDays / 30) * 10) / 10;
   return months === 1 ? "בעוד חודש" : `בעוד ${months} חודשים`;

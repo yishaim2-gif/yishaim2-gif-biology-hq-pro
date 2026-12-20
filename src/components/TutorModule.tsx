@@ -21,6 +21,7 @@ import { CAMPUS_IL_UNITS, CORE_AND_DEEPENING_COURSES, CurriculumUnit } from "@/l
 import type { PlayerStageEntry } from "@/types/app";
 import PuterConnectBanner from "./PuterConnectBanner";
 import TutorChatsSidebar, { type SavedAiThread } from "./TutorChatsSidebar";
+import VoiceDictationButton from "./VoiceDictationButton";
 
 interface TutorModuleProps {
   aiConfigured: boolean;
@@ -59,7 +60,7 @@ export default function TutorModule({
     {
       id: "welcome",
       role: "assistant",
-      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.4.9).${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה טכנית ידידותית (הפעלה, גיבוי וסנכרון בענן)`,
+      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.5.0).${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה טכנית ידידותית (הפעלה, גיבוי וסנכרון בענן)`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -840,6 +841,13 @@ export default function TutorModule({
                   : "שאל כל שאלה טכנית פשוטה (התקנה, גיבוי, שגיאות, אפליקציה)..."
             }
             className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          />
+
+          <VoiceDictationButton
+            className="h-11 w-11 shrink-0"
+            onTranscript={(txt) =>
+              setInputText((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+            }
           />
 
           <button
