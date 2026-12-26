@@ -326,18 +326,36 @@ export function GlossaryDrawerModal({ open, onClose }: { open: boolean; onClose:
             </div>
 
             <div className="flex-1 space-y-2 overflow-y-auto p-4">
-              {filtered.map((fc) => (
-                <div key={fc.id} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-[#172338]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black text-brand">{fc.term}</span>
-                    <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:bg-slate-900">
-                      יחידה {fc.unitId}
-                    </span>
+              {(() => {
+                const qTrim = query.trim();
+                const highlight = (text: string) => {
+                  if (!qTrim) return text;
+                  const escaped = qTrim.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                  const parts = text.split(new RegExp(`(${escaped})`, "gi"));
+                  if (parts.length <= 1) return text;
+                  return parts.map((part, i) =>
+                    part.toLowerCase() === qTrim.toLowerCase() ? (
+                      <mark key={i} className="rounded bg-amber-200/80 px-0.5 text-slate-900 dark:bg-amber-400/30 dark:text-amber-100">
+                        {part}
+                      </mark>
+                    ) : (
+                      <React.Fragment key={i}>{part}</React.Fragment>
+                    )
+                  );
+                };
+                return filtered.map((fc) => (
+                  <div key={fc.id} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-[#172338]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-brand">{highlight(fc.term)}</span>
+                      <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:bg-slate-900">
+                        יחידה {fc.unitId}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200">{highlight(fc.definition)}</p>
+                    {fc.tip && <p className="mt-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">💡 {highlight(fc.tip)}</p>}
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200">{fc.definition}</p>
-                  {fc.tip && <p className="mt-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">💡 {fc.tip}</p>}
-                </div>
-              ))}
+                ));
+              })()}
             </div>
           </>
         ) : (
@@ -381,7 +399,7 @@ export function ChangelogAndHelpModal({
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 dark:text-white">
             <Sparkles className="h-5 w-5 text-brand" />
-            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.6.5</span>
+            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.6.6</span>
           </h2>
           <button type="button" onClick={onClose} aria-label="סגור חלון" className="rounded-xl p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -430,9 +448,10 @@ export function ChangelogAndHelpModal({
           <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
             <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
               <HelpCircle className="h-4 w-4" />
-              <span>חידושי גרסה 3.6.5</span>
+              <span>חידושי גרסה 3.6.6</span>
             </h3>
             <ul className="mt-2 list-disc space-y-1.5 pr-5">
+              <li><strong>חדש ב-v3.6.6:</strong> פתיחה אוטומטית על ״ראשי״, תצוגת שאלות מובנית בחלונית בגרות במסך המפוצל, כפתור ״הצג גרף עקומה מהטבלה״ במאמן 043386, ניגודיות משופרת במצב בהיר, ״העתק תשובה״ בבועות AI, ״הסבר בפשטות ב-2 משפטים״ בטעות, ספירת מילים חיה, תגית ״נקרא היום ✓״, הדגשת חיפוש במילון, כפתור ״נקה סינון״ אוטומטי ו-Tooltip חי לנקודת הסנכרון.</li>
               <li><strong>הפשטת ממשק (50% פחות עומס):</strong> סרגל עליון בן 4 פריטים, מסך בית לפי כלל 3 הכרטיסים, 4 לשוניות מאוחדות בסיכומים, חשיפה הדרגתית בהגדרות ומעבר כניסת מנהל לתחתית ההגדרות.</li>
               <li><strong>מצב הפסקה בישיבה (3 דק׳), זוגות מבלבלים (30 שנ׳) ו-24 שע׳ לפני בגרות:</strong> חזרה ממוקדת ורגועה על כרטיסיות FSRS, נוסחאות, 8 טבלאות השוואה ומוקשים אישיים.</li>
               <li><strong>סגירת לולאת AI לתרגול + קריאה אקטיבית:</strong> כפתורי ״+ כרטיסיית FSRS״, ״שמור למוקשים שלי״ ו״בחן אותי עכשיו״ במורה AI; קריאה רגועה, Cloze והדגשים בכוכב צהוב בסיכומי קמפוס IL.</li>

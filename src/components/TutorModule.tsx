@@ -7,6 +7,7 @@ import {
   BarChart3,
   Check,
   CheckCircle2,
+  Copy,
   Database,
   History,
   ImagePlus,
@@ -83,7 +84,7 @@ export default function TutorModule({
     {
       id: "welcome",
       role: "assistant",
-      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.6.5) — כעת עם רינדור Markdown, נוסחאות נקיות, RAG מקומי וכפתורי ״+ כרטיסיית FSRS״ / ״שמור למוקשים״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה טכנית ידידותית (הפעלה, גיבוי וסנכרון בענן)`,
+      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.6.6) — כעת עם רינדור Markdown, נוסחאות נקיות, RAG מקומי, העתקת תשובה בקליק וכפתורי ״+ כרטיסיית FSRS״ / ״שמור למוקשים״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה טכנית ידידותית (הפעלה, גיבוי וסנכרון בענן)`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -106,6 +107,7 @@ export default function TutorModule({
   const [saveTargetUnit, setSaveTargetUnit] = useState<number>(playerStage?.unitId || 4);
   const [savingMsgId, setSavingMsgId] = useState<string | null>(null);
   const [activeSavePicker, setActiveSavePicker] = useState<string | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   useEffect(() => {
     if (playerStage?.unitId) setSaveTargetUnit(playerStage.unitId);
@@ -630,7 +632,32 @@ export default function TutorModule({
                 />
               )}
               {msg.role === "assistant" ? (
-                <MiniMarkdown text={msg.text} />
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(msg.text).catch(() => undefined);
+                      setCopiedMsgId(msg.id);
+                      window.setTimeout(() => setCopiedMsgId((cur) => (cur === msg.id ? null : cur)), 1100);
+                    }}
+                    title="העתק תשובה"
+                    aria-label="העתק תשובה"
+                    className="float-left mr-2 mb-1 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/90 px-2 py-0.5 text-[10px] font-bold text-slate-600 transition hover:border-teal-500 hover:text-teal-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
+                  >
+                    {copiedMsgId === msg.id ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-600" />
+                        <span className="text-emerald-700 dark:text-emerald-300">הועתק</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>העתק</span>
+                      </>
+                    )}
+                  </button>
+                  <MiniMarkdown text={msg.text} />
+                </div>
               ) : (
                 <div className="whitespace-pre-wrap">{msg.text}</div>
               )}

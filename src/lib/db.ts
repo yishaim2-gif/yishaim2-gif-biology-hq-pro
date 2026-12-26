@@ -166,7 +166,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   announcement: "",
   welcomeMessage: "ברוכים הבאים למרכז הלמידה העצמאי של מגמת הביולוגיה בישיבת נהורא! בחרו שם והמשיכו מאיפה שעצרתם.",
   accentColor: "teal",
-  version: "3.6.5",
+  version: "3.6.6",
   defaultAiEngine: "puter",
   aiSystemPrompt: "",
   customTechFaq: "",
@@ -411,8 +411,9 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
       rawSite.version !== "3.5.0" &&
       rawSite.version !== "3.6.0" &&
       rawSite.version !== "3.6.1" &&
-      rawSite.version !== "3.6.5");
-  const isVersionUpgrade = !rawSite || rawSite.version !== "3.6.5";
+      rawSite.version !== "3.6.5" &&
+      rawSite.version !== "3.6.6");
+  const isVersionUpgrade = !rawSite || rawSite.version !== "3.6.6";
 
   const siteConfig: SiteConfig = {
     title: typeof rawSite?.title === "string" && rawSite.title.trim() ? rawSite.title : DEFAULT_SITE_CONFIG.title,
@@ -426,7 +427,7 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
         ? rawSite.welcomeMessage
         : DEFAULT_SITE_CONFIG.welcomeMessage,
     accentColor: rawSite?.accentColor || DEFAULT_SITE_CONFIG.accentColor,
-    version: "3.6.5",
+    version: "3.6.6",
     defaultAiEngine:
       rawSite?.defaultAiEngine === "groq" || rawSite?.defaultAiEngine === "gemini"
         ? rawSite.defaultAiEngine

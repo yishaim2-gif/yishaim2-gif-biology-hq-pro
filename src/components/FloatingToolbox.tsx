@@ -167,7 +167,15 @@ export default function FloatingToolbox({ player }: { player: string }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleChange("")}
+                    onClick={() => {
+                      if (!notes.trim()) return;
+                      const prev = notes;
+                      handleChange("");
+                      toast("הפנקס נוקה", "warning", {
+                        undoLabel: "בטל",
+                        onUndo: () => handleChange(prev),
+                      });
+                    }}
                     className="inline-flex items-center gap-1 font-bold text-rose-500 hover:underline cursor-pointer"
                   >
                     <Trash2 className="h-3 w-3" /> נקה

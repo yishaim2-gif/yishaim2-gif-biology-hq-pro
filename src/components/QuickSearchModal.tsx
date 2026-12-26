@@ -520,6 +520,18 @@ export default function QuickSearchModal({
                 {c.label}
               </button>
             ))}
+            {(filter !== "all" || query.trim().length > 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  startFilterTransition(() => setFilter("all"));
+                }}
+                className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200 cursor-pointer"
+              >
+                נקה סינון
+              </button>
+            )}
           </div>
           <span className="text-[10px] font-bold text-slate-400">
             אינדקס חכם (MiniSearch) • סובלנות לטעויות הקלדה

@@ -947,6 +947,21 @@ export default function OpenGraderModule({
               placeholder="כתוב תשובה מדויקת (או הדבק Ctrl+V צילום של מחברת לתמלול אוטומטי)..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm leading-relaxed text-slate-900 focus:border-brand focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#172338] dark:text-slate-100"
             />
+            {(() => {
+              const wc = studentAnswer.trim() ? studentAnswer.trim().split(/\s+/).length : 0;
+              const tone =
+                wc >= 35 && wc <= 95
+                  ? "text-emerald-700 dark:text-emerald-300"
+                  : wc > 95
+                    ? "text-amber-700 dark:text-amber-300"
+                    : "text-slate-500 dark:text-slate-400";
+              return (
+                <div className={`mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold ${tone}`}>
+                  <span className="tabular-nums">{wc} מילים</span>
+                  <span>טווח אורך מומלץ לבגרות: 35–95 מילים (גורם ← מנגנון ← תוצאה)</span>
+                </div>
+              );
+            })()}
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer">

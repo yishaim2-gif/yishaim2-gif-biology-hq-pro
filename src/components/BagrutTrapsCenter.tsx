@@ -283,6 +283,22 @@ export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
             />
             <span>רק שטרם הופנמו</span>
           </label>
+
+          {(unitFilter > 0 || onlyRemaining || query.trim().length > 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                startFilterTransition(() => {
+                  setUnitFilter(0);
+                  setOnlyRemaining(false);
+                });
+              }}
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-extrabold text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200 cursor-pointer"
+            >
+              נקה סינון
+            </button>
+          )}
         </div>
       </div>
 

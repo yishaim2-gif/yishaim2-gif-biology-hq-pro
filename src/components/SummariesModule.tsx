@@ -97,6 +97,7 @@ export default function SummariesModule({
   const [navExpanded, setNavExpanded] = useState<boolean>(false);
   const [markingDone, setMarkingDone] = useState<boolean>(false);
   const [markedDoneMap, setMarkedDoneMap] = useState<Record<string, boolean>>({});
+  const [readTodayIds, setReadTodayIds] = useState<Set<string>>(() => new Set());
   const [quickAnswerOpen, setQuickAnswerOpen] = useState<Record<string, boolean>>({});
   const lastStageKeyRef = useRef<string>("");
   const [phrasingTopic, setPhrasingTopic] = useState<string>("הכל");
@@ -215,6 +216,22 @@ export default function SummariesModule({
     setCellUnitId(pos.unitId);
     setCellSubId(pos.subId);
   }, [player, playerStage]);
+
+  useEffect(() => {
+    if (subTab !== "campus_cell" || !cellSubId) return;
+    try {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const key = `biohq_read_today_${player}_${todayIso}`;
+      const raw = localStorage.getItem(key);
+      const prev: string[] = raw ? JSON.parse(raw) : [];
+      const nextSet = new Set<string>(Array.isArray(prev) ? prev : []);
+      nextSet.add(cellSubId);
+      localStorage.setItem(key, JSON.stringify(Array.from(nextSet)));
+      setReadTodayIds(nextSet);
+    } catch {
+      // ignore
+    }
+  }, [player, subTab, cellSubId]);
 
   const allCellSubchapters = useMemo(
     () => CELL_COURSE_UNIT_LIST.flatMap((u) => Object.values(u.subchapters)),
@@ -725,9 +742,14 @@ export default function SummariesModule({
                   <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                     <Clock className="h-3 w-3" />
                     <span>
-                      זמן קריאה: כ-{Math.max(1, Math.ceil((activeCellSub.keyPoints.join(" ").split(/\s+/).length + activeCellSub.examTip.split(/\s+/).length) / 55))} דק׳
+                      ~{Math.max(1, Math.ceil((activeCellSub.keyPoints.join(" ").split(/\s+/).length + activeCellSub.examTip.split(/\s+/).length) / 55))} דק׳ קריאה
                     </span>
                   </span>
+                  {readTodayIds.has(activeCellSub.id) && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+                      נקרא היום ✓
+                    </span>
+                  )}
                 </div>
                 <h3 className="mt-2 text-xl font-black text-slate-900 dark:text-white">
                   {activeCellSub.title}
@@ -1161,21 +1183,36 @@ export default function SummariesModule({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setQuizBlankMode((v) => !v);
-                  setRevealedBlanks({});
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer ${
-                  quizBlankMode
-                    ? "bg-amber-600 text-white"
-                    : "border border-brand bg-brand-soft text-brand"
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{quizBlankMode ? "מצב בחן אותי פעיל (חזור לתצוגה רגילה)" : "בחן אותי (השלם את החסר)"}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {(phrasingTopic !== "הכל" || quizBlankMode) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhrasingTopic("הכל");
+                      setQuizBlankMode(false);
+                      setRevealedBlanks({});
+                    }}
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-extrabold text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200 cursor-pointer"
+                  >
+                    נקה סינון
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuizBlankMode((v) => !v);
+                    setRevealedBlanks({});
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer ${
+                    quizBlankMode
+                      ? "bg-amber-600 text-white"
+                      : "border border-brand bg-brand-soft text-brand"
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{quizBlankMode ? "מצב בחן אותי פעיל (חזור לתצוגה רגילה)" : "בחן אותי (השלם את החסר)"}</span>
+                </button>
+              </div>
             </div>
 
             {/* Command-Verb Decoder ("מפענח מילות הוראה לבגרות") */}

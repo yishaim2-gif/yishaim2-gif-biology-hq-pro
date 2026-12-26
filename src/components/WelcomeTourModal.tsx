@@ -208,7 +208,7 @@ export default function WelcomeTourModal({
             <div className="space-y-4">
               <div>
                 <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                  ברוכים הבאים למפקדת הביולוגיה PRO (v3.6.5)
+                  ברוכים הבאים למפקדת הביולוגיה PRO (v3.6.6)
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                   המערכת האישית והקבוצתית שלנו להכנה לבגרות 5 יח״ל בביולוגיה (שאלון 043381 + קורס התא בקמפוס IL) — מסונכרנת אוטומטית בענן בין כל המכשירים.

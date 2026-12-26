@@ -199,6 +199,7 @@ export default function PracticeHub({
   const [loadingQuizMode, setLoadingQuizMode] = useState<string>("");
   const [trapOn, setTrapOn] = useState(true);
   const [hintOpen, setHintOpen] = useState(false);
+  const [simpleExplainOpen, setSimpleExplainOpen] = useState(false);
   const [aiHint, setAiHint] = useState("");
   const [hintBusy, setHintBusy] = useState(false);
   const [shareToast, setShareToast] = useState("");
@@ -441,6 +442,7 @@ export default function PracticeHub({
       setSelectedOrig(null);
       setConfidence("sure");
       setHintOpen(false);
+      setSimpleExplainOpen(false);
       setAiHint("");
       return;
     }
@@ -1128,6 +1130,42 @@ export default function PracticeHub({
                   <div className="max-w-[72ch] text-xs leading-7 text-slate-700 dark:text-slate-300">
                     <BioText text={currentQ.explanation} />
                   </div>
+
+                  {/* Quick local 2-sentence simplified explanation on wrong answers */}
+                  {selectedOrig !== currentQ.correctIndex && (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setSimpleExplainOpen((v) => !v)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300/80 bg-sky-50 px-2.5 py-1 text-[11px] font-extrabold text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200 cursor-pointer"
+                      >
+                        <Lightbulb className="h-3.5 w-3.5" />
+                        <span>{simpleExplainOpen ? "הסתר הסבר פשוט" : "הסבר בפשטות ב-2 משפטים"}</span>
+                      </button>
+                      {simpleExplainOpen && (
+                        <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs leading-6 text-slate-800 dark:border-sky-800/60 dark:bg-sky-950/30 dark:text-slate-200">
+                          {(() => {
+                            const correctTxt = currentQ.options[currentQ.correctIndex] || "";
+                            const sentences = currentQ.explanation
+                              .replace(/\s+/g, " ")
+                              .trim()
+                              .split(/(?<=[.!?])\s+/)
+                              .filter(Boolean);
+                            const s1 = sentences[0] || `התשובה הנכונה היא: ${correctTxt}.`;
+                            const s2 =
+                              sentences[1] ||
+                              `כדאי לזכור: ${correctTxt.replace(/\.+$/, "")}.`;
+                            return (
+                              <>
+                                <p className="font-bold">{s1}</p>
+                                <p className="mt-1">{s2}</p>
+                              </>
+                            );
+                          })()}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* 4 Quick Error-Tagging Chips ("טעיתי כי...") */}
                   {selectedOrig !== currentQ.correctIndex && (

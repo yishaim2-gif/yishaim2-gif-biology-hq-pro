@@ -144,6 +144,7 @@ export default function Lab043386Trainer() {
   const [bioExplanation, setBioExplanation] = useState("");
   const [graded, setGraded] = useState(false);
   const [showModel, setShowModel] = useState(false);
+  const [showCurveGraph, setShowCurveGraph] = useState(false);
 
   const axisOptions = useMemo(() => {
     const arr = [ds.xLabel, ds.yLabel];
@@ -164,6 +165,7 @@ export default function Lab043386Trainer() {
     setBioExplanation("");
     setGraded(false);
     setShowModel(false);
+    setShowCurveGraph(false);
   };
 
   const evaluation = useMemo<{ total: number; checks: RubricCheck[] }>(() => {
@@ -467,12 +469,30 @@ export default function Lab043386Trainer() {
           placeholder="הסבר את המגמות בטבלה בעזרת מושגים ביולוגיים מדויקים..."
           className="w-full rounded-xl border border-slate-300 bg-white p-3 text-xs font-normal dark:border-slate-700 dark:bg-slate-950"
         />
+        {(() => {
+          const wc = bioExplanation.trim() ? bioExplanation.trim().split(/\s+/).length : 0;
+          const tone =
+            wc >= 25 && wc <= 70
+              ? "text-emerald-700 dark:text-emerald-300"
+              : wc > 70
+                ? "text-amber-700 dark:text-amber-300"
+                : "text-slate-500 dark:text-slate-400";
+          return (
+            <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold ${tone}`}>
+              <span className="tabular-nums">{wc} מילים</span>
+              <span>טווח אורך מומלץ: 25–70 מילים (גורם ← מנגנון ← תוצאה)</span>
+            </div>
+          );
+        })()}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => setGraded(true)}
+          onClick={() => {
+            setGraded(true);
+            setShowCurveGraph(true);
+          }}
           className="btn-brand inline-flex items-center gap-1.5 rounded-2xl px-5 py-2.5 text-sm font-black shadow-xs cursor-pointer"
         >
           <Award className="h-4 w-4" />
@@ -480,13 +500,123 @@ export default function Lab043386Trainer() {
         </button>
         <button
           type="button"
-          onClick={() => setShowModel((v) => !v)}
+          onClick={() => {
+            setShowModel((v) => {
+              const next = !v;
+              if (next) setShowCurveGraph(true);
+              return next;
+            });
+          }}
           className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
         >
           <Eye className="h-4 w-4" />
           <span>{showModel ? "הסתר תשובת מופת" : "הצג תשובת מופת"}</span>
         </button>
+        <button
+          type="button"
+          onClick={() => setShowCurveGraph((v) => !v)}
+          className={`inline-flex items-center gap-1.5 rounded-2xl border px-4 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+            showCurveGraph
+              ? "border-violet-500 bg-violet-600 text-white"
+              : "border-violet-300 bg-violet-50 text-violet-800 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-200"
+          }`}
+        >
+          <LineChart className="h-4 w-4" />
+          <span>{showCurveGraph ? "הסתר גרף עקומה מהטבלה" : "הצג גרף עקומה מהטבלה"}</span>
+        </button>
       </div>
+
+      {showCurveGraph && (() => {
+        const W = 500;
+        const H = 220;
+        const pL = 56;
+        const pR = 24;
+        const pT = 26;
+        const pB = 42;
+        const iW = W - pL - pR;
+        const iH = H - pT - pB;
+        const xs = ds.rows.map((r) => Number(r.x));
+        const ys = ds.rows.map((r) => Number(r.y));
+        const numericX = xs.every((n) => Number.isFinite(n));
+        const minX = numericX ? Math.min(...xs) : 0;
+        const maxX = numericX ? Math.max(...xs) : Math.max(1, ds.rows.length - 1);
+        const maxY = Math.max(1, ...ys) * 1.15;
+        const mapX = (val: number, idx: number) =>
+          ds.correctGraph === "bar" || !numericX
+            ? pL + ((idx + 0.5) / Math.max(1, ds.rows.length)) * iW
+            : pL + ((val - minX) / (maxX - minX || 1)) * iW;
+        const mapY = (val: number) => pT + (1 - val / maxY) * iH;
+
+        return (
+          <div className="rounded-2xl border border-violet-200 bg-white p-4 shadow-2xs dark:border-violet-900/50 dark:bg-slate-950/80">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-black text-violet-800 dark:text-violet-300">
+              <span>גרף SVG אוטומטי מהנתונים ({ds.correctGraph === "bar" ? "עמודות" : "רציף"})</span>
+              <span className="font-bold text-slate-500 dark:text-slate-400">{ds.modelTitle}</span>
+            </div>
+            <div dir="ltr" className="overflow-x-auto">
+              <svg viewBox={`0 0 ${W} ${H}`} className="h-56 w-full min-w-[340px]" role="img" aria-label={ds.modelTitle}>
+                {[0, 0.5, 1].map((t) => {
+                  const y = pT + t * iH;
+                  return (
+                    <g key={t}>
+                      <line x1={pL} y1={y} x2={W - pR} y2={y} className="stroke-slate-200 dark:stroke-slate-800" />
+                      <text x={pL - 6} y={y + 3} textAnchor="end" fontSize="10" className="fill-slate-500">
+                        {Math.round(maxY * (1 - t))}
+                      </text>
+                    </g>
+                  );
+                })}
+                <line x1={pL} y1={pT} x2={pL} y2={H - pB} className="stroke-slate-500" strokeWidth="1.5" />
+                <line x1={pL} y1={H - pB} x2={W - pR} y2={H - pB} className="stroke-slate-500" strokeWidth="1.5" />
+                {ds.correctGraph === "bar" ? (
+                  ds.rows.map((r, idx) => {
+                    const cx = mapX(Number(r.x), idx);
+                    const bw = Math.min(38, iW / Math.max(1, ds.rows.length) - 10);
+                    const y = mapY(Number(r.y));
+                    return (
+                      <g key={idx}>
+                        <rect x={cx - bw / 2} y={y} width={bw} height={Math.max(2, H - pB - y)} rx={4} fill="#7c3aed" opacity="0.85" />
+                        <text x={cx} y={H - pB + 14} textAnchor="middle" fontSize="9.5" className="fill-slate-600 dark:fill-slate-300">
+                          {r.x}
+                        </text>
+                      </g>
+                    );
+                  })
+                ) : (
+                  <>
+                    <polyline
+                      fill="none"
+                      stroke="#7c3aed"
+                      strokeWidth="2.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={ds.rows.map((r, idx) => `${mapX(Number(r.x), idx)},${mapY(Number(r.y))}`).join(" ")}
+                    />
+                    {ds.rows.map((r, idx) => {
+                      const cx = mapX(Number(r.x), idx);
+                      const cy = mapY(Number(r.y));
+                      return (
+                        <g key={idx}>
+                          <circle cx={cx} cy={cy} r="4.5" fill="#7c3aed" stroke="#fff" strokeWidth="1.5" />
+                          <text x={cx} y={H - pB + 14} textAnchor="middle" fontSize="9.5" className="fill-slate-600 dark:fill-slate-300">
+                            {r.x}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </>
+                )}
+                <text x={pL + iW / 2} y={H - 8} textAnchor="middle" direction="rtl" fontSize="10.5" fontWeight="700" className="fill-slate-700 dark:fill-slate-200">
+                  {ds.xLabel} ({ds.xUnit})
+                </text>
+                <text x={pL} y={14} textAnchor="start" direction="rtl" fontSize="10" fontWeight="700" className="fill-slate-700 dark:fill-slate-200">
+                  {ds.yLabel} ({ds.yUnit})
+                </text>
+              </svg>
+            </div>
+          </div>
+        );
+      })()}
 
       {graded && (
         <div className="space-y-3 rounded-2xl border border-emerald-300/80 bg-emerald-50/50 p-4 dark:border-emerald-800/60 dark:bg-emerald-950/20">
@@ -544,99 +674,6 @@ export default function Lab043386Trainer() {
                     <li key={i}>{e}</li>
                   ))}
                 </ul>
-              </div>
-            );
-          })()}
-
-          {/* Auto-generated SVG Graph from Dataset Rows */}
-          {(() => {
-            const W = 500;
-            const H = 220;
-            const pL = 56;
-            const pR = 24;
-            const pT = 26;
-            const pB = 42;
-            const iW = W - pL - pR;
-            const iH = H - pT - pB;
-            const xs = ds.rows.map((r) => Number(r.x));
-            const ys = ds.rows.map((r) => Number(r.y));
-            const numericX = xs.every((n) => Number.isFinite(n));
-            const minX = numericX ? Math.min(...xs) : 0;
-            const maxX = numericX ? Math.max(...xs) : Math.max(1, ds.rows.length - 1);
-            const maxY = Math.max(1, ...ys) * 1.15;
-            const mapX = (val: number, idx: number) =>
-              ds.correctGraph === "bar" || !numericX
-                ? pL + ((idx + 0.5) / Math.max(1, ds.rows.length)) * iW
-                : pL + ((val - minX) / (maxX - minX || 1)) * iW;
-            const mapY = (val: number) => pT + (1 - val / maxY) * iH;
-
-            return (
-              <div className="rounded-2xl border border-violet-200 bg-white p-3.5 dark:border-violet-900/50 dark:bg-slate-950/80">
-                <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-violet-800 dark:text-violet-300">
-                  <span>גרף SVG אוטומטי מהנתונים להשוואה ({ds.correctGraph === "bar" ? "עמודות" : "רציף"})</span>
-                  <span className="font-bold text-slate-500">{ds.modelTitle}</span>
-                </div>
-                <div dir="ltr" className="overflow-x-auto">
-                  <svg viewBox={`0 0 ${W} ${H}`} className="h-52 w-full min-w-[340px]" role="img" aria-label={ds.modelTitle}>
-                    {[0, 0.5, 1].map((t) => {
-                      const y = pT + t * iH;
-                      return (
-                        <g key={t}>
-                          <line x1={pL} y1={y} x2={W - pR} y2={y} className="stroke-slate-200 dark:stroke-slate-800" />
-                          <text x={pL - 6} y={y + 3} textAnchor="end" fontSize="10" className="fill-slate-500">
-                            {Math.round(maxY * (1 - t))}
-                          </text>
-                        </g>
-                      );
-                    })}
-                    <line x1={pL} y1={pT} x2={pL} y2={H - pB} className="stroke-slate-500" strokeWidth="1.5" />
-                    <line x1={pL} y1={H - pB} x2={W - pR} y2={H - pB} className="stroke-slate-500" strokeWidth="1.5" />
-                    {ds.correctGraph === "bar" ? (
-                      ds.rows.map((r, idx) => {
-                        const cx = mapX(Number(r.x), idx);
-                        const bw = Math.min(38, iW / Math.max(1, ds.rows.length) - 10);
-                        const y = mapY(Number(r.y));
-                        return (
-                          <g key={idx}>
-                            <rect x={cx - bw / 2} y={y} width={bw} height={Math.max(2, H - pB - y)} rx={4} fill="#7c3aed" opacity="0.85" />
-                            <text x={cx} y={H - pB + 14} textAnchor="middle" fontSize="9.5" className="fill-slate-600 dark:fill-slate-300">
-                              {r.x}
-                            </text>
-                          </g>
-                        );
-                      })
-                    ) : (
-                      <>
-                        <polyline
-                          fill="none"
-                          stroke="#7c3aed"
-                          strokeWidth="2.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          points={ds.rows.map((r, idx) => `${mapX(Number(r.x), idx)},${mapY(Number(r.y))}`).join(" ")}
-                        />
-                        {ds.rows.map((r, idx) => {
-                          const cx = mapX(Number(r.x), idx);
-                          const cy = mapY(Number(r.y));
-                          return (
-                            <g key={idx}>
-                              <circle cx={cx} cy={cy} r="4.5" fill="#7c3aed" stroke="#fff" strokeWidth="1.5" />
-                              <text x={cx} y={H - pB + 14} textAnchor="middle" fontSize="9.5" className="fill-slate-600 dark:fill-slate-300">
-                                {r.x}
-                              </text>
-                            </g>
-                          );
-                        })}
-                      </>
-                    )}
-                    <text x={pL + iW / 2} y={H - 8} textAnchor="middle" direction="rtl" fontSize="10.5" fontWeight="700" className="fill-slate-700 dark:fill-slate-200">
-                      {ds.xLabel} ({ds.xUnit})
-                    </text>
-                    <text x={pL} y={14} textAnchor="start" direction="rtl" fontSize="10" fontWeight="700" className="fill-slate-700 dark:fill-slate-200">
-                      {ds.yLabel} ({ds.yUnit})
-                    </text>
-                  </svg>
-                </div>
               </div>
             );
           })()}

@@ -116,6 +116,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   } | null>(null);
   const [fxMuted, setFxMuted] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>("");
 
   // One-time Group Login & explicit identity check (saved permanently in localStorage)
   const [authChecked, setAuthChecked] = useState<boolean>(false);
@@ -250,12 +251,17 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         cache: "no-store",
         headers,
       });
-      if (res.status === 304) return;
+      const stamp = new Date().toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+      if (res.status === 304) {
+        setLastSyncedAt(stamp);
+        return;
+      }
       if (!res.ok) return;
       const nextEtag = res.headers.get("etag");
       if (nextEtag) bootstrapEtagRef.current[targetPlayer] = nextEtag;
       const json: BootstrapData = await res.json();
       setData(json);
+      setLastSyncedAt(stamp);
     } catch {
       // keep existing state when offline
     }
@@ -275,7 +281,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_6_5") !== "1") {
+      if (localStorage.getItem("biohq_seen_3_6_6") !== "1") {
         setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
@@ -314,10 +320,6 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setLoggedIn(true);
         setPlayer(savedPlayer!);
         if (savedPlayer !== initialData.player) void fetchBootstrap(savedPlayer!);
-        const savedTab = localStorage.getItem(`biohq_active_tab_${savedPlayer}`) as NavTab | null;
-        if (savedTab && ["home", "practice", "summaries", "tutor", "chat"].includes(savedTab)) {
-          setActiveTab(savedTab);
-        }
         if (localStorage.getItem(`biohq_tour_seen_v3_4_9_${savedPlayer}`) !== "1") {
           setTourInitialStep(0);
           setTourOpen(true);
@@ -367,7 +369,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   // Show Back-to-Top button after scrolling
   useEffect(() => {
-    const onScroll = () => setShowScrollTop(window.scrollY > 380);
+    const onScroll = () => setShowScrollTop(window.scrollY > 400);
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
@@ -795,7 +797,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
-                  title="מה חדש ב-v3.6.5 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.6.6 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -1164,21 +1166,34 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 )}
               </div>
 
-              {/* Item 4: Minimal Cloud Sync Status Dot with Tooltip */}
+              {/* Item 4: Minimal Cloud Sync Status Dot with Live Tooltip */}
               <button
                 type="button"
                 onClick={() => {
                   if (isOffline) void fetchBootstrap(player);
-                  else toast(effectiveData.storageMode === "supabase" ? "מסונכרן לענן" : "שמור מקומית במכשיר", "info");
+                  else {
+                    toast(
+                      effectiveData.storageMode === "supabase"
+                        ? lastSyncedAt
+                          ? `מסונכרן לענן • ${lastSyncedAt}`
+                          : "מסונכרן לענן"
+                        : "שמור מקומית במכשיר",
+                      "info"
+                    );
+                  }
                 }}
                 title={
                   isOffline
-                    ? "עובד אופליין — לחץ לסנכרון מחדש"
+                    ? "מצב אופליין — שינויים נשמרים מקומית (לחץ לניסיון סנכרון)"
                     : effectiveData.storageMode === "supabase"
-                      ? "מסונכרן לענן"
-                      : "שמור מקומית במכשיר"
+                      ? lastSyncedAt
+                        ? `מסונכרן לענן • ${lastSyncedAt}`
+                        : "מסונכרן לענן"
+                      : lastSyncedAt
+                        ? `שמור מקומית במכשיר • ${lastSyncedAt}`
+                        : "שמור מקומית במכשיר"
                 }
-                aria-label={isOffline ? "אופליין" : "מסונכרן לענן"}
+                aria-label={isOffline ? "מצב אופליין - שינויים נשמרים מקומית" : "מסונכרן לענן"}
                 className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200/80 bg-slate-50/80 hover:border-brand dark:border-slate-700 dark:bg-[#172338] cursor-pointer"
               >
                 <span
@@ -1406,7 +1421,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           onClose={() => {
             setWhatsNew349Open(false);
             try {
-              localStorage.setItem("biohq_seen_3_6_5", "1");
+              localStorage.setItem("biohq_seen_3_6_6", "1");
             } catch {
               // ignore
             }

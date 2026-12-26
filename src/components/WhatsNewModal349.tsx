@@ -9,30 +9,26 @@ interface WhatsNewModal349Props {
   onOpenGuide?: () => void;
 }
 
-const HIGHLIGHTS_365 = [
+const HIGHLIGHTS_366 = [
   {
-    title: "ממשק נקי ב-50% פחות עומס: סרגל עליון בן 4 פריטים וכלל 3 הכרטיסים",
-    desc: "סרגל עליון רגוע (כותרת ותאריך, חיפוש Ctrl+K, פרופיל מרכזי, נקודת סנכרון ירוקה). מסך בית עם 3 כרטיסים ממוקדים בלבד ויתר הנתונים מאורגנים מתחת לקיפול, פלוס חשיפה הדרגתית ב״הגדרות מתקדמות״ ואיחוד ספריית הסיכומים ל-4 לשוניות.",
+    title: "4 פינישים מהאימות החי: פתיחה ב״ראשי״, מסך מפוצל, גרף 043386 וניגודיות",
+    desc: "פתיחה אוטומטית על לשונית ״ראשי״ בכל כניסה חדשה, תצוגת שאלות מובנית בחלונית בגרות במסך המפוצל (+ פתיחת PDF רשמי בחלון חדש), כפתור ״הצג גרף עקומה מהטבלה״ במאמן 043386 ושיפור ניגודיות במצב בהיר.",
   },
   {
-    title: "מצב הפסקה בישיבה (3 דקות), זוגות מבלבלים (30 שניות) ו-24 שע׳ לפני בגרות",
-    desc: "סשן מהיר של 3 כרטיסיות FSRS ומוקש אחד, דו-קרב ממוקד על 5 ההבחנות הקלאסיות בבגרות, ומצב רגוע (Calm Cram Mode) שמשאיר רק נוסחאות, 8 טבלאות השוואה ומוקשים אישיים.",
+    title: "כלי עזר מהירים בתרגול ובסיכומים",
+    desc: "כפתור ״הסבר בפשטות ב-2 משפטים״ במשוב טעות בשאלה אמריקאית (ללא יציאה למורה AI), ספירת מילים חיה עם טווח מומלץ ב-X-Ray ובמאמן 043386, כפתור ״העתק תשובה״ בבועות מורה AI ותגית ״נקרא היום ✓״ וזמן קריאה משוער בסיכומים.",
   },
   {
-    title: "סגירת לולאת AI לתרגול וקריאה אקטיבית בסיכומי קמפוס IL",
-    desc: "מתחת לכל תשובת מורה AI נוספו כפתורים: ״+ כרטיסיית FSRS״, ״שמור למוקשים שלי״ ו״בחן אותי על זה עכשיו״. בסיכומים נוספו קריאה רגועה, הסתרת מילות מפתח (Cloze) וסימון הדגשים בכוכב צהוב.",
+    title: "חיפוש, ניווט ומיקרו-UX חלקים יותר",
+    desc: "הדגשת מילת החיפוש בצהוב גם במילון המושגים וגם ב-Ctrl+K, כפתור ״נקה סינון״ אוטומטי במוקשי בגרות, בנק הניסוחים ו-Ctrl+K, כפתור ״חזרה למעלה״ עדין אחרי 400px ו-Tooltip חי על נקודת הסנכרון עם שעת העדכון האחרונה.",
   },
   {
-    title: "מאמן מעבדה 043386 עם גרף SVG אוטומטי + סרגלון נוסחאות",
-    desc: "שרטוט גרף SVG אוטומטי מנתוני הניסוי להשוואה, זיהוי שגיאות מעבדה קלאסיות (גרף עמודות למשתנה רציף, חוסר יחידות, כותרת חלקית) וסרגלון ״צרף נוסחה״ ב-X-Ray ובמאמן 043386.",
-  },
-  {
-    title: "מיקרו-UX של מוצר דגל: Toast עם ״בטל״, טשטוש בהשהיה, יומן טעיתי כי... ו-README מעודכן",
-    desc: "שמירת סינון אחרון, 4 צ׳יפים מהירים לטעות, חגיגת שחרור מבנק הטעויות, ו-Toast ביטול ל-5 שניות בסגירת תרגול שמור או ניקוי פנקס טיוטה.",
+    title: "תמיכה אחידה ב-Escape והגנה ממחיקה",
+    desc: "מקש Escape סוגר כעת באחידות מודאלים, מגירות ותפריט פרופיל, ופנקס הטיוטה מציג Toast ביטול ל-5 שניות בניקוי.",
   },
 ];
 
-/** One-time "What's New in v3.6.5" modal (controlled by localStorage key biohq_seen_3_6_5). */
+/** One-time "What's New in v3.6.6" modal (controlled by localStorage key biohq_seen_3_6_6). */
 export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNewModal349Props) {
   if (!open) return null;
 
@@ -40,7 +36,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="מה חדש בגרסה 3.6.5"
+      aria-label="מה חדש בגרסה 3.6.6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -51,7 +47,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-black text-brand">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>מהדורת דגל נקייה v3.6.5</span>
+              <span>פינישים ודיטלס v3.6.6</span>
             </span>
             <h2 className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               מה חדש במפקדת הביולוגיה PRO?
@@ -68,7 +64,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
         </div>
 
         <ul className="mt-4 space-y-2.5">
-          {HIGHLIGHTS_365.map((item) => (
+          {HIGHLIGHTS_366.map((item) => (
             <li
               key={item.title}
               className="flex items-start gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50"
