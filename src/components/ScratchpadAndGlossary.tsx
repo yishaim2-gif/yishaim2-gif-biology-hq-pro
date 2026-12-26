@@ -373,7 +373,7 @@ export function ChangelogAndHelpModal({
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 dark:text-white">
             <Sparkles className="h-5 w-5 text-brand" />
-            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.6.0</span>
+            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.6.1</span>
           </h2>
           <button type="button" onClick={onClose} aria-label="סגור חלון" className="rounded-xl p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -386,7 +386,7 @@ export function ChangelogAndHelpModal({
               <div>
                 <div className="text-sm font-black text-brand">מדריך המפקדה האינטראקטיבי (6 שלבים)</div>
                 <p className="mt-0.5 text-[11px] text-slate-700 dark:text-slate-200">
-                  התמצאות מלאה: פרופיל ו-PIN אישי, מסלול העבודה, מעבדה וטבלאות, חברותא חיה, סימולטור בגרות, מורה AI ו-SM-2.
+                  התמצאות מלאה: פרופיל ו-PIN אישי, מסלול העבודה, מעבדה וטבלאות, חברותא חיה, סימולטור בגרות, מורה AI ו-FSRS.
                 </p>
               </div>
               <button
@@ -422,13 +422,13 @@ export function ChangelogAndHelpModal({
           <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
             <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
               <HelpCircle className="h-4 w-4" />
-              <span>חידושי גרסה 3.6.0</span>
+              <span>חידושי גרסה 3.6.1</span>
             </h3>
             <ul className="mt-2 list-disc space-y-1.5 pr-5">
-              <li><strong>קוד PIN אישי לכל משתמש + פאנל מנהל משודרג:</strong> גיבוב SHA-256 בענן, איפוס PIN, ניהול חברים דינמי, הכרזה מוצמדת לדף הבית, עריכת יעד שבועי וגיבוי JSON מלא.</li>
-              <li><strong>סנכרון גלובלי אחיד (Single Source of Truth):</strong> חישוב משותף של השלב, כמות תתי-הפרקים מתוך 80 ואחוז ההשלמה בכל המסכים.</li>
-              <li><strong>מדריך המפקדה (6 שלבים) ומדריכונים בטאבים:</strong> כפתור מדריך קבוע בכותרת, טיפים מתקפלים בסימולטור, כרטיסיות SM-2, מסלול העבודה וחברותא חיה.</li>
-              <li><strong>ליטוש דיטיילס, כותרות ו-RTL:</strong> סרגל עליון קומפקטי בשורה אחת, תאריך עברי בגימטריה תקנית, פנקס טיוטה בצד שמאל אמצעי, טיימר חברותא מאוחד, קיפול סרגל מורה AI ומשוואות כימיות ב-<span dir="ltr">LTR</span>.</li>
+              <li><strong>רינדור Markdown ונוסחאות נקיות ב-Unicode:</strong> תצוגת טבלאות, כותרות ורשימות ב-RTL במורה AI ובמחולל הסיכומים, ללא LaTeX שבור וללא מזהים פנימיים באנגלית + כפתור הדפסה נקי.</li>
+              <li><strong>עמדת בגרויות 2018–2026 מתוקנת:</strong> תצוגת שאלות מובנית במקום iframe חסום של משרד החינוך + כפתור ברור לפתיחת PDF רשמי בחלון חדש.</li>
+              <li><strong>תיקוני פריסה, גלילה ו-BiDi:</strong> סרגל עליון מאוורר ברוחב 1280px, גלילה אוטומטית לראש המסך במעבר לשוניות, הסתרת סרגל שיחות במסך מפוצל, ציון חזוי דטרמיניסטי ואבטחת PIN עם PBKDF2 + Salt.</li>
+              <li><strong>ליטוש מעבדות, X-Ray וכרטיסיות FSRS:</strong> הסרת איור כפול בגרמנית מאטלס האוסמוזה, כותרות מלאות במאמן 043386, גרף אלודאה מוגדל ומניעת שכפול ציטוטים ב-X-Ray.</li>
             </ul>
           </div>
         </div>

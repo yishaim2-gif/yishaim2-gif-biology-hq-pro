@@ -34,8 +34,13 @@ function splitSentences(text: string): string[] {
     .filter((s) => s.length >= 6);
 }
 
-function findBestSentence(sentences: string[], rx: RegExp): string {
-  return sentences.find((s) => rx.test(s)) || "";
+function findBestSentence(sentences: string[], rx: RegExp, used: Set<string>): string {
+  const unique = sentences.find((s) => !used.has(s) && rx.test(s));
+  if (unique) {
+    used.add(unique);
+    return unique;
+  }
+  return "";
 }
 
 function matchesConcept(answerLower: string, concept: string): boolean {
@@ -74,9 +79,14 @@ export function evaluateAnswerLocally(params: {
   const mechFound = mechRx.test(answer);
   const resultFound = resultRx.test(answer);
 
-  const causeQuote = findBestSentence(sentences, causeRx) || (causeFound ? sentences[0] || answer.slice(0, 90) : "");
-  const mechQuote = findBestSentence(sentences, mechRx);
-  const resultQuote = findBestSentence(sentences, resultRx);
+  const usedQuotes = new Set<string>();
+  const causeQuote =
+    findBestSentence(sentences, causeRx, usedQuotes) ||
+    (causeFound && sentences[0] && !usedQuotes.has(sentences[0])
+      ? (usedQuotes.add(sentences[0]), sentences[0])
+      : "");
+  const mechQuote = findBestSentence(sentences, mechRx, usedQuotes);
+  const resultQuote = findBestSentence(sentences, resultRx, usedQuotes);
 
   const hitKeywords: string[] = [];
   const missingLinks: string[] = [];

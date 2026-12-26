@@ -48,6 +48,7 @@ export default function PredictedScoreCard({
   useEffect(() => {
     let active = true;
     const bagrutKey = `bagrut:${player}`;
+    const flashKey = `flashcards_mastery:${player}`;
 
     void Promise.all([
       fetch(`/api/bagrut?player=${encodeURIComponent(player)}`)
@@ -58,17 +59,23 @@ export default function PredictedScoreCard({
         .catch(() => null),
     ]).then(([bagrutRes, flashRes]) => {
       if (!active) return;
-      const b = bagrutRes as CachedBagrutRes | null;
-      if (b) writeCache(bagrutKey, b);
+      const b = (bagrutRes as CachedBagrutRes | null) || readCache<CachedBagrutRes>(bagrutKey);
+      if (bagrutRes) writeCache(bagrutKey, bagrutRes);
       const sims = Array.isArray(b?.simHistory) ? b.simHistory : [];
       const traps = Array.isArray(b?.masteredTrapIds) ? b.masteredTrapIds : [];
-      setMasteredTrapIds(traps);
+      setMasteredTrapIds((prev) =>
+        prev.length === traps.length && prev.every((v, i) => v === traps[i]) ? prev : traps
+      );
 
-      let sm2Pct = cellPercent;
+      let sm2Pct = readCache<number>(flashKey);
       const f = flashRes as { cards?: Array<{ known: boolean; sm2?: Sm2State }> } | null;
       if (f?.cards && f.cards.length > 0) {
         const knownOrNotDue = f.cards.filter((c) => c.known || (c.sm2 && !isDueNow(c.sm2))).length;
         sm2Pct = Math.round((knownOrNotDue / f.cards.length) * 100);
+        writeCache(flashKey, sm2Pct);
+      }
+      if (typeof sm2Pct !== "number" || Number.isNaN(sm2Pct)) {
+        sm2Pct = cellPercent;
       }
 
       const nextPredicted = computePredictedBagrutScore({
@@ -80,8 +87,13 @@ export default function PredictedScoreCard({
         trapsMasteredCount: traps.length,
         totalTrapsCount: TOTAL_TRAPS_COUNT,
       });
-      setSnapshot(nextPredicted);
-      writeCache(snapshotKey, nextPredicted);
+      setSnapshot((prev) => {
+        if (prev && prev.totalScore === nextPredicted.totalScore && JSON.stringify(prev) === JSON.stringify(nextPredicted)) {
+          return prev;
+        }
+        writeCache(snapshotKey, nextPredicted);
+        return nextPredicted;
+      });
     });
 
     return () => {

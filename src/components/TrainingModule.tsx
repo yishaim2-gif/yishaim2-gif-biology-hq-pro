@@ -34,12 +34,18 @@ interface TrainingModuleProps {
   data: BootstrapData;
   player: string;
   onDataChanged: () => void;
+  initialSubTab?: SubTab;
 }
 
 type SubTab = "adaptive" | "experiment" | "guide";
 
-export default function TrainingModule({ data, player, onDataChanged }: TrainingModuleProps) {
-  const [subTab, setSubTab] = useState<SubTab>("adaptive");
+export default function TrainingModule({
+  data,
+  player,
+  onDataChanged,
+  initialSubTab = "adaptive",
+}: TrainingModuleProps) {
+  const [subTab, setSubTab] = useState<SubTab>(initialSubTab);
 
   // ---- Adaptive Diagnostic State ----
   const [diagLoading, setDiagLoading] = useState(false);

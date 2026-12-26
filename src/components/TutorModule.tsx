@@ -1,5 +1,5 @@
 "use client";
-import { aiFetch, getAiEngine, hasPersonalApiKey, isPuterSignedIn, puterSignIn } from "@/lib/ai-client";
+import { aiFetch, getAiEngine, getAiModel, hasPersonalApiKey, isPuterSignedIn, puterSignIn } from "@/lib/ai-client";
 import PuterExplanationModal from "./PuterExplanationModal";
 
 import React, { useEffect, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   Database,
+  History,
   ImagePlus,
   Lightbulb,
   Loader2,
@@ -22,6 +23,7 @@ import type { PlayerStageEntry } from "@/types/app";
 import PuterConnectBanner from "./PuterConnectBanner";
 import TutorChatsSidebar, { type SavedAiThread } from "./TutorChatsSidebar";
 import VoiceDictationButton from "./VoiceDictationButton";
+import MiniMarkdown from "./MiniMarkdown";
 import { retrieveRagContext, type RagCitation } from "@/lib/local-rag";
 import type { NavTab } from "@/types/app";
 
@@ -32,6 +34,7 @@ interface TutorModuleProps {
   units?: CurriculumUnit[];
   playerStage?: PlayerStageEntry | null;
   onJumpToContent?: (tab: NavTab, unitId?: number, subchapterId?: string) => void;
+  defaultHideSidebar?: boolean;
 }
 
 interface ChatMessage {
@@ -54,7 +57,20 @@ export default function TutorModule({
   units = CAMPUS_IL_UNITS,
   playerStage = null,
   onJumpToContent,
+  defaultHideSidebar = false,
 }: TutorModuleProps) {
+  const [sidebarOpen, setSidebarOpen] = useState(!defaultHideSidebar);
+  const [activeModelLabel, setActiveModelLabel] = useState<string>("");
+  useEffect(() => {
+    try {
+      const eng = getAiEngine();
+      const mdl = getAiModel(eng);
+      setActiveModelLabel(mdl ? mdl.replace(/^models\//, "") : eng);
+    } catch {
+      setActiveModelLabel("Puter AI");
+    }
+  }, []);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [tutorMode, setTutorMode] = useState<TutorMode>("biology");
   const [mode, setMode] = useState<"full" | "socratic">("full");
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -65,7 +81,7 @@ export default function TutorModule({
     {
       id: "welcome",
       role: "assistant",
-      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.6.0) — כעת עם ציטוט ישיר מהסיכומים, המוקשים והבגרויות (RAG מקומי).${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה טכנית ידידותית (הפעלה, גיבוי וסנכרון בענן)`,
+      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.6.1) — כעת עם רינדור Markdown, נוסחאות נקיות וציטוט ישיר מהסיכומים, המוקשים והבגרויות (RAG מקומי).${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה טכנית ידידותית (הפעלה, גיבוי וסנכרון בענן)`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -414,22 +430,41 @@ export default function TutorModule({
 
   return (
     <div className="flex flex-col gap-3 lg:flex-row">
-      <TutorChatsSidebar
-        threads={threads}
-        activeThreadId={activeThreadId}
-        loading={loadingThreads}
-        onNewChat={handleResetChat}
-        onSelectThread={handleSelectThread}
-        onDeleteThread={(id) => void handleDeleteThread(id)}
-      />
+      {sidebarOpen && (
+        <TutorChatsSidebar
+          threads={threads}
+          activeThreadId={activeThreadId}
+          loading={loadingThreads}
+          onNewChat={handleResetChat}
+          onSelectThread={handleSelectThread}
+          onDeleteThread={(id) => void handleDeleteThread(id)}
+        />
+      )}
       <div className="flex h-[calc(100vh-8.5rem)] min-h-[580px] min-w-0 flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
       {/* Compact Top Control Header (collapsed extra tools by default for max chat height) */}
       <div className="space-y-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h1 className="truncate text-sm font-black text-slate-900 sm:text-base dark:text-white">
-              מורה AI חכם (043381)
+              מורה AI חכם (<span dir="ltr" className="inline-block tabular-nums">043381</span>)
             </h1>
+            {activeModelLabel && (
+              <span
+                dir="ltr"
+                className="inline-block rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 font-mono text-[10px] font-bold text-teal-800 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-200"
+                title="המודל הפעיל כרגע"
+              >
+                {activeModelLabel}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>{sidebarOpen ? "הסתר היסטוריה" : "היסטוריה"}</span>
+            </button>
             <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900">
               {(
                 [
@@ -592,7 +627,11 @@ export default function TutorModule({
                   className="mb-2.5 max-h-60 rounded-xl border border-white/20 object-contain"
                 />
               )}
-              <div className="whitespace-pre-wrap">{msg.text}</div>
+              {msg.role === "assistant" ? (
+                <MiniMarkdown text={msg.text} />
+              ) : (
+                <div className="whitespace-pre-wrap">{msg.text}</div>
+              )}
 
               {msg.role === "assistant" && msg.citations && msg.citations.length > 0 && (
                 <div className="mt-3 space-y-1.5 border-t border-slate-200/80 pt-2.5 dark:border-slate-700/70">
@@ -750,7 +789,20 @@ export default function TutorModule({
               <button
                 type="button"
                 disabled={sending}
-                onClick={() => void sendMessage("compare")}
+                onClick={() => {
+                  const lastUser = [...messages].reverse().find((m) => m.role === "user" && m.text.trim())?.text;
+                  const topic = lastUser
+                    ? lastUser.slice(0, 120)
+                    : playerStage?.stageText
+                      ? `שלב ${playerStage.stageText}`
+                      : "";
+                  void sendMessage(
+                    "compare",
+                    topic
+                      ? `צור טבלת השוואה מסודרת לבגרות בפורמט Markdown (ללא LaTeX) בהקשר לנושא: ${topic}`
+                      : "צור טבלת השוואה מסודרת לבגרות בפורמט Markdown (ללא LaTeX) עבור המושגים המרכזיים בפרק הנוכחי."
+                  );
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-teal-400 hover:bg-teal-50 hover:text-teal-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
               >
                 <Table2 className="h-3.5 w-3.5 text-teal-600" />
@@ -873,13 +925,20 @@ export default function TutorModule({
           </button>
 
           <textarea
+            ref={textareaRef}
             rows={1}
             value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
+            onChange={(e) => {
+              setInputText(e.target.value);
+              const el = e.currentTarget;
+              el.style.height = "auto";
+              el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 void sendMessage();
+                if (textareaRef.current) textareaRef.current.style.height = "44px";
               }
             }}
             placeholder={
@@ -889,7 +948,7 @@ export default function TutorModule({
                   ? "שאל על חלוקת זמן, בחירת נושא העמקה או אסטרטגיית בגרות..."
                   : "שאל כל שאלה טכנית פשוטה (התקנה, גיבוי, שגיאות, אפליקציה)..."
             }
-            className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            className="max-h-36 min-h-[44px] flex-1 resize-none overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm leading-6 text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
           />
 
           <VoiceDictationButton

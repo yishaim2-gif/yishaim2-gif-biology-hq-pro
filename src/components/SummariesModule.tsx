@@ -1199,6 +1199,35 @@ export default function SummariesModule({
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
+                  onClick={() => {
+                    const win = window.open("", "_blank", "width=860,height=700");
+                    if (!win) {
+                      window.print();
+                      return;
+                    }
+                    const escaped = genMarkdown
+                      .replace(/&/g, "&amp;")
+                      .replace(/</g, "&lt;")
+                      .replace(/>/g, "&gt;")
+                      .replace(/^### (.*)$/gm, "<h3>$1</h3>")
+                      .replace(/^## (.*)$/gm, "<h2>$1</h2>")
+                      .replace(/^# (.*)$/gm, "<h1>$1</h1>")
+                      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+                      .replace(/^[-*•] (.*)$/gm, "<li>$1</li>")
+                      .replace(/\n/g, "<br/>");
+                    win.document.write(
+                      `<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>${(genTopic || "סיכום ביולוגיה").replace(/</g, "")}</title><style>body{font-family:system-ui,-apple-system,sans-serif;line-height:1.8;padding:32px;color:#0f172a;max-width:780px;margin:0 auto}h1,h2,h3{color:#0f766e;margin-top:20px}li{margin-right:20px}@media print{button{display:none}}</style></head><body><h1>${(genTopic || "סיכום ביולוגיה").replace(/</g, "")}</h1><div>${escaped}</div></body></html>`
+                    );
+                    win.document.close();
+                    win.focus();
+                    setTimeout(() => win.print(), 250);
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800 cursor-pointer"
+                >
+                  🖨️ הדפס
+                </button>
+                <button
+                  type="button"
                   onClick={() => void navigator.clipboard.writeText(genMarkdown)}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800 cursor-pointer"
                 >
@@ -1209,7 +1238,7 @@ export default function SummariesModule({
                   onClick={() => downloadAsWordDoc(`summary-u${genUnits.join("-")}.doc`, genTopic || "סיכום ביולוגיה", genMarkdown)}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800 cursor-pointer"
                 >
-                  <Download className="h-3.5 w-3.5" /> הורד Word (.doc)
+                  <Download className="h-3.5 w-3.5" /> הורד Word (<span dir="ltr" className="inline-block">.doc</span>)
                 </button>
                 <button
                   type="button"
@@ -1356,7 +1385,7 @@ export default function SummariesModule({
                 אין עדיין סיכומים בספרייה
               </h3>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                העלה סיכום PDF, תמונה או טקסט למעלה — וה-AI ינתח אותו וייצור שאלות וכרטיסיות מותאמות לחידונים של יחידות 1–4. אפשר גם להניח קבצים בתיקיית content/summaries.
+                העלה סיכום PDF, תמונה או טקסט למעלה — וה-AI ינתח אותו וייצור שאלות וכרטיסיות מותאמות לכל יחידות הלימוד.
               </p>
             </div>
           ) : (

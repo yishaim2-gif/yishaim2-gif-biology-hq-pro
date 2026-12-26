@@ -487,7 +487,7 @@ export default function QuickSearchModal({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={`חפש ב-80 סיכומים, 59 מוקשים, 11 בגרויות, 8 טבלאות ו-${SEED_FLASHCARDS.length} כרטיסיות (כולל סובלנות לשגיאות)...`}
+            placeholder={`חפש בכל 4 הקורסים (29 יחידות), 80 סיכומי התא, 59 מוקשים, בגרויות, 8 טבלאות ו-${SEED_FLASHCARDS.length} כרטיסיות...`}
             className="flex-1 bg-transparent text-sm font-medium outline-none placeholder:text-slate-400"
           />
           <kbd className="hidden rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 sm:inline dark:border-slate-700 dark:bg-slate-800">

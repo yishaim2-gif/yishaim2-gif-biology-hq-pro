@@ -181,9 +181,9 @@ export default function SplitViewModule({ aiConfigured, onQuestionSaved }: Split
         </div>
 
         {/* Left Pane (RTL second column) */}
-        <div className="h-[78vh] overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs dark:border-slate-800 dark:bg-slate-900/80">
+        <div className="h-[78vh] min-w-0 overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs dark:border-slate-800 dark:bg-slate-900/80">
           {leftKind === "tutor" ? (
-            <TutorModule aiConfigured={aiConfigured} onQuestionSaved={onQuestionSaved} />
+            <TutorModule aiConfigured={aiConfigured} onQuestionSaved={onQuestionSaved} defaultHideSidebar={true} />
           ) : (
             <OpenGraderModule aiConfigured={aiConfigured} />
           )}

@@ -266,7 +266,7 @@ export default function VirtualLabsModule() {
             onClick={() => setActiveLab("osmosis")}
             className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition cursor-pointer ${
               activeLab === "osmosis"
-                ? "bg-white text-teal-800 shadow-xs dark:bg-teal-700 dark:text-white"
+                ? "btn-brand shadow-xs"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
             }`}
           >

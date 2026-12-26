@@ -324,7 +324,7 @@ export default function ConceptWebModal({ open, onClose, onPracticeUnits }: Conc
                   style={{ left: `${node.x}%`, top: `${node.y}%` }}
                   className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold shadow-xs transition cursor-pointer ${
                     isSelected
-                      ? "z-30 scale-110 border-white bg-teal-700 text-white shadow-md dark:border-teal-200 dark:bg-teal-500 dark:text-slate-950"
+                      ? "z-30 scale-110 border-white bg-teal-600 text-white shadow-lg ring-4 ring-teal-500/35 dark:border-teal-100 dark:bg-teal-400 dark:text-slate-950"
                       : isConnected
                         ? "z-20 border-teal-500 bg-white text-teal-800 dark:border-teal-400 dark:bg-slate-800 dark:text-teal-200"
                         : "z-10 border-slate-300 bg-white text-slate-800 hover:border-teal-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"

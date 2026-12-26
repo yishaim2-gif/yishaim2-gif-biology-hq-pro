@@ -121,17 +121,20 @@ export default function PracticeHub({
   const setSection = useCallback(
     (next: "hub" | "smart" | "wrong_flash" | "bagrut" | "mocks") => {
       startNavTransition(() => setSectionRaw(next));
+      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
     },
     []
   );
   const setBagrutSub = useCallback(
     (next: "simulator" | "traps" | "unseen_lab" | "exams" | "open" | "research") => {
       startNavTransition(() => setBagrutSubRaw(next));
+      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
     },
     []
   );
   const setWrongSub = useCallback((next: "wrong" | "flashcards") => {
     startNavTransition(() => setWrongSubRaw(next));
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
   // Smart Practice filters (initialized from the student's permanently saved stage)
@@ -168,6 +171,7 @@ export default function PracticeHub({
     Array<{ q: ActiveQ; chosenOrig: number; isCorrect: boolean; confidence: "sure" | "guess" }>
   >([]);
   const [loadingQuiz, setLoadingQuiz] = useState(false);
+  const [loadingQuizMode, setLoadingQuizMode] = useState<string>("");
   const [trapOn, setTrapOn] = useState(true);
   const [hintOpen, setHintOpen] = useState(false);
   const [aiHint, setAiHint] = useState("");
@@ -284,6 +288,7 @@ export default function PracticeHub({
       roomId?: string;
     }) => {
       setLoadingQuiz(true);
+      setLoadingQuizMode(opts.mode);
       setShareToast("");
       try {
         const sp = new URLSearchParams();
@@ -332,6 +337,7 @@ export default function PracticeHub({
         setSection("smart");
       } finally {
         setLoadingQuiz(false);
+        setLoadingQuizMode("");
       }
     },
     [player, summaryOnly, data.units, setSection]
@@ -821,7 +827,7 @@ export default function PracticeHub({
               }
               className="inline-flex items-center gap-2 rounded-2xl bg-teal-600 px-6 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
             >
-              {loadingQuiz ? <Loader2 className="h-4 w-4 animate-spin" /> : <BrainCircuit className="h-4 w-4" />}
+              {loadingQuizMode === "single" ? <Loader2 className="h-4 w-4 animate-spin" /> : <BrainCircuit className="h-4 w-4" />}
               <span>התחל תרגול (10 שאלות)</span>
             </button>
 
@@ -829,8 +835,9 @@ export default function PracticeHub({
               type="button"
               disabled={loadingQuiz}
               onClick={() => void startQuizRun({ mode: "sprint", title: "⚡ בוחן הפסקה (5 שאלות)" })}
-              className="inline-flex items-center gap-2 rounded-2xl border border-teal-300 bg-teal-50 px-5 py-3 text-sm font-extrabold text-teal-800 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-200 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-2xl border border-teal-300 bg-teal-50 px-5 py-3 text-sm font-extrabold text-teal-800 hover:bg-teal-100 disabled:opacity-50 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-200 cursor-pointer"
             >
+              {loadingQuizMode === "sprint" && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>⚡ בוחן הפסקה (5 שאלות)</span>
             </button>
 
@@ -838,8 +845,9 @@ export default function PracticeHub({
               type="button"
               disabled={loadingQuiz}
               onClick={() => void startQuizRun({ mode: "survival", title: "🔥 אתגר הישרדות" })}
-              className="inline-flex items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm font-extrabold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm font-extrabold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 cursor-pointer"
             >
+              {loadingQuizMode === "survival" && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>🔥 אתגר הישרדות</span>
             </button>
 
@@ -847,8 +855,9 @@ export default function PracticeHub({
               type="button"
               disabled={loadingQuiz}
               onClick={() => void startQuizRun({ mode: "mixed", title: "🏫 סימולציית בוחן משרד החינוך (מלא)" })}
-              className="inline-flex items-center gap-2 rounded-2xl border border-indigo-300 bg-indigo-50 px-5 py-3 text-sm font-extrabold text-indigo-800 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-2xl border border-indigo-300 bg-indigo-50 px-5 py-3 text-sm font-extrabold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200 cursor-pointer"
             >
+              {loadingQuizMode === "mixed" && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>🏫 סימולציית בוחן משרד החינוך</span>
             </button>
           </div>
@@ -1368,7 +1377,7 @@ export default function PracticeHub({
             />
           )}
           {bagrutSub === "research" && (
-            <TrainingModule data={data} player={player} onDataChanged={() => void onDataChanged()} />
+            <TrainingModule data={data} player={player} initialSubTab="experiment" onDataChanged={() => void onDataChanged()} />
           )}
           <BagrutScoreSimulator />
         </div>
@@ -1424,12 +1433,18 @@ export default function PracticeHub({
                 placeholder="שם המתכונת (למשל: מתכונת תשפ״ז – ביה״ס)"
                 className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
               />
-              <input
-                type="file"
-                accept=".pdf,image/*"
-                onChange={(e) => setMockFile(e.target.files?.[0] || null)}
-                className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-              />
+              <label className="inline-flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:border-teal-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                <span className="truncate">{mockFile ? mockFile.name : "בחר קובץ (PDF / תמונה)"}</span>
+                <span className="shrink-0 rounded-lg bg-teal-600/15 px-2 py-0.5 text-[11px] font-extrabold text-teal-700 dark:text-teal-300">
+                  בחר קובץ
+                </span>
+                <input
+                  type="file"
+                  accept=".pdf,image/*"
+                  className="hidden"
+                  onChange={(e) => setMockFile(e.target.files?.[0] || null)}
+                />
+              </label>
               <button
                 type="submit"
                 disabled={!mockFile || mockUploading}

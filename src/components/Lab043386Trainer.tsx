@@ -304,7 +304,7 @@ export default function Lab043386Trainer() {
                 : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
             }`}
           >
-            ניסוי {i + 1}: {item.title.replace(/^ניסוי \d+:\s*/, "").slice(0, 28)}
+            ניסוי {i + 1}: {item.title.replace(/^ניסוי \d+:\s*/, "")}
           </button>
         ))}
       </div>

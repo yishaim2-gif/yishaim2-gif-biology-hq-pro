@@ -9,30 +9,30 @@ interface WhatsNewModal349Props {
   onOpenGuide?: () => void;
 }
 
-const HIGHLIGHTS_360 = [
+const HIGHLIGHTS_361 = [
   {
-    title: "קפיצת ביצועים ענקית: חיתוך 55% מ-First Load JS + MiniSearch עברי",
-    desc: "פיצול קוד דינמי לכל הטאבים הכבדים (471kB ← 212kB!), ETag ב-/api/bootstrap, שמירת ענן מאוגדת עם debounce של 800ms, content-visibility לרשימות ארוכות, ומנוע חיפוש אינדקס מלא בעברית עם סובלנות לטעויות הקלדה.",
+    title: "רינדור Markdown ונוסחאות נקיות ב-Unicode במורה AI ובמחולל הסיכומים",
+    desc: "כותרות, טבלאות, הדגשות ורשימות ב-RTL ללא LaTeX שבור וללא מזהי קוד פנימיים באנגלית, עם שדה קלט צומח אוטומטית, הצגת שם המודל הפעיל, כפתור הדפסה נקי במחולל וציטוטי RAG מדויקים יותר.",
   },
   {
-    title: "הקשחת אבטחה, פרטיות ו-Electron Sandbox",
-    desc: "גיבוב PBKDF2 + Salt ב-Web Crypto API, עוגיות סשן חתומות ב-HMAC ונעילה ל-15 דקות אחרי 5 ניסיונות שגויים; כותרות אבטחה ו-CSP; סכמות Zod וסקריפט בדיקת דליפת סודות; תקרת טוקנים יומית ל-AI; מצב מחשב משותף; פרטיות אישית, יומן ביקורת אדמין (100 פעולות) וגיבוי AES-256-GCM; ו-Electron מוקשח עם בדיקת עדכונים אוטומטית ברקע.",
+    title: "עמדת בגרויות 2018–2026 מתוקנת ונקייה",
+    desc: "החלפת ה-iframe החסום של משרד החינוך בתצוגת שאלות מובנית ישירות מהמאגר המאוגד + כפתור ברור לפתיחת PDF רשמי בחלון חדש, סנכרון מספר השאלות ותיקון שורת הקלט.",
   },
   {
-    title: "אלגוריתם FSRS לכרטיסיות (לצד SM-2 בלי לאבד היסטוריה)",
-    desc: "בורר מנוע חזרה בין FSRS המומלץ ל-SM-2 הקלאסי, מחוון יעד שימור מתכוונן (80%–97%) ומתג ״🔥 מרתון לפני בגרות (95%)״.",
+    title: "תיקוני פריסה, גלילה ומסך מפוצל",
+    desc: "סרגל עליון מאוורר ללא גלישה אופקית ברוחב 1280px, גלילה אוטומטית לראש העמוד בכל מעבר לשונית, והסתרת סרגל השיחות כברירת מחדל בחלונית מפוצלת.",
   },
   {
-    title: "מורה AI מבוסס RAG מקומי + מאמן מעבדה 043386",
-    desc: "מורה ה-AI שולף אוטומטית את 3 הקטעים הרלוונטיים ביותר מהסיכומים, המוקשים והבגרויות ומציג כרטיסיות קפיצה לחיצות בתחתית כל תשובה. נוספה גם לשונית מאמן מעבדה 043386 עם נתוני ניסוי גולמיים ומחוון מקומי מיידי ללא AI חיצוני.",
+    title: "תאריך עברי, ציון חזוי דטרמיניסטי וניתוב חכם",
+    desc: "שנה עברית מדויקת באזור הזמן Asia/Jerusalem (תשפ״ז), ציון חזוי יציב ללא תנודות ברינדור, ופתיחה ישירה של מאמן ניתוח הניסויים מכרטיס פרק ג׳.",
   },
   {
-    title: "מצב אופליין-מלא (PWA + IndexedDB) + מרתון חברותא חי 2.0",
-    desc: "שמירה אופליין של הסיכומים, הכרטיסיות והבגרויות ב-IndexedDB עם תור סנכרון אוטומטי בחזרת אינטרנט, ומרתון חברותא קבוצתי מסונכרן של 10 שאלות עם התקדמות חיה וסיכום שאלות נפילה.",
+    title: "ליטוש BiDi, מעבדות, X-Ray וכרטיסיות FSRS",
+    desc: "קומפוננטת LtrSpan למספרים ונוסחאות, תוויות עבריות לתרגולים אחרונים בקבוצה, הסרת האיור הכפול בגרמנית ממעבדת האוסמוזה, גרף אלודאה מוגדל, מניעת שכפול ציטוטים ב-X-Ray ויישור טקסטים ל-FSRS ו-PBKDF2 + Salt.",
   },
 ];
 
-/** One-time "What's New in v3.6.0" flagship modal (controlled by localStorage key biohq_seen_3_6_0). */
+/** One-time "What's New in v3.6.1" modal (controlled by localStorage key biohq_seen_3_6_1). */
 export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNewModal349Props) {
   if (!open) return null;
 
@@ -40,7 +40,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="מה חדש בגרסה 3.6.0"
+      aria-label="מה חדש בגרסה 3.6.1"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -51,7 +51,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-black text-brand">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>שדרוג הענק v3.6.0</span>
+              <span>עדכון ייצוב v3.6.1</span>
             </span>
             <h2 className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               מה חדש במפקדת הביולוגיה PRO?
@@ -68,7 +68,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
         </div>
 
         <ul className="mt-4 space-y-2.5">
-          {HIGHLIGHTS_360.map((item) => (
+          {HIGHLIGHTS_361.map((item) => (
             <li
               key={item.title}
               className="flex items-start gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50"

@@ -262,7 +262,7 @@ ${topic ? `מיקוד ספציפי: ${topic}` : ""}
 ${cellKnowledgeContext ? `\nבסיס הידע הרשמי של קמפוס IL (התבסס עליו בדייקנות ושלב מוקשים, טבלאות וניסויים רלוונטיים):\n${cellKnowledgeContext}` : ""}
 ${digests ? `\nהקשר מסיכומי הקבוצה (שלב מינוח תואם כשנכון מדעית):\n${digests}` : ""}
 
-החזר Markdown נקי וברור בעברית.`;
+החזר Markdown נקי וברור בעברית. אל תשתמש בתחביר LaTeX או בסימני $ — כתוב נוסחאות ויחידות ב-Unicode נקי בלבד (ATP, CO₂, O₂, H₂O, NAD⁺, 37°C, →). אל תחשוף מזהי קוד פנימיים באנגלית.`;
 
       const ai = await callGemini({
         systemInstruction: ACADEMIC_GUARDRAIL,

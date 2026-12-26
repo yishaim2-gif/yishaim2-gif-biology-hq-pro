@@ -16,6 +16,11 @@ const MODE_LABELS: Record<string, string> = {
   mixed: "תרגול מעורב",
   wrong_bank: "בנק הטעויות",
   survival: "הישרדות",
+  sprint: "ספרינט הפסקה",
+  exam_sim_mini: "מיני-בגרות",
+  exam_sim_full: "בגרות מלאה",
+  exam_sim_unit: "מבחן יחידה",
+  live_room: "חדר חברותא",
 };
 
 export default function LeaderboardModule({

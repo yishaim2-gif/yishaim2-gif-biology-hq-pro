@@ -29,6 +29,7 @@ export function numberToHebrewGematria(raw: number): string {
 export function formatHebrewDate(date: Date = new Date(), withWeekday = true): string {
   try {
     const parts = new Intl.DateTimeFormat("he-IL-u-ca-hebrew", {
+      timeZone: "Asia/Jerusalem",
       ...(withWeekday ? { weekday: "long" as const } : {}),
       day: "numeric",
       month: "long",
@@ -62,7 +63,12 @@ export function formatHebrewDate(date: Date = new Date(), withWeekday = true): s
 
 export function formatGregorianDate(date: Date = new Date()): string {
   try {
-    return new Intl.DateTimeFormat("he-IL-u-ca-gregory", { day: "numeric", month: "long", year: "numeric" }).format(date);
+    return new Intl.DateTimeFormat("he-IL-u-ca-gregory", {
+      timeZone: "Asia/Jerusalem",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(date);
   } catch {
     return date.toLocaleDateString("he-IL");
   }

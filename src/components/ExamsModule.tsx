@@ -134,6 +134,13 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
   const [solvingAll, setSolvingAll] = useState(false);
   const [adhocFileUrl, setAdhocFileUrl] = useState<string | null>(null);
   const [adhocFileName, setAdhocFileName] = useState<string>("");
+  const [examDetail, setExamDetail] = useState<{
+    id: string;
+    questions: Array<{ number: string; text: string }>;
+    part3Passage?: string;
+    fullText?: string;
+  } | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
 
   const load = useCallback(async (forceFresh = false) => {
     const cached = !forceFresh ? readCache<{ exams?: ExamItem[] }>("exams_list_v1") : null;
@@ -159,6 +166,39 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setExamDetail(null);
+      return;
+    }
+    let alive = true;
+    setLoadingDetail(true);
+    fetch(`/api/exams/${encodeURIComponent(selectedId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!alive) return;
+        if (j && Array.isArray(j.questions)) {
+          setExamDetail({
+            id: selectedId,
+            questions: j.questions,
+            part3Passage: j.part3Passage || "",
+            fullText: j.fullText || "",
+          });
+        } else {
+          setExamDetail(null);
+        }
+      })
+      .catch(() => {
+        if (alive) setExamDetail(null);
+      })
+      .finally(() => {
+        if (alive) setLoadingDetail(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selectedId]);
 
   const selected = exams.find((e) => e.id === selectedId);
   const chat = chatByExam[selectedId] || [];
@@ -684,24 +724,36 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#111b2e]"
               />
             </label>
-            <label className="text-xs font-semibold">
-              קובץ השאלון (PDF / תמונה)
-              <input
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.webp"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
-                className="mt-1 block w-full text-sm"
-              />
-            </label>
-            <label className="text-xs font-semibold sm:col-span-2">
-              מחוון רשמי (לא חובה)
-              <input
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.webp"
-                onChange={(e) => setRubric(e.target.files?.[0] || null)}
-                className="mt-1 block w-full text-sm"
-              />
-            </label>
+            <div className="text-xs font-semibold">
+              <div className="mb-1">קובץ השאלון (PDF / תמונה)</div>
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-[#111b2e] dark:text-slate-200">
+                <span className="truncate">{file ? file.name : "לא נבחר קובץ"}</span>
+                <span className="shrink-0 rounded-lg bg-brand-soft px-2.5 py-1 text-[11px] font-extrabold text-brand">
+                  בחר קובץ
+                </span>
+                <input
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp"
+                  className="hidden"
+                  onChange={(e) => setFile(e.target.files?.[0] || null)}
+                />
+              </label>
+            </div>
+            <div className="text-xs font-semibold sm:col-span-2">
+              <div className="mb-1">מחוון רשמי (לא חובה)</div>
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-[#111b2e] dark:text-slate-200">
+                <span className="truncate">{rubric ? rubric.name : "לא נבחר קובץ"}</span>
+                <span className="shrink-0 rounded-lg bg-brand-soft px-2.5 py-1 text-[11px] font-extrabold text-brand">
+                  בחר קובץ
+                </span>
+                <input
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp"
+                  className="hidden"
+                  onChange={(e) => setRubric(e.target.files?.[0] || null)}
+                />
+              </label>
+            </div>
             <div className="flex items-center gap-3 sm:col-span-2">
               <button
                 type="submit"
@@ -889,29 +941,87 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
                 </div>
               </div>
 
-              {/* Main Split Grid: 55% Live PDF Pane (Right in RTL) + 45% AI & Question Bar Pane (Left) */}
-              <div className={splitScreen ? "grid gap-4 lg:grid-cols-12" : "space-y-4"}>
+              {/* Main Split Grid: 55% Built-in Questions / Viewer Pane (Right in RTL) + 45% AI & Question Bar Pane (Left) */}
+              <div className={splitScreen ? "grid min-w-0 gap-4 lg:grid-cols-12" : "space-y-4"}>
                 {splitScreen && (
-                  <div className="hidden lg:block lg:col-span-7">
+                  <div className="hidden min-w-0 lg:block lg:col-span-7">
                     {selected.mimeType.startsWith("image/") ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={selected.fileUrl} alt={selected.title} className="max-h-[76vh] w-full rounded-2xl object-contain" />
-                    ) : (
+                    ) : !selected.isBundled && !selected.isTextOnlyPractice && selected.fileUrl.startsWith("/api/") ? (
                       <iframe
                         src={selected.fileUrl}
                         title={selected.title}
                         className="h-[76vh] w-full rounded-2xl border border-slate-200 bg-white dark:border-slate-700"
                       />
+                    ) : (
+                      <div className="flex h-[76vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-[#0b1322]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-900">
+                          <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                            תצוגת שאלות מובנית ({examDetail?.questions.length ?? selected.questionCount ?? 0} שאלות)
+                          </span>
+                          {selected.officialUrl && (
+                            <a
+                              href={selected.officialUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-extrabold text-white hover:bg-emerald-700"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" /> פתח PDF רשמי בחלון חדש
+                            </a>
+                          )}
+                        </div>
+                        <div className="flex-1 space-y-3 overflow-y-auto p-4 text-xs leading-relaxed">
+                          {loadingDetail ? (
+                            <p className="py-8 text-center text-slate-400">טוען שאלות השאלון...</p>
+                          ) : examDetail && examDetail.questions.length > 0 ? (
+                            <>
+                              {examDetail.part3Passage && (
+                                <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-slate-800 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-slate-100">
+                                  <div className="mb-1 text-[11px] font-black text-indigo-800 dark:text-indigo-200">קטע אנסין (פרק ג׳)</div>
+                                  <p>{examDetail.part3Passage}</p>
+                                </div>
+                              )}
+                              {examDetail.questions.map((q) => (
+                                <div
+                                  key={q.number}
+                                  className={`rounded-xl border p-3 transition ${
+                                    qRef.trim() === q.number
+                                      ? "border-brand bg-brand-soft"
+                                      : "border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900/50"
+                                  }`}
+                                >
+                                  <div className="mb-1 flex items-center justify-between gap-2">
+                                    <span className="font-black text-brand">שאלה {q.number}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setQRef(q.number)}
+                                      className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold hover:border-brand dark:border-slate-700 dark:bg-slate-800 cursor-pointer"
+                                    >
+                                      בחר לתרגול
+                                    </button>
+                                  </div>
+                                  <div className="whitespace-pre-wrap text-slate-800 dark:text-slate-200">{q.text}</div>
+                                </div>
+                              ))}
+                            </>
+                          ) : (
+                            <div className="py-10 text-center text-slate-500">
+                              <p>לא נמצא טקסט שאלות מוטמע — ניתן לפתוח את קובץ ה-PDF הרשמי למעלה בחלון חדש.</p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}
 
-                <div className={splitScreen ? "space-y-3 lg:col-span-5" : "space-y-4"}>
+                <div className={splitScreen ? "min-w-0 space-y-3 lg:col-span-5" : "min-w-0 space-y-4"}>
                   {/* SPECIFIC QUESTION SELECTOR BAR ("שאלה 11") */}
                   <div className="space-y-2.5 rounded-2xl border border-brand bg-brand-soft p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-extrabold text-brand">
-                        🎯 בחר שאלה (ה-AI מכיר את כל 39 השאלות!)
+                        🎯 בחר שאלה ({examDetail?.questions.length ?? selected.questionCount ?? 0} שאלות זמינות בשאלון)
                       </span>
                       <div className="flex items-center gap-1.5">
                         <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">שאלה:</span>
@@ -1064,12 +1174,34 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
                       (selected.mimeType.startsWith("image/") ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={selected.fileUrl} alt={selected.title} className="max-h-[72vh] w-full rounded-2xl object-contain" />
-                      ) : (
+                      ) : !selected.isBundled && !selected.isTextOnlyPractice && selected.fileUrl.startsWith("/api/") ? (
                         <iframe
                           src={selected.fileUrl}
                           title={selected.title}
                           className="h-[72vh] w-full rounded-2xl border border-slate-200 bg-white dark:border-slate-700"
                         />
+                      ) : (
+                        <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-700 dark:bg-[#0b1322]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-extrabold">שאלות מובנות ({examDetail?.questions.length ?? selected.questionCount ?? 0})</span>
+                            {selected.officialUrl && (
+                              <a
+                                href={selected.officialUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" /> פתח PDF רשמי בחלון חדש
+                              </a>
+                            )}
+                          </div>
+                          {examDetail?.questions.map((q) => (
+                            <div key={q.number} className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                              <div className="mb-1 font-black text-brand">שאלה {q.number}</div>
+                              <div className="whitespace-pre-wrap leading-relaxed">{q.text}</div>
+                            </div>
+                          ))}
+                        </div>
                       ))}
 
                     {tab === "hint" && (
@@ -1083,13 +1215,13 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
                           {chat.map((m, i) => (
                             <div
                               key={i}
-                              className={`max-w-[90%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-7 ${
+                              className={`max-w-[90%] rounded-2xl px-4 py-2.5 text-sm leading-7 ${
                                 m.role === "user"
-                                  ? "btn-brand mr-auto"
+                                  ? "btn-brand mr-auto whitespace-pre-wrap"
                                   : "ml-auto bg-white text-slate-800 shadow-sm dark:bg-[#111b2e] dark:text-slate-100"
                               }`}
                             >
-                              {m.text}
+                              {m.role === "assistant" ? <MiniMarkdown text={m.text} /> : m.text}
                             </div>
                           ))}
                           {busy && (
@@ -1103,18 +1235,18 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
                             e.preventDefault();
                             void sendHint();
                           }}
-                          className="flex gap-2"
+                          className="flex min-w-0 items-center gap-2"
                         >
                           <input
                             value={msg}
                             onChange={(e) => setMsg(e.target.value)}
                             placeholder={`המשך שיחה על שאלה ${qRef}...`}
-                            className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-[#172338]"
+                            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-[#172338]"
                           />
                           <button
                             type="submit"
                             disabled={busy}
-                            className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 text-sm font-bold disabled:opacity-50 cursor-pointer"
+                            className="btn-brand inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50 cursor-pointer"
                           >
                             <Send className="h-4 w-4" /> שלח
                           </button>

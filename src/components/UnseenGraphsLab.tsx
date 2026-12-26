@@ -515,13 +515,14 @@ export default function UnseenGraphsLab() {
                 </span>
               ))}
             </div>
-            {hoverPoint ? (
-              <span className="rounded-lg bg-brand-soft px-2.5 py-0.5 font-extrabold text-brand tabular-nums">
-                {hoverPoint.label}: X={hoverPoint.x}, Y={hoverPoint.y}
-              </span>
-            ) : (
-              <span className="text-slate-400">העבירו עכבר או לחצו על נקודה לערך מדויק</span>
-            )}
+            {viewMode === "graph" &&
+              (hoverPoint ? (
+                <span className="rounded-lg bg-brand-soft px-2.5 py-0.5 font-extrabold text-brand tabular-nums">
+                  {hoverPoint.label}: X={hoverPoint.x}, Y={hoverPoint.y}
+                </span>
+              ) : (
+                <span className="text-slate-400">העבירו עכבר או לחצו על נקודה לערך מדויק</span>
+              ))}
           </div>
 
           {viewMode === "graph" ? (
@@ -547,7 +548,8 @@ export default function UnseenGraphsLab() {
 
                 {/* X ticks */}
                 {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-                  const val = +(exp.xMin + t * (exp.xMax - exp.xMin)).toFixed(1);
+                  const raw = exp.xMin + t * (exp.xMax - exp.xMin);
+                  const val = exp.xMax - exp.xMin >= 4 ? Math.round(raw) : +raw.toFixed(1);
                   const x = padL + t * innerW;
                   return (
                     <text key={t} x={x} y={H - padB + 16} textAnchor="middle" fontSize="10" className="fill-slate-600 dark:fill-slate-300">
@@ -703,7 +705,7 @@ export default function UnseenGraphsLab() {
                     <th className="px-3 py-2 font-black text-slate-800 dark:text-slate-100">{exp.xLabel}</th>
                     {exp.series.map((s) => (
                       <th key={s.name} className="px-3 py-2 font-extrabold" style={{ color: s.color }}>
-                        {s.name} ({exp.yLabel})
+                        {s.name} — {exp.yLabel}
                       </th>
                     ))}
                   </tr>

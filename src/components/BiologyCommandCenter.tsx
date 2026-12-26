@@ -276,7 +276,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_6_0") !== "1") {
+      if (localStorage.getItem("biohq_seen_3_6_1") !== "1") {
         setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
@@ -796,7 +796,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
-                  title="מה חדש ב-v3.6.0 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.6.1 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -928,13 +928,13 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               type="button"
               onClick={() => setSearchOpen(true)}
               title="חיפוש מהיר (Ctrl+K)"
-              className="hidden min-w-[200px] max-w-sm flex-1 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-brand md:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
+              className="hidden min-w-0 max-w-sm flex-1 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-brand md:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <Search className="h-3.5 w-3.5 shrink-0 text-brand" />
-                <span className="truncate">חיפוש ב-80 תתי-פרקים...</span>
+                <span className="truncate">חיפוש ב-4 הקורסים ו-80 תתי-הפרקים...</span>
               </span>
-              <kbd className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-300" dir="ltr">
+              <kbd className="hidden shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs xl:inline dark:bg-slate-800 dark:text-slate-300" dir="ltr">
                 Ctrl+K
               </kbd>
             </button>
@@ -1196,7 +1196,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               <button
                 type="button"
                 onClick={() => setChangelogOpen(true)}
-                title="קיצורי מקלדת ומה חדש ב-v3.6.0 (?)"
+                title="קיצורי מקלדת ומה חדש ב-v3.6.1 (?)"
                 aria-label="קיצורי מקלדת ומה חדש"
                 className="hidden shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand sm:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
               >
@@ -1426,7 +1426,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           onClose={() => {
             setWhatsNew349Open(false);
             try {
-              localStorage.setItem("biohq_seen_3_6_0", "1");
+              localStorage.setItem("biohq_seen_3_6_1", "1");
             } catch {
               // ignore
             }
@@ -1448,7 +1448,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             } else {
               await fetchBootstrap(modal.targetPlayer);
               emitProgressChanged({ player: modal.targetPlayer, reason: "bootstrap_refresh" });
-              toast("הקוד האישי נשמר ומוצפן בענן (SHA-256)!", "success");
+              toast("הקוד האישי נשמר ומאובטח בענן (PBKDF2 + Salt)!", "success");
             }
           }}
         />

@@ -95,14 +95,14 @@ export default function ElodeaLab() {
     for (let l = 0; l <= 100; l += 5) {
       const lf = l === 0 ? 0 : l / (l + 22);
       const net = 100 * lf * co2Factor * tempFactor - resp;
-      const x = 35 + (l / 100) * 285;
+      const x = 40 + (l / 100) * 295;
       const y = 135 - (net / 100) * 110;
       pts.push(`${l === 0 ? "M" : "L"}${x.toFixed(1)},${Math.max(10, Math.min(170, y)).toFixed(1)}`);
     }
     return pts.join(" ");
   }, [co2, temp]);
 
-  const activeX = 35 + (light / 100) * 285;
+  const activeX = 40 + (light / 100) * 295;
   const activeY = Math.max(10, Math.min(170, 135 - (stats.netRate / 100) * 110));
 
   return (
@@ -261,16 +261,16 @@ export default function ElodeaLab() {
             {/* Compensation Point Graph */}
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
               <div className="mb-1 text-xs font-extrabold">עקומת נקודת הפיצוי (O₂ נטו כנגד אור)</div>
-              <svg viewBox="0 0 340 185" className="w-full" aria-label="גרף נקודת הפיצוי בפוטוסינתזה">
+              <svg viewBox="0 0 360 205" className="w-full" aria-label="גרף נקודת הפיצוי בפוטוסינתזה">
                 {/* Compensation horizontal 0-axis */}
-                <line x1="35" y1="135" x2="325" y2="135" stroke="#ef4444" strokeDasharray="4 4" strokeWidth="1.2" />
-                <text x="322" y="130" textAnchor="end" fontSize="9" fill="#ef4444" fontWeight="bold">
+                <line x1="40" y1="135" x2="345" y2="135" stroke="#ef4444" strokeDasharray="4 4" strokeWidth="1.4" />
+                <text x="342" y="128" textAnchor="end" fontSize="11.5" fill="#dc2626" fontWeight="bold" direction="rtl">
                   קו 0 (נקודת פיצוי)
                 </text>
-                <line x1="35" y1="15" x2="35" y2="170" stroke="#94a3b8" strokeWidth="1.4" />
-                <path d={curvePath} fill="none" stroke="var(--brand-600)" strokeWidth="2.8" />
-                <circle cx={activeX} cy={activeY} r="5.5" fill="var(--brand-600)" stroke="#ffffff" strokeWidth="2" />
-                <text x="180" y="180" textAnchor="middle" fontSize="10" fill="#64748b" fontWeight="bold">
+                <line x1="40" y1="15" x2="40" y2="172" stroke="#94a3b8" strokeWidth="1.5" />
+                <path d={curvePath} fill="none" stroke="var(--brand-600)" strokeWidth="3" />
+                <circle cx={activeX} cy={activeY} r="6" fill="var(--brand-600)" stroke="#ffffff" strokeWidth="2.2" />
+                <text x="192" y="194" textAnchor="middle" fontSize="12" fill="#64748b" fontWeight="bold" direction="rtl">
                   עוצמת אור (0% – 100%)
                 </text>
               </svg>

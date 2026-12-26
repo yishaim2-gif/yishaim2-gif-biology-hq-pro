@@ -792,7 +792,7 @@ export default function OpenGraderModule({
               value={questionText}
               onChange={(e) => setQuestionText(e.target.value)}
               placeholder="הדבק כאן שאלה פתוחה מבגרות, בחר מהמאגר או לחץ על 'צור שאלה פתוחה חדשה (AI)'..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm leading-relaxed text-slate-900 focus:border-brand focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#172338] dark:text-slate-100"
+              className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm leading-relaxed text-slate-900 focus:border-brand focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#172338] dark:text-slate-100"
             />
             {questionText.trim() && (
               <div className="mt-2 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-700 dark:bg-[#172338] dark:text-slate-300">

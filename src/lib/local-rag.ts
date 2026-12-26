@@ -92,13 +92,16 @@ export function retrieveRagContext(
   opts?: { exams?: ExamIndexInput[]; limit?: number }
 ): { citations: RagCitation[]; promptBlock: string } {
   const clean = query.trim();
-  if (!clean) return { citations: [], promptBlock: "" };
+  if (clean.length < 3) return { citations: [], promptBlock: "" };
 
   const engine = ensureRagIndex(opts?.exams || []);
   const limit = opts?.limit ?? 3;
-  const raw = engine.search(clean, limit * 3);
+  // Require meaningful relevance score so short/generic prompts don't cite unrelated units
+  const minScore = clean.split(/\s+/).length <= 2 ? 12 : 7;
+  const raw = engine.search(clean, limit * 4).filter((r) => r.score >= minScore);
+  if (raw.length === 0) return { citations: [], promptBlock: "" };
 
-  // Aim for diverse top 3 (prefer including a trap if relevant)
+  // Aim for diverse top 3 (prefer including a trap only when truly relevant)
   const picked: RagCitation[] = [];
   const seenKinds = new Set<string>();
 

@@ -378,7 +378,13 @@ ${diffInstruction}${cellKnowledgeBlock}
 ${effectiveStageText ? `• השלב האישי השמור שבו התלמיד עומד כרגע: ${effectiveStageText}${matchedStageSub ? ` (${matchedStageSub.title} — ${matchedStageSub.unitTitle})` : ""}` : ""}
 • סדר קורסים נוכחי: ${orderedCourses.map((c) => c.shortTitle).join(" ← ")}
 • קורס פעיל כרגע: ${orderedCourses.find((c) => c.id === (savedStageEntry?.courseId || dbNow.curriculumConfig?.activeCourseId))?.title || "התא"}
-• נושא העמקה נבחר (פרק ד׳): ${dbNow.curriculumConfig?.selectedDeepening || "gene_regulation"}
+• נושא העמקה נבחר (פרק ד׳): ${
+  dbNow.curriculumConfig?.selectedDeepening === "microbes"
+    ? "חיידקים ונגיפים"
+    : dbNow.curriculumConfig?.selectedDeepening === "comparative_physiology"
+      ? "פיזיולוגיה השוואתית"
+      : "בקרה על ביטוי גנים והנדסה גנטית"
+}
 • מועד יעד לבגרות: ${dbNow.curriculumConfig?.targetBagrutYear || "תשפ״ח"} (${dbNow.curriculumConfig?.targetBagrutDateIso || "2028-06-15"})
 • התקדמות תתי-פרקים: ${doneSubs} מתוך ${totalSubs}
 • שגרת לימוד שבועית: ${routineSummary || "שלישי 120 דק׳, רביעי 60 דק׳, חמישי 90 דק׳"}
@@ -879,7 +885,7 @@ ${topic ? `מיקוד: ${topic}` : ""}
                 text: `בנה לוח זמנים לימודי מציאותי ומדורג בעברית לתלמידי ישיבת נהורא המתכוננים לבגרות בביולוגיה 5 יח"ל (שאלון עיוני 043381 + מעבדה 043386, קמפוס IL).
 תאריך עברי היום: ${todayHebrew} (${todayIso}). שים לב: שנת תשפ״ז היא שנה מעוברת (כוללת אדר א׳ ואדר ב׳!).
 סדר הקורסים המוגדר בקבוצה: ${courseSequenceDesc}
-יחידות לכיסוי: ${focusUnits.join(", ")} (יחידות 1–4 כבר הושלמו כבסיס).
+יחידות לכיסוי: ${focusUnits.join(", ")} (התחל מהשלב הנוכחי של התלמיד).
 שגרת הלמידה השבועית הקבועה: שלישי 120 דק׳, רביעי 60 דק׳, חמישי 90 דק׳ (סה״כ 4.5 שעות בשבוע).
 אילוצים / בקשות מיוחדות מהמשתמש: ${constraints || "שלב בין למידת שלישי/רביעי/חמישי, תיקון טעויות ומרתון בגרויות לפני המועד."}
 

@@ -32,7 +32,7 @@ const STEP_TABS = [
   { id: 2, shortLabel: "3. סיכומים ומעבדה", icon: BookOpenText },
   { id: 3, shortLabel: "4. חברותא חיה", icon: Users },
   { id: 4, shortLabel: "5. בגרות ו-AI", icon: BrainCircuit },
-  { id: 5, shortLabel: "6. SM-2 וקיצורים", icon: Keyboard },
+  { id: 5, shortLabel: "6. FSRS וקיצורים", icon: Keyboard },
 ] as const;
 
 interface WelcomeTourModalProps {
@@ -208,7 +208,7 @@ export default function WelcomeTourModal({
             <div className="space-y-4">
               <div>
                 <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                  ברוכים הבאים למפקדת הביולוגיה PRO (v3.6.0)
+                  ברוכים הבאים למפקדת הביולוגיה PRO (v3.6.1)
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                   המערכת האישית והקבוצתית שלנו להכנה לבגרות 5 יח״ל בביולוגיה (שאלון 043381 + קורס התא בקמפוס IL) — מסונכרנת אוטומטית בענן בין כל המכשירים.
@@ -222,7 +222,7 @@ export default function WelcomeTourModal({
                     <span>בחירת פרופיל אישי</span>
                   </div>
                   <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                    לכל חבר בקבוצה פרופיל נפרד עם שלב שמור, רצף ימי לימוד, כרטיסיות SM-2 והיסטוריית שיחות AI. ניתן להחליף פרופיל דרך תפריט השם בכותרת העליונה.
+                    לכל חבר בקבוצה פרופיל נפרד עם שלב שמור, רצף ימי לימוד, כרטיסיות FSRS / SM-2 והיסטוריית שיחות AI. ניתן להחליף פרופיל דרך תפריט השם בכותרת העליונה.
                   </p>
                 </div>
                 <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-3.5 dark:border-amber-800/50 dark:bg-amber-950/25">
@@ -231,7 +231,7 @@ export default function WelcomeTourModal({
                     <span>הגנה בקוד PIN אישי</span>
                   </div>
                   <p className="mt-1 text-[11px] leading-relaxed text-amber-950/85 dark:text-amber-100/85">
-                    בחרו קוד אישי בן 4–6 ספרות — הוא נשמר מגובב (SHA-256) בענן. לאחר שמוגדר קוד, אי אפשר לעבור לפרופיל שלכם בלי להזין אותו (והמנהל יכול לאפס אם שכחתם).
+                    בחרו קוד אישי בן <span dir="ltr" className="inline-block tabular-nums">4–6</span> ספרות — הוא נשמר מגובב (PBKDF2 + Salt) בענן. לאחר שמוגדר קוד, אי אפשר לעבור לפרופיל שלכם בלי להזין אותו (והמנהל יכול לאפס אם שכחתם).
                   </p>
                 </div>
               </div>
@@ -427,7 +427,7 @@ export default function WelcomeTourModal({
             <div className="space-y-4">
               <div>
                 <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                  כרטיסיות SM-2, רדאר חולשות וקיצורי מקלדת
+                  כרטיסיות FSRS / SM-2, רדאר חולשות וקיצורי מקלדת
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                   המערכת מתזמנת לך חזרה מרווחת חכמה (שכחתי / קשה / טוב / קל) ומזהה אוטומטית אילו יחידות דורשות חיזוק.

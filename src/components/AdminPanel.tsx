@@ -409,8 +409,8 @@ export default function AdminPanel({ open, onClose, onChanged }: AdminPanelProps
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="הזן קוד מפתח..."
-                  dir="ltr"
-                  className="w-full rounded-xl border border-slate-300 bg-white py-3 pr-4 pl-11 text-sm font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:border-slate-700 dark:bg-slate-950"
+                  dir="rtl"
+                  className="w-full rounded-xl border border-slate-300 bg-white py-3 pr-4 pl-11 text-sm font-sans tracking-normal placeholder:font-sans placeholder:tracking-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 dark:border-slate-700 dark:bg-slate-950"
                 />
                 <button
                   type="button"
