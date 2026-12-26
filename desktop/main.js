@@ -463,6 +463,18 @@ function injectUpdateBannerIfNeeded() {
 
 function checkForUpdatesInBackground() {
   setTimeout(async () => {
+    // 1) Truly automatic silent check & download via electron-updater when running installed Windows EXE
+    if (autoUpdater && app.isPackaged) {
+      try {
+        wireAutoUpdater();
+        await autoUpdater.checkForUpdates();
+        return;
+      } catch (err) {
+        logDesktop(`background autoUpdater failed, falling back to release check: ${String(err)}`);
+      }
+    }
+
+    // 2) Safe fallback banner if electron-updater is unavailable
     try {
       const res = await fetch(GITHUB_RELEASE_API, {
         headers: { Accept: "application/vnd.github+json", "User-Agent": `biology-hq-desktop/${APP_VERSION}` },
