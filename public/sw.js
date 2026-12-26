@@ -1,5 +1,5 @@
-const APP_VERSION = "3.5.0";
-const CACHE_NAME = "biohq-pro-v3.5.0";
+const APP_VERSION = "3.6.0";
+const CACHE_NAME = "biohq-pro-v3.6.0";
 const STATIC_ASSETS = ["/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
 const IDB_NAME = "biohq_sw_cache_v1";
 const IDB_STORE = "api_responses";

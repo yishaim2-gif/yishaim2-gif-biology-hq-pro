@@ -373,7 +373,7 @@ export function ChangelogAndHelpModal({
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 dark:text-white">
             <Sparkles className="h-5 w-5 text-brand" />
-            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.5.0</span>
+            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.6.0</span>
           </h2>
           <button type="button" onClick={onClose} aria-label="סגור חלון" className="rounded-xl p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -422,7 +422,7 @@ export function ChangelogAndHelpModal({
           <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
             <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
               <HelpCircle className="h-4 w-4" />
-              <span>חידושי גרסה 3.5.0</span>
+              <span>חידושי גרסה 3.6.0</span>
             </h3>
             <ul className="mt-2 list-disc space-y-1.5 pr-5">
               <li><strong>קוד PIN אישי לכל משתמש + פאנל מנהל משודרג:</strong> גיבוב SHA-256 בענן, איפוס PIN, ניהול חברים דינמי, הכרזה מוצמדת לדף הבית, עריכת יעד שבועי וגיבוי JSON מלא.</li>

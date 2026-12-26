@@ -276,7 +276,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_5_0") !== "1") {
+      if (localStorage.getItem("biohq_seen_3_6_0") !== "1") {
         setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
@@ -796,7 +796,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
-                  title="מה חדש ב-v3.5.0 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.6.0 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -1196,7 +1196,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               <button
                 type="button"
                 onClick={() => setChangelogOpen(true)}
-                title="קיצורי מקלדת ומה חדש ב-v3.5.0 (?)"
+                title="קיצורי מקלדת ומה חדש ב-v3.6.0 (?)"
                 aria-label="קיצורי מקלדת ומה חדש"
                 className="hidden shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-600 hover:border-brand sm:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
               >
@@ -1426,7 +1426,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           onClose={() => {
             setWhatsNew349Open(false);
             try {
-              localStorage.setItem("biohq_seen_3_5_0", "1");
+              localStorage.setItem("biohq_seen_3_6_0", "1");
             } catch {
               // ignore
             }
