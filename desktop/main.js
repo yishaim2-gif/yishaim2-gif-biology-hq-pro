@@ -763,10 +763,14 @@ function broadcastCampusState() {
 function clampCampusBounds(bounds) {
   if (!mainWindow || mainWindow.isDestroyed() || !bounds) return null;
   const [cw, ch] = mainWindow.getContentSize();
-  const x = Math.max(0, Math.min(cw - 10, Math.round(Number(bounds.x) || 0)));
-  const y = Math.max(0, Math.min(ch - 10, Math.round(Number(bounds.y) || 0)));
-  const width = Math.max(100, Math.min(cw - x, Math.round(Number(bounds.width) || 400)));
-  const height = Math.max(100, Math.min(ch - y, Math.round(Number(bounds.height) || 400)));
+  const vw = Number(bounds.viewportWidth) || 0;
+  const vh = Number(bounds.viewportHeight) || 0;
+  const scaleX = vw > 0 ? cw / vw : 1;
+  const scaleY = vh > 0 ? ch / vh : 1;
+  const x = Math.max(0, Math.min(cw - 10, Math.round((Number(bounds.x) || 0) * scaleX)));
+  const y = Math.max(0, Math.min(ch - 10, Math.round((Number(bounds.y) || 0) * scaleY)));
+  const width = Math.max(80, Math.min(cw - x, Math.round((Number(bounds.width) || 400) * scaleX)));
+  const height = Math.max(80, Math.min(ch - y, Math.round((Number(bounds.height) || 400) * scaleY)));
   return { x, y, width, height };
 }
 

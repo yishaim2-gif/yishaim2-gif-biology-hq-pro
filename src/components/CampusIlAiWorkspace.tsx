@@ -79,14 +79,25 @@ export default function CampusIlAiWorkspace({
   const syncBounds = useCallback(() => {
     const api = typeof window !== "undefined" ? window.bioDesktop?.campus : undefined;
     const el = paneRef.current;
-    if (!api || !el) return;
+    if (!api || !el) return null;
     const r = el.getBoundingClientRect();
-    if (r.width < 100 || r.height < 100) return;
+    if (r.width < 100 || r.height < 100) return null;
+
+    // Never let the native WebContentsView paint over the sticky top header
+    const header = document.querySelector("header");
+    const minTop = header ? Math.max(0, Math.round(header.getBoundingClientRect().bottom)) : 0;
+    const top = Math.max(minTop, Math.round(r.top));
+    const bottom = Math.min(window.innerHeight, Math.round(r.bottom));
+    const height = bottom - top;
+    if (height < 80) return null;
+
     return {
-      x: Math.round(r.left),
-      y: Math.round(r.top),
+      x: Math.max(0, Math.round(r.left)),
+      y: top,
       width: Math.round(r.width),
-      height: Math.round(r.height),
+      height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
     };
   }, []);
 
@@ -96,41 +107,60 @@ export default function CampusIlAiWorkspace({
     const api = window.bioDesktop?.campus;
     if (!api) return;
 
-    const showOrMove = () => {
-      const bounds = syncBounds();
-      if (!bounds) return;
-      void api.show(bounds, CAMPUS_HOME_URL).catch(() => undefined);
+    let rafId = 0;
+    let lastKey = "";
+    const pushBounds = (forceShow = false) => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const hasDialog = Boolean(document.querySelector('[role="dialog"]'));
+        if (hasDialog) {
+          lastKey = "hidden";
+          void api.hide().catch(() => undefined);
+          return;
+        }
+        const bounds = syncBounds();
+        if (!bounds) {
+          if (lastKey !== "hidden") {
+            lastKey = "hidden";
+            void api.hide().catch(() => undefined);
+          }
+          return;
+        }
+        const key = `${bounds.x},${bounds.y},${bounds.width},${bounds.height},${bounds.viewportWidth},${bounds.viewportHeight}`;
+        if (!forceShow && key === lastKey) return;
+        lastKey = key;
+        if (forceShow) {
+          void api.show(bounds, CAMPUS_HOME_URL).catch(() => undefined);
+        } else {
+          void api.setBounds(bounds).catch(() => undefined);
+        }
+      });
     };
 
-    const raf = requestAnimationFrame(showOrMove);
+    pushBounds(true);
     const el = paneRef.current;
-    const ro = el && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
-      const bounds = syncBounds();
-      if (bounds) void api.setBounds(bounds).catch(() => undefined);
-    }) : null;
+    const ro =
+      el && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => pushBounds(false)) : null;
     if (el && ro) ro.observe(el);
 
-    const onScrollOrResize = () => {
-      const bounds = syncBounds();
-      if (bounds) void api.setBounds(bounds).catch(() => undefined);
-    };
+    const onScrollOrResize = () => pushBounds(false);
     window.addEventListener("resize", onScrollOrResize);
     window.addEventListener("scroll", onScrollOrResize, { passive: true });
 
     // Hide native view whenever any modal dialog appears above the page so it never covers overlays
     const mo = new MutationObserver(() => {
       const hasDialog = Boolean(document.querySelector('[role="dialog"]'));
-      if (hasDialog) {
+      if (hasDialog && lastKey !== "hidden") {
+        lastKey = "hidden";
         void api.hide().catch(() => undefined);
-      } else {
-        const b = syncBounds();
-        if (b) void api.show(b).catch(() => undefined);
+      } else if (!hasDialog && lastKey === "hidden") {
+        pushBounds(true);
       }
     });
     mo.observe(document.body, { childList: true, subtree: true });
 
     return () => {
-      cancelAnimationFrame(raf);
+      cancelAnimationFrame(rafId);
       ro?.disconnect();
       mo.disconnect();
       window.removeEventListener("resize", onScrollOrResize);

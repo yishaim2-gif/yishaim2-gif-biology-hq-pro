@@ -43,8 +43,18 @@ declare global {
       }>;
       onUpdateStatus?: (cb: (status: BioDesktopUpdateStatus) => void) => () => void;
       campus?: {
-        show: (bounds: { x: number; y: number; width: number; height: number }, initialUrl?: string) => Promise<{ ok: boolean }>;
-        setBounds: (bounds: { x: number; y: number; width: number; height: number }) => Promise<{ ok: boolean }>;
+        show: (
+          bounds: { x: number; y: number; width: number; height: number; viewportWidth?: number; viewportHeight?: number },
+          initialUrl?: string
+        ) => Promise<{ ok: boolean }>;
+        setBounds: (bounds: {
+          x: number;
+          y: number;
+          width: number;
+          height: number;
+          viewportWidth?: number;
+          viewportHeight?: number;
+        }) => Promise<{ ok: boolean }>;
         hide: () => Promise<{ ok: boolean }>;
         navigate: (url: string) => Promise<{ ok: boolean; error?: string }>;
         goBack: () => Promise<{ ok: boolean }>;
