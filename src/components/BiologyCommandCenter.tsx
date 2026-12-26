@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import {
   Home,
   BrainCircuit,
@@ -34,23 +35,54 @@ import { getAiEngine, hasPersonalApiKey, isPuterSignedIn } from "@/lib/ai-client
 import { isEffectsMuted, setEffectsMuted } from "@/lib/confetti";
 import GroupLoginScreen, { LoginStageSelection } from "./GroupLoginScreen";
 import HomeTab from "./HomeTab";
-import PracticeHub, { PracticeLaunchConfig } from "./PracticeHub";
-import SummariesModule from "./SummariesModule";
-import TutorAndLabsTab from "./TutorAndLabsTab";
-import GroupChatTab from "./GroupChatTab";
-import SettingsModal from "./SettingsModal";
 import HeaderDateBadge from "./HeaderDateBadge";
 import SyncStatusBadge from "./SyncStatusBadge";
 import ErrorBoundary from "./ErrorBoundary";
-import WhatsNewModal349 from "./WhatsNewModal349";
-import PersonalPinModal from "./PersonalPinModal";
+import FloatingToolbox from "./FloatingToolbox";
+import { ModalLoadingSkeleton, TabLoadingSkeleton } from "./TabSkeleton";
+import type { PracticeLaunchConfig } from "./PracticeHub";
 import { computeStudentProgress, emitProgressChanged, PROGRESS_CHANGED_EVENT } from "@/lib/progress";
 import { dedupFetchJson, readCache } from "@/lib/client-cache";
-import QuickSearchModal from "./QuickSearchModal";
-import AdminPanel from "./AdminPanel";
-import WelcomeTourModal from "./WelcomeTourModal";
-import { ChangelogAndHelpModal, FloatingScratchpad, GlossaryDrawerModal } from "./ScratchpadAndGlossary";
 import { useUiFeedback } from "./UiFeedback";
+
+const PracticeHub = dynamic(() => import("./PracticeHub"), {
+  loading: () => <TabLoadingSkeleton label="טוען מרכז תרגול ובגרויות..." />,
+});
+const SummariesModule = dynamic(() => import("./SummariesModule"), {
+  loading: () => <TabLoadingSkeleton label="טוען ספריית 80 סיכומים..." />,
+});
+const TutorAndLabsTab = dynamic(() => import("./TutorAndLabsTab"), {
+  loading: () => <TabLoadingSkeleton label="טוען מורה AI ומעבדות וירטואליות..." />,
+});
+const GroupChatTab = dynamic(() => import("./GroupChatTab"), {
+  loading: () => <TabLoadingSkeleton label="טוען חברותא חיה וצ׳אט..." />,
+});
+const SettingsModal = dynamic(() => import("./SettingsModal"), {
+  loading: () => <ModalLoadingSkeleton label="טוען הגדרות..." />,
+});
+const AdminPanel = dynamic(() => import("./AdminPanel"), {
+  loading: () => <ModalLoadingSkeleton label="טוען פאנל ניהול..." />,
+});
+const QuickSearchModal = dynamic(() => import("./QuickSearchModal"), {
+  loading: () => <ModalLoadingSkeleton label="טוען מנוע חיפוש..." />,
+});
+const WelcomeTourModal = dynamic(() => import("./WelcomeTourModal"), {
+  loading: () => <ModalLoadingSkeleton label="טוען מדריך המפקדה..." />,
+});
+const PersonalPinModal = dynamic(() => import("./PersonalPinModal"), {
+  loading: () => <ModalLoadingSkeleton label="טוען קוד אישי..." />,
+});
+const WhatsNewModal349 = dynamic(() => import("./WhatsNewModal349"), {
+  loading: () => <ModalLoadingSkeleton label="טוען מה חדש..." />,
+});
+const GlossaryDrawerModal = dynamic(
+  () => import("./ScratchpadAndGlossary").then((m) => ({ default: m.GlossaryDrawerModal })),
+  { loading: () => <ModalLoadingSkeleton label="טוען מילון מושגים..." /> }
+);
+const ChangelogAndHelpModal = dynamic(
+  () => import("./ScratchpadAndGlossary").then((m) => ({ default: m.ChangelogAndHelpModal })),
+  { loading: () => <ModalLoadingSkeleton label="טוען קיצורי מקלדת..." /> }
+);
 
 interface BiologyCommandCenterProps {
   initialData: BootstrapData;
@@ -136,9 +168,14 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     [data, mergedPlayerStages, player]
   );
 
+  const [, startTabTransition] = useTransition();
+  const bootstrapEtagRef = useRef<Record<string, string>>({});
+
   const selectTab = useCallback(
     (tab: NavTab) => {
-      setActiveTab(tab);
+      startTabTransition(() => {
+        setActiveTab(tab);
+      });
       if (typeof window !== "undefined") {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
@@ -207,8 +244,17 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   const fetchBootstrap = useCallback(async (targetPlayer: string) => {
     try {
-      const res = await fetch(`/api/bootstrap?player=${encodeURIComponent(targetPlayer)}`, { cache: "no-store" });
+      const headers: Record<string, string> = {};
+      const prevEtag = bootstrapEtagRef.current[targetPlayer];
+      if (prevEtag) headers["If-None-Match"] = prevEtag;
+      const res = await fetch(`/api/bootstrap?player=${encodeURIComponent(targetPlayer)}`, {
+        cache: "no-store",
+        headers,
+      });
+      if (res.status === 304) return;
       if (!res.ok) return;
+      const nextEtag = res.headers.get("etag");
+      if (nextEtag) bootstrapEtagRef.current[targetPlayer] = nextEtag;
       const json: BootstrapData = await res.json();
       setData(json);
     } catch {
@@ -1223,8 +1269,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         </nav>
       )}
 
-      {/* Floating Scratchpad & Back to Top */}
-      {!zenMode && <FloatingScratchpad player={player} />}
+      {/* Floating Toolbox & Back to Top */}
+      {!zenMode && <FloatingToolbox player={player} />}
       {showScrollTop && (
         <button
           type="button"
@@ -1237,92 +1283,108 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         </button>
       )}
 
-      {/* Modals */}
-      <SettingsModal
-        player={player}
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onSettingsChanged={async () => {
-          await fetchBootstrap(player);
-          await refreshAiStatus();
-        }}
-      />
-      <QuickSearchModal
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        player={player}
-        units={effectiveData.units}
-        subchapterDoneBy={effectiveData.subchapterDoneBy}
-        onJump={(tab, unitId, subchapterId) => {
-          if (tab === "practice" && unitId) {
-            setPracticeLaunch({ section: "smart", unitId, subchapterId });
-          }
-          selectTab(tab);
-        }}
-      />
-      <AdminPanel
-        open={adminOpen}
-        onClose={() => setAdminOpen(false)}
-        onChanged={() => {
-          void fetchBootstrap(player);
-          emitProgressChanged({ player, reason: "bootstrap_refresh" });
-        }}
-      />
-      <WelcomeTourModal
-        open={tourOpen}
-        initialStep={tourInitialStep}
-        onClose={() => setTourOpen(false)}
-        onOpenShortcuts={() => setChangelogOpen(true)}
-        player={player}
-        units={effectiveData.units}
-        playerStage={effectiveData.playerStage}
-        aiStatus={aiStatus}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onAiConnected={async () => {
-          await refreshAiStatus();
-          toast("מנוע ה-AI החינמי מחובר ומוכן לשימוש!", "success");
-        }}
-        onStageSaved={async (stageText, syncSubchapters) => {
-          await savePlayerStage(player, stageText, syncSubchapters);
-          toast(`השלב שלך (${stageText}) נשמר בענן בפרופיל!`, "success");
-        }}
-      />
-      <GlossaryDrawerModal open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
-      <ChangelogAndHelpModal
-        open={changelogOpen}
-        onClose={() => setChangelogOpen(false)}
-        onOpenGuide={() => openGuideAt(0)}
-      />
-      <WhatsNewModal349
-        open={whatsNew349Open}
-        onOpenGuide={() => openGuideAt(0)}
-        onClose={() => {
-          setWhatsNew349Open(false);
-          try {
-            localStorage.setItem("biohq_seen_3_5_0", "1");
-          } catch {
-            // ignore
-          }
-        }}
-      />
-      <PersonalPinModal
-        open={Boolean(pinModal)}
-        mode={pinModal?.mode || "setup"}
-        playerName={pinModal?.targetPlayer || player}
-        onCancel={() => setPinModal(null)}
-        onSuccess={async () => {
-          const modal = pinModal;
-          setPinModal(null);
-          if (!modal) return;
-          if (modal.mode === "verify") {
-            await completeSwitchPlayer(modal.targetPlayer, false);
-          } else {
-            await fetchBootstrap(modal.targetPlayer);
-            emitProgressChanged({ player: modal.targetPlayer, reason: "bootstrap_refresh" });
-            toast("הקוד האישי נשמר ומוצפן בענן (SHA-256)!", "success");
-          }
-        }}
-      />
+      {/* Modals (lazy-mounted on demand to keep initial `/` bundle lean) */}
+      {settingsOpen && (
+        <SettingsModal
+          player={player}
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          onSettingsChanged={async () => {
+            await fetchBootstrap(player);
+            await refreshAiStatus();
+          }}
+        />
+      )}
+      {searchOpen && (
+        <QuickSearchModal
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          player={player}
+          units={effectiveData.units}
+          subchapterDoneBy={effectiveData.subchapterDoneBy}
+          onJump={(tab, unitId, subchapterId) => {
+            if (tab === "practice" && unitId) {
+              setPracticeLaunch({ section: "smart", unitId, subchapterId });
+            }
+            selectTab(tab);
+          }}
+        />
+      )}
+      {adminOpen && (
+        <AdminPanel
+          open={adminOpen}
+          onClose={() => setAdminOpen(false)}
+          onChanged={() => {
+            void fetchBootstrap(player);
+            emitProgressChanged({ player, reason: "bootstrap_refresh" });
+          }}
+        />
+      )}
+      {tourOpen && (
+        <WelcomeTourModal
+          open={tourOpen}
+          initialStep={tourInitialStep}
+          onClose={() => setTourOpen(false)}
+          onOpenShortcuts={() => setChangelogOpen(true)}
+          player={player}
+          units={effectiveData.units}
+          playerStage={effectiveData.playerStage}
+          aiStatus={aiStatus}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onAiConnected={async () => {
+            await refreshAiStatus();
+            toast("מנוע ה-AI החינמי מחובר ומוכן לשימוש!", "success");
+          }}
+          onStageSaved={async (stageText, syncSubchapters) => {
+            await savePlayerStage(player, stageText, syncSubchapters);
+            toast(`השלב שלך (${stageText}) נשמר בענן בפרופיל!`, "success");
+          }}
+        />
+      )}
+      {glossaryOpen && (
+        <GlossaryDrawerModal open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
+      )}
+      {changelogOpen && (
+        <ChangelogAndHelpModal
+          open={changelogOpen}
+          onClose={() => setChangelogOpen(false)}
+          onOpenGuide={() => openGuideAt(0)}
+        />
+      )}
+      {whatsNew349Open && (
+        <WhatsNewModal349
+          open={whatsNew349Open}
+          onOpenGuide={() => openGuideAt(0)}
+          onClose={() => {
+            setWhatsNew349Open(false);
+            try {
+              localStorage.setItem("biohq_seen_3_5_0", "1");
+            } catch {
+              // ignore
+            }
+          }}
+        />
+      )}
+      {pinModal && (
+        <PersonalPinModal
+          open={Boolean(pinModal)}
+          mode={pinModal.mode}
+          playerName={pinModal.targetPlayer}
+          onCancel={() => setPinModal(null)}
+          onSuccess={async () => {
+            const modal = pinModal;
+            setPinModal(null);
+            if (!modal) return;
+            if (modal.mode === "verify") {
+              await completeSwitchPlayer(modal.targetPlayer, false);
+            } else {
+              await fetchBootstrap(modal.targetPlayer);
+              emitProgressChanged({ player: modal.targetPlayer, reason: "bootstrap_refresh" });
+              toast("הקוד האישי נשמר ומוצפן בענן (SHA-256)!", "success");
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

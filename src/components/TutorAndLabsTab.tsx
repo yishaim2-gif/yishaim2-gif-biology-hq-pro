@@ -1,13 +1,21 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import { MessageSquareCode, FlaskConical, Columns2 } from "lucide-react";
-import TutorModule from "./TutorModule";
-import VirtualLabsModule from "./VirtualLabsModule";
-import SplitViewModule from "./SplitViewModule";
-
+import { TabLoadingSkeleton } from "./TabSkeleton";
 import type { CurriculumUnit } from "@/lib/curriculum";
 import type { PlayerStageEntry } from "@/types/app";
+
+const TutorModule = dynamic(() => import("./TutorModule"), {
+  loading: () => <TabLoadingSkeleton label="טוען מורה AI..." />,
+});
+const VirtualLabsModule = dynamic(() => import("./VirtualLabsModule"), {
+  loading: () => <TabLoadingSkeleton label="טוען מעבדות וירטואליות..." />,
+});
+const SplitViewModule = dynamic(() => import("./SplitViewModule"), {
+  loading: () => <TabLoadingSkeleton label="טוען מסך מפוצל..." />,
+});
 
 interface TutorAndLabsTabProps {
   aiConfigured: boolean;
@@ -27,6 +35,7 @@ export default function TutorAndLabsTab({
   playerStage,
 }: TutorAndLabsTabProps) {
   const [view, setView] = useState<"tutor" | "labs" | "split">("tutor");
+  const [, startTransition] = useTransition();
 
   return (
     <div className="space-y-4">
@@ -34,7 +43,7 @@ export default function TutorAndLabsTab({
         <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
-            onClick={() => setView("tutor")}
+            onClick={() => startTransition(() => setView("tutor"))}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
               view === "tutor"
                 ? "bg-teal-600 text-white"
@@ -48,7 +57,7 @@ export default function TutorAndLabsTab({
           {labsEnabled && (
             <button
               type="button"
-              onClick={() => setView("labs")}
+              onClick={() => startTransition(() => setView("labs"))}
               className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
                 view === "labs"
                   ? "bg-teal-600 text-white"
@@ -62,7 +71,7 @@ export default function TutorAndLabsTab({
 
           <button
             type="button"
-            onClick={() => setView("split")}
+            onClick={() => startTransition(() => setView("split"))}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
               view === "split"
                 ? "bg-teal-600 text-white"

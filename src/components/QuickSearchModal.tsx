@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   AlertTriangle,
   Bookmark,
@@ -11,6 +11,7 @@ import {
   GraduationCap,
   Layers,
   Search,
+  Table2,
   X,
 } from "lucide-react";
 import { CAMPUS_IL_UNITS } from "@/lib/curriculum";
@@ -18,6 +19,8 @@ import { CELL_COURSE_UNIT_LIST } from "@/lib/cell-course-data";
 import { ALL_BAGRUT_TRAPS } from "@/lib/bagrut-traps";
 import { SEED_FLASHCARDS } from "@/lib/seed-flashcards";
 import { COMMAND_WORDS } from "@/lib/bagrut-guide";
+import { EIGHT_BAGRUT_TABLES } from "@/lib/comparison-tables-data";
+import { getHighlightParts, HebrewMiniSearch, type SearchDocument } from "@/lib/search-index";
 import { NavTab, QuizQuestion, SummaryItem, UnitStatus } from "@/types/app";
 
 interface QuickSearchModalProps {
@@ -33,7 +36,17 @@ type SearchFilter = "all" | "done" | "weak" | "bookmarks";
 
 interface SearchHit {
   id: string;
-  category: "תת-פרק" | "כרטיסייה" | "מוקש בגרות" | "יחידה" | "שאלה" | "סיכום" | "בגרות" | "מעבדה" | "מדריך בגרות";
+  category:
+    | "תת-פרק"
+    | "כרטיסייה"
+    | "מוקש בגרות"
+    | "טבלת השוואה"
+    | "יחידה"
+    | "שאלה"
+    | "סיכום"
+    | "בגרות"
+    | "מעבדה"
+    | "מדריך בגרות";
   title: string;
   subtitle: string;
   tab: NavTab;
@@ -41,6 +54,7 @@ interface SearchHit {
   subchapterId?: string;
   isDone?: boolean;
   isWeak?: boolean;
+  matchedTerms?: string[];
 }
 
 const LAB_ENTRIES: Array<{ title: string; keywords: string }> = [
@@ -48,6 +62,27 @@ const LAB_ENTRIES: Array<{ title: string; keywords: string }> = [
   { title: "מעבדת אוסמוזה, פלזמוליזה, טורגור והמוליזה", keywords: "אוסמוזה פלזמוליזה טורגור המוליזה היפוטוני היפרטוני קרום" },
   { title: "אטלס איורים: קרום התא, פוספוליפידים ואנזימים", keywords: "קרום פוספוליפיד מודל פסיפס נוזלי תא דם אדום תא צמח" },
 ];
+
+function HighlightedText({ text, terms }: { text: string; terms?: string[] }) {
+  if (!terms || terms.length === 0) return <>{text}</>;
+  const parts = getHighlightParts(text, terms);
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.hit ? (
+          <mark
+            key={i}
+            className="rounded bg-amber-200/80 px-0.5 text-slate-900 dark:bg-amber-500/30 dark:text-amber-100"
+          >
+            {p.text}
+          </mark>
+        ) : (
+          <React.Fragment key={i}>{p.text}</React.Fragment>
+        )
+      )}
+    </>
+  );
+}
 
 export default function QuickSearchModal({
   open,
@@ -57,17 +92,20 @@ export default function QuickSearchModal({
   units = [],
   subchapterDoneBy = {},
 }: QuickSearchModalProps) {
+  const [, startFilterTransition] = useTransition();
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<SearchFilter>("all");
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [cards, setCards] = useState<
     Array<{ id: string; unitId: number; subchapterId?: string; term: string; definition: string; known?: boolean }>
   >([]);
   const [summaries, setSummaries] = useState<SummaryItem[]>([]);
-  const [exams, setExams] = useState<Array<{ id: string; title: string; year: string }>>([]);
+  const [exams, setExams] = useState<Array<{ id: string; title: string; year: string; partsBreakdown?: string }>>([]);
   const [bookmarks, setBookmarks] = useState<Set<string>>(new Set());
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const searchEngineRef = useRef<{ version: string; engine: HebrewMiniSearch } | null>(null);
 
   const unitMasteryMap = useMemo(() => {
     const map = new Map<number, UnitStatus>();
@@ -123,132 +161,263 @@ export default function QuickSearchModal({
     }
   };
 
-  const results = useMemo<SearchHit[]>(() => {
-    const q = query.trim().toLowerCase();
+  // Build browse list when query is empty (instant, no index build required)
+  const defaultBrowseHits = useMemo<SearchHit[]>(() => {
     const hits: SearchHit[] = [];
-
-    // 1) All 80 official Cell Course subchapters
     for (const u of CELL_COURSE_UNIT_LIST) {
       const uStat = unitMasteryMap.get(u.unitId);
       const isWeakUnit = Boolean(uStat && uStat.answeredCount > 0 && uStat.mastery < 70);
       for (const sc of Object.values(u.subchapters)) {
         const isDone = player ? (subchapterDoneBy[sc.id] || []).includes(player) : false;
-        const hay = `${sc.id} ${sc.title} ${u.title} ${sc.keyPoints.join(" ")} ${sc.examTip}`.toLowerCase();
-        if (!q || hay.includes(q)) {
-          hits.push({
-            id: `sub-${sc.id}`,
-            category: "תת-פרק",
-            title: `${sc.id} — ${sc.title}`,
-            subtitle: `יחידה ${u.unitId}: ${u.title}`,
-            tab: "summaries",
-            unitId: u.unitId,
-            subchapterId: sc.id,
-            isDone,
-            isWeak: isWeakUnit,
-          });
-        }
-      }
-    }
-
-    // 2) All 59 Bagrut traps
-    for (const t of ALL_BAGRUT_TRAPS) {
-      const uStat = unitMasteryMap.get(t.unitId);
-      const isWeakUnit = Boolean(uStat && uStat.answeredCount > 0 && uStat.mastery < 70);
-      const hay = `${t.unitId} ${t.unitTitle} ${t.raw}`.toLowerCase();
-      if (!q || hay.includes(q)) {
         hits.push({
-          id: t.id,
-          category: "מוקש בגרות",
-          title: t.accurateRubric.slice(0, 90),
-          subtitle: `מוקש בגרות • יחידה ${t.unitId}: ${t.unitTitle}`,
-          tab: "practice",
-          unitId: t.unitId,
-          isWeak: isWeakUnit || true,
+          id: `sub-${sc.id}`,
+          category: "תת-פרק",
+          title: `${sc.id} — ${sc.title}`,
+          subtitle: `יחידה ${u.unitId}: ${u.title}`,
+          tab: "summaries",
+          unitId: u.unitId,
+          subchapterId: sc.id,
+          isDone,
+          isWeak: isWeakUnit,
         });
       }
     }
-
-    // 3) All 220 flashcards
-    for (const c of cards) {
+    for (const tb of EIGHT_BAGRUT_TABLES) {
+      hits.push({
+        id: `tbl-${tb.id}`,
+        category: "טבלת השוואה",
+        title: tb.title,
+        subtitle: `טבלת השוואה בגרותית • ${tb.rows.length} קריטריונים`,
+        tab: "summaries",
+      });
+    }
+    for (const t of ALL_BAGRUT_TRAPS) {
+      hits.push({
+        id: t.id,
+        category: "מוקש בגרות",
+        title: t.accurateRubric.slice(0, 90),
+        subtitle: `מוקש בגרות • יחידה ${t.unitId}: ${t.unitTitle}`,
+        tab: "practice",
+        unitId: t.unitId,
+        isWeak: true,
+      });
+    }
+    const cardList = cards.length > 0 ? cards : SEED_FLASHCARDS.map((c) => ({ ...c, known: false }));
+    for (const c of cardList) {
       const uStat = unitMasteryMap.get(c.unitId);
       const isWeakCard = c.known === false || Boolean(uStat && uStat.answeredCount > 0 && uStat.mastery < 70);
-      if (!q || `${c.term} ${c.definition} ${c.subchapterId || ""}`.toLowerCase().includes(q)) {
-        hits.push({
-          id: `fc-${c.id}`,
-          category: "כרטיסייה",
-          title: c.term,
-          subtitle: `יחידה ${c.unitId}${c.subchapterId ? ` • תת-פרק ${c.subchapterId}` : ""} • ${c.definition.slice(0, 65)}`,
-          tab: "practice",
-          unitId: c.unitId,
-          subchapterId: c.subchapterId,
-          isDone: Boolean(c.known),
-          isWeak: isWeakCard,
-        });
-      }
+      hits.push({
+        id: `fc-${c.id}`,
+        category: "כרטיסייה",
+        title: c.term,
+        subtitle: `יחידה ${c.unitId}${c.subchapterId ? ` • תת-פרק ${c.subchapterId}` : ""} • ${c.definition.slice(0, 65)}`,
+        tab: "practice",
+        unitId: c.unitId,
+        subchapterId: c.subchapterId,
+        isDone: Boolean(c.known),
+        isWeak: isWeakCard,
+      });
+    }
+    return hits;
+  }, [cards, player, subchapterDoneBy, unitMasteryMap]);
+
+  // Lazy-initialized HebrewMiniSearch index built ONLY on first non-empty search query
+  const results = useMemo<SearchHit[]>(() => {
+    const q = deferredQuery.trim();
+    if (!q) {
+      return defaultBrowseHits
+        .filter((h) => {
+          if (filter === "bookmarks") return bookmarks.has(h.id);
+          if (filter === "done") return Boolean(h.isDone);
+          if (filter === "weak") return Boolean(h.isWeak);
+          return true;
+        })
+        .slice(0, 30);
     }
 
-    if (q) {
-      for (const u of CAMPUS_IL_UNITS) {
-        const hay = `${u.id} ${u.title} ${u.shortTitle} ${u.focusTopics.join(" ")}`.toLowerCase();
-        if (hay.includes(q)) {
-          hits.push({
-            id: `u-${u.id}`,
-            category: "יחידה",
-            title: `יחידה ${u.id}: ${u.title}`,
-            subtitle: u.focusTopics.slice(0, 3).join(" • "),
-            tab: "practice",
-            unitId: u.id,
+    const version = `${cards.length}|${questions.length}|${summaries.length}|${exams.length}|${player}`;
+    if (!searchEngineRef.current || searchEngineRef.current.version !== version) {
+      const engine = new HebrewMiniSearch();
+      const docs: SearchDocument[] = [];
+
+      // 1) All 80 official Cell Course subchapters
+      for (const u of CELL_COURSE_UNIT_LIST) {
+        const uStat = unitMasteryMap.get(u.unitId);
+        const isWeakUnit = Boolean(uStat && uStat.answeredCount > 0 && uStat.mastery < 70);
+        for (const sc of Object.values(u.subchapters)) {
+          const isDone = player ? (subchapterDoneBy[sc.id] || []).includes(player) : false;
+          docs.push({
+            id: `sub-${sc.id}`,
+            title: `${sc.id} — ${sc.title}`,
+            tags: `תת-פרק יחידה ${u.unitId} ${u.title}`,
+            body: `${sc.keyPoints.join(" • ")} ${sc.examTip}`,
+            meta: {
+              category: "תת-פרק",
+              tab: "summaries",
+              unitId: u.unitId,
+              subchapterId: sc.id,
+              isDone,
+              isWeak: isWeakUnit,
+            } satisfies Partial<SearchHit>,
           });
         }
       }
+
+      // 2) All 59 Bagrut traps
+      for (const t of ALL_BAGRUT_TRAPS) {
+        docs.push({
+          id: t.id,
+          title: t.accurateRubric.slice(0, 95),
+          tags: `מוקש בגרות יחידה ${t.unitId} ${t.unitTitle}`,
+          body: `טעות נפוצה: ${t.commonMistake}. ניסוח מדויק: ${t.accurateRubric}`,
+          meta: {
+            category: "מוקש בגרות",
+            tab: "practice",
+            unitId: t.unitId,
+            isWeak: true,
+          } satisfies Partial<SearchHit>,
+        });
+      }
+
+      // 3) All 8 Bagrut comparison tables
+      for (const tb of EIGHT_BAGRUT_TABLES) {
+        const rowText = tb.rows.map(([criterion, a, b]) => `${criterion}: ${a} מול ${b}`).join(" • ");
+        docs.push({
+          id: `tbl-${tb.id}`,
+          title: tb.title,
+          tags: `טבלת השוואה ${tb.colA} ${tb.colB}`,
+          body: rowText,
+          meta: {
+            category: "טבלת השוואה",
+            tab: "summaries",
+          } satisfies Partial<SearchHit>,
+        });
+      }
+
+      // 4) All flashcards (fetched or seed fallback)
+      const cardList = cards.length > 0 ? cards : SEED_FLASHCARDS.map((c) => ({ ...c, known: false }));
+      for (const c of cardList) {
+        const uStat = unitMasteryMap.get(c.unitId);
+        const isWeakCard = c.known === false || Boolean(uStat && uStat.answeredCount > 0 && uStat.mastery < 70);
+        docs.push({
+          id: `fc-${c.id}`,
+          title: c.term,
+          tags: `כרטיסייה יחידה ${c.unitId} ${c.subchapterId || ""}`,
+          body: c.definition,
+          meta: {
+            category: "כרטיסייה",
+            tab: "practice",
+            unitId: c.unitId,
+            subchapterId: c.subchapterId,
+            isDone: Boolean(c.known),
+            isWeak: isWeakCard,
+          } satisfies Partial<SearchHit>,
+        });
+      }
+
+      // 5) Curriculum units
+      for (const u of CAMPUS_IL_UNITS) {
+        docs.push({
+          id: `u-${u.id}`,
+          title: `יחידה ${u.id}: ${u.title}`,
+          tags: `יחידה ${u.shortTitle}`,
+          body: u.focusTopics.join(" • "),
+          meta: { category: "יחידה", tab: "practice", unitId: u.id } satisfies Partial<SearchHit>,
+        });
+      }
+
+      // 6) Virtual Labs
       for (const l of LAB_ENTRIES) {
-        if (`${l.title} ${l.keywords}`.toLowerCase().includes(q)) {
-          hits.push({ id: `lab-${l.title}`, category: "מעבדה", title: l.title, subtitle: "מעבדה וירטואלית ואיורים", tab: "tutor" });
-        }
+        docs.push({
+          id: `lab-${l.title}`,
+          title: l.title,
+          tags: "מעבדה וירטואלית ואיורים",
+          body: l.keywords,
+          meta: { category: "מעבדה", tab: "tutor" } satisfies Partial<SearchHit>,
+        });
       }
+
+      // 7) Bagrut command words
       for (const c of COMMAND_WORDS) {
-        if (`${c.word} ${c.meaning} ${c.example}`.toLowerCase().includes(q)) {
-          hits.push({ id: `cmd-${c.word}`, category: "מדריך בגרות", title: `מילת הוראה: ${c.word}`, subtitle: c.meaning, tab: "practice" });
-        }
+        docs.push({
+          id: `cmd-${c.word}`,
+          title: `מילת הוראה: ${c.word}`,
+          tags: "מדריך בגרות פעלי הוראה",
+          body: `${c.meaning} • דוגמה: ${c.example}`,
+          meta: { category: "מדריך בגרות", tab: "practice" } satisfies Partial<SearchHit>,
+        });
       }
+
+      // 8) Uploaded summaries
       for (const s of summaries) {
-        if (`${s.title} ${s.originalFilename}`.toLowerCase().includes(q)) {
-          hits.push({ id: `sum-${s.id}`, category: "סיכום", title: s.title, subtitle: s.originalFilename, tab: "summaries" });
-        }
+        docs.push({
+          id: `sum-${s.id}`,
+          title: s.title,
+          tags: "סיכום קובץ",
+          body: s.originalFilename,
+          meta: { category: "סיכום", tab: "summaries" } satisfies Partial<SearchHit>,
+        });
       }
+
+      // 9) All 11+ bundled & imported Bagrut exams
       for (const e of exams) {
-        if (`${e.title} ${e.year}`.toLowerCase().includes(q)) {
-          hits.push({ id: `ex-${e.id}`, category: "בגרות", title: e.title, subtitle: `בחינת בגרות ${e.year}`, tab: "practice" });
-        }
+        docs.push({
+          id: `ex-${e.id}`,
+          title: e.title,
+          tags: `בגרות שאלון 043381 ${e.year}`,
+          body: `בחינת בגרות ${e.year} ${e.partsBreakdown || ""}`,
+          meta: { category: "בגרות", tab: "practice" } satisfies Partial<SearchHit>,
+        });
       }
+
+      // 10) Quiz questions
       for (const item of questions) {
-        if (`${item.question} ${item.explanation}`.toLowerCase().includes(q)) {
-          hits.push({
-            id: `q-${item.id}`,
+        docs.push({
+          id: `q-${item.id}`,
+          title: item.question.slice(0, 95),
+          tags: `שאלה יחידה ${item.unitId} ${item.subchapterId || ""}`,
+          body: `${item.question} ${item.explanation}`,
+          meta: {
             category: "שאלה",
-            title: item.question.slice(0, 95),
-            subtitle: `יחידה ${item.unitId} • ${item.explanation.slice(0, 70)}`,
             tab: "practice",
             unitId: item.unitId,
             subchapterId: item.subchapterId,
-          });
-        }
+          } satisfies Partial<SearchHit>,
+        });
       }
+
+      engine.addAll(docs);
+      searchEngineRef.current = { version, engine };
     }
 
-    const filtered = hits.filter((h) => {
-      if (filter === "bookmarks") return bookmarks.has(h.id);
-      if (filter === "done") return Boolean(h.isDone);
-      if (filter === "weak") return Boolean(h.isWeak);
-      return true;
-    });
-
-    return filtered.slice(0, 30);
-  }, [query, filter, cards, summaries, exams, questions, bookmarks, player, subchapterDoneBy, unitMasteryMap]);
+    const rawResults = searchEngineRef.current.engine.search(q, 80);
+    const hits: SearchHit[] = [];
+    for (const r of rawResults) {
+      const m = (r.doc.meta || {}) as Partial<SearchHit>;
+      const hit: SearchHit = {
+        id: r.doc.id,
+        category: m.category || "תת-פרק",
+        title: r.doc.title,
+        subtitle: r.snippet || r.doc.tags || "",
+        tab: m.tab || "summaries",
+        unitId: m.unitId,
+        subchapterId: m.subchapterId,
+        isDone: m.isDone,
+        isWeak: m.isWeak,
+        matchedTerms: r.matchedTerms,
+      };
+      if (filter === "bookmarks" && !bookmarks.has(hit.id)) continue;
+      if (filter === "done" && !hit.isDone) continue;
+      if (filter === "weak" && !hit.isWeak) continue;
+      hits.push(hit);
+      if (hits.length >= 30) break;
+    }
+    return hits;
+  }, [deferredQuery, filter, defaultBrowseHits, cards, questions, summaries, exams, bookmarks, player, subchapterDoneBy, unitMasteryMap]);
 
   useEffect(() => {
     setSelectedIdx(0);
-  }, [query, filter]);
+  }, [deferredQuery, filter]);
 
   if (!open) return null;
 
@@ -261,6 +430,8 @@ export default function QuickSearchModal({
       case "סיכום":
       case "תת-פרק":
         return BookOpenText;
+      case "טבלת השוואה":
+        return Table2;
       case "מוקש בגרות":
         return AlertTriangle;
       case "בגרות":
@@ -316,7 +487,7 @@ export default function QuickSearchModal({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={`חפש ב-80 תתי-פרקים, ${SEED_FLASHCARDS.length} כרטיסיות ו-59 מוקשי בגרות (Ctrl+K)...`}
+            placeholder={`חפש ב-80 סיכומים, 59 מוקשים, 11 בגרויות, 8 טבלאות ו-${SEED_FLASHCARDS.length} כרטיסיות (כולל סובלנות לשגיאות)...`}
             className="flex-1 bg-transparent text-sm font-medium outline-none placeholder:text-slate-400"
           />
           <kbd className="hidden rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 sm:inline dark:border-slate-700 dark:bg-slate-800">
@@ -333,21 +504,26 @@ export default function QuickSearchModal({
         </div>
 
         {/* Filter Chips */}
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-slate-50/70 px-4 py-2 dark:border-slate-800 dark:bg-slate-900/50">
-          {chips.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setFilter(c.id)}
-              className={`rounded-full px-3 py-1 text-[11px] font-extrabold transition cursor-pointer ${
-                filter === c.id
-                  ? "btn-brand"
-                  : "border border-slate-200 bg-white text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-              }`}
-            >
-              {c.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2 dark:border-slate-800 dark:bg-slate-900/50">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {chips.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => startFilterTransition(() => setFilter(c.id))}
+                className={`rounded-full px-3 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                  filter === c.id
+                    ? "btn-brand"
+                    : "border border-slate-200 bg-white text-slate-600 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-[10px] font-bold text-slate-400">
+            אינדקס חכם (MiniSearch) • סובלנות לטעויות הקלדה
+          </span>
         </div>
 
         <div className="max-h-[58vh] overflow-y-auto p-2">
@@ -370,14 +546,16 @@ export default function QuickSearchModal({
                     onJump(hit.tab, hit.unitId, hit.subchapterId);
                     onClose();
                   }}
-                  className={`flex w-full cursor-pointer items-start gap-3 rounded-xl px-3.5 py-2.5 text-right transition ${
+                  className={`cv-auto flex w-full cursor-pointer items-start gap-3 rounded-xl px-3.5 py-2.5 text-right transition ${
                     active ? "bg-brand-soft" : "hover:bg-slate-50 dark:hover:bg-slate-800/50"
                   }`}
                 >
                   <Icon className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-sm font-bold text-slate-900 dark:text-white">{hit.title}</span>
+                      <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                        <HighlightedText text={hit.title} terms={hit.matchedTerms} />
+                      </span>
                       <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                         {hit.category}
                       </span>
@@ -387,7 +565,9 @@ export default function QuickSearchModal({
                         </span>
                       )}
                     </div>
-                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">{hit.subtitle}</p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      <HighlightedText text={hit.subtitle} terms={hit.matchedTerms} />
+                    </p>
                   </div>
                   <button
                     type="button"

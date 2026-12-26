@@ -1,6 +1,16 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
+.cv-auto-lg {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
+}
+
 @theme inline {
   --font-sans: var(--font-heebo), var(--font-assistant), "Heebo", "Assistant", system-ui, sans-serif;
   --font-display: var(--font-assistant), var(--font-heebo), system-ui, sans-serif;

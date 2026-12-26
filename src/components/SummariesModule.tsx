@@ -3,7 +3,8 @@ import { aiFetch } from "@/lib/ai-client";
 import MiniMarkdown from "./MiniMarkdown";
 import { downloadAsWordDoc } from "@/lib/guyai-links";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import {
   FileText,
   Upload,
@@ -44,7 +45,11 @@ import { emitProgressChanged } from "@/lib/progress";
 import { PlayerStageEntry, SummaryItem } from "@/types/app";
 import BioText from "./BioText";
 import { useUiFeedback } from "./UiFeedback";
-import ComparisonTablesLibrary from "./ComparisonTablesLibrary";
+import { TabLoadingSkeleton } from "./TabSkeleton";
+
+const ComparisonTablesLibrary = dynamic(() => import("./ComparisonTablesLibrary"), {
+  loading: () => <TabLoadingSkeleton label="טוען 8 טבלאות השוואה בגרותיות..." />,
+});
 
 interface SummariesModuleProps {
   player: string;
@@ -72,11 +77,16 @@ export default function SummariesModule({
   onJumpToPractice,
 }: SummariesModuleProps) {
   const { toast, confirm } = useUiFeedback();
+  const [, startSubTabTransition] = useTransition();
   const initialPos = resolveInitialCellPosition(playerStage);
-  const [subTab, setSubTab] = useState<"campus_cell" | "comparisons" | "library" | "cheatsheet" | "generator" | "phrasing">("campus_cell");
+  const [subTab, setSubTabRaw] = useState<"campus_cell" | "comparisons" | "library" | "cheatsheet" | "generator" | "phrasing">("campus_cell");
+  const setSubTab = (next: "campus_cell" | "comparisons" | "library" | "cheatsheet" | "generator" | "phrasing") => {
+    startSubTabTransition(() => setSubTabRaw(next));
+  };
   const [cellUnitId, setCellUnitId] = useState<number>(initialPos.unitId);
   const [cellSubId, setCellSubId] = useState<string>(initialPos.subId);
   const [cellSearch, setCellSearch] = useState<string>("");
+  const deferredCellSearch = useDeferredValue(cellSearch);
   const [navExpanded, setNavExpanded] = useState<boolean>(false);
   const [markingDone, setMarkingDone] = useState<boolean>(false);
   const [markedDoneMap, setMarkedDoneMap] = useState<Record<string, boolean>>({});
@@ -177,7 +187,7 @@ export default function SummariesModule({
   );
 
   const cellSearchResults = useMemo(() => {
-    const q = cellSearch.trim().toLowerCase();
+    const q = deferredCellSearch.trim().toLowerCase();
     if (!q) return [];
     return allCellSubchapters
       .filter((sc) => {
@@ -191,7 +201,7 @@ export default function SummariesModule({
         );
       })
       .slice(0, 12);
-  }, [allCellSubchapters, cellSearch]);
+  }, [allCellSubchapters, deferredCellSearch]);
 
   const activeCellUnit = CELL_COURSE_UNITS[cellUnitId] || CELL_COURSE_UNIT_LIST[0];
   const activeUnitSubList = useMemo(
@@ -610,7 +620,7 @@ export default function SummariesModule({
                           key={u.unitId}
                           type="button"
                           onClick={() => selectCellUnit(u.unitId)}
-                          className={`relative flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-right text-xs font-bold transition cursor-pointer ${
+                          className={`cv-auto relative flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-right text-xs font-bold transition cursor-pointer ${
                             isActive
                               ? "btn-brand border-transparent shadow-xs"
                               : "border-slate-200 bg-slate-50/80 text-slate-700 hover:border-teal-400 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200"
@@ -657,7 +667,7 @@ export default function SummariesModule({
                             setCellSubId(sc.id);
                             setNavExpanded(false);
                           }}
-                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                          className={`cv-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
                             isSubActive
                               ? "border-teal-600 bg-teal-600 text-white shadow-xs"
                               : "border-slate-200 bg-white text-slate-700 hover:border-teal-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"

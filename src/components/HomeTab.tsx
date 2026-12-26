@@ -40,8 +40,7 @@ import { computeStudentProgress, emitProgressChanged } from "@/lib/progress";
 import { formatShortPlayerName } from "@/lib/curriculum";
 import { aiFetch } from "@/lib/ai-client";
 import { buildWeeklySlotIcsEvents, downloadScheduleIcs, printScheduleHtml } from "@/lib/ics-export";
-import DailyLogAndQuizModal from "./DailyLogAndQuizModal";
-import ConceptWebModal from "./ConceptWebModal";
+import dynamic from "next/dynamic";
 import HeroProgressAndTip from "./HeroProgressAndTip";
 import MyStudyPathModule from "./MyStudyPathModule";
 import PwaInstallBanner from "./PwaInstallBanner";
@@ -49,7 +48,15 @@ import ResumeSessionBanner from "./ResumeSessionBanner";
 import PredictedScoreCard from "./PredictedScoreCard";
 import StagePickerInput from "./StagePickerInput";
 import { useUiFeedback } from "./UiFeedback";
+import { ModalLoadingSkeleton } from "./TabSkeleton";
 import type { SavedSessionKind } from "@/lib/session-store";
+
+const DailyLogAndQuizModal = dynamic(() => import("./DailyLogAndQuizModal"), {
+  loading: () => <ModalLoadingSkeleton label="טוען בוחן יומי..." />,
+});
+const ConceptWebModal = dynamic(() => import("./ConceptWebModal"), {
+  loading: () => <ModalLoadingSkeleton label="טוען קורי הביולוגיה..." />,
+});
 
 interface HomeTabProps {
   data: BootstrapData;

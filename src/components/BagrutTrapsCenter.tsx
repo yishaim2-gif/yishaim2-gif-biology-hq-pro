@@ -1,19 +1,22 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState, useTransition } from "react";
 import { AlertTriangle, CheckCircle2, Eye, RotateCcw, Search, Zap } from "lucide-react";
 import { ALL_BAGRUT_TRAPS, type BagrutTrapCard } from "@/lib/bagrut-traps";
 import { CELL_COURSE_UNIT_LIST } from "@/lib/cell-course-data";
-import { dedupFetchJson, readCache } from "@/lib/client-cache";
+import { dedupFetchJson, invalidateCache, readCache } from "@/lib/client-cache";
+import { scheduleDebouncedCloudSave } from "@/lib/cloud-sync";
 
 interface BagrutTrapsCenterProps {
   player: string;
 }
 
 export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
+  const [, startFilterTransition] = useTransition();
   const [unitFilter, setUnitFilter] = useState<number>(0); // 0 = all
   const [onlyRemaining, setOnlyRemaining] = useState(false);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
   const [savingId, setSavingId] = useState<string>("");
 
@@ -50,13 +53,15 @@ export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
       else copy.delete(trapId);
       return copy;
     });
+    invalidateCache(`bagrut_v1:${player}`);
     try {
-      const res = await fetch("/api/bagrut", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "toggle_trap", playerName: player, trapId, done: nextDone }),
-      });
-      if (res.ok) {
+      const res = await scheduleDebouncedCloudSave(
+        `trap:${player}:${trapId}`,
+        "/api/bagrut",
+        { action: "toggle_trap", playerName: player, trapId, done: nextDone },
+        { delayMs: 800 }
+      );
+      if (res && res.ok) {
         const json = await res.json();
         if (Array.isArray(json.trapsDone)) setDoneIds(new Set(json.trapsDone));
       }
@@ -66,7 +71,7 @@ export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
   };
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return ALL_BAGRUT_TRAPS.filter((t) => {
       if (unitFilter > 0 && t.unitId !== unitFilter) return false;
       if (onlyRemaining && doneIds.has(t.id)) return false;
@@ -75,7 +80,7 @@ export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
       }
       return true;
     });
-  }, [unitFilter, onlyRemaining, doneIds, query]);
+  }, [unitFilter, onlyRemaining, doneIds, deferredQuery]);
 
   const startBlitz5 = () => {
     const pool = filtered.length >= 5 ? filtered : ALL_BAGRUT_TRAPS.filter((t) => !doneIds.has(t.id));
@@ -240,7 +245,10 @@ export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <select
             value={unitFilter}
-            onChange={(e) => setUnitFilter(Number(e.target.value))}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              startFilterTransition(() => setUnitFilter(v));
+            }}
             aria-label="סנן מוקשים לפי יחידה"
             className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-950"
           >
@@ -267,7 +275,10 @@ export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
             <input
               type="checkbox"
               checked={onlyRemaining}
-              onChange={(e) => setOnlyRemaining(e.target.checked)}
+              onChange={(e) => {
+                const c = e.target.checked;
+                startFilterTransition(() => setOnlyRemaining(c));
+              }}
               className="accent-emerald-600"
             />
             <span>רק שטרם הופנמו</span>
@@ -282,7 +293,7 @@ export default function BagrutTrapsCenter({ player }: BagrutTrapsCenterProps) {
           return (
             <article
               key={trap.id}
-              className={`flex flex-col justify-between rounded-2xl border p-4 shadow-xs transition ${
+              className={`cv-auto flex flex-col justify-between rounded-2xl border p-4 shadow-xs transition ${
                 isDone
                   ? "border-emerald-300/80 bg-emerald-50/40 dark:border-emerald-800/60 dark:bg-emerald-950/20"
                   : "border-slate-200 bg-white dark:border-white/10 dark:bg-[#111b2e]"

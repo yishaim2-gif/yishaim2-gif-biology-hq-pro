@@ -763,7 +763,7 @@ export default function ExamsModule({ player, aiConfigured }: { player: string; 
                   setQuickResult(null);
                   if (!splitScreen) setTab("view");
                 }}
-                className={`w-full rounded-2xl border p-3.5 text-right transition cursor-pointer ${
+                className={`cv-auto w-full rounded-2xl border p-3.5 text-right transition cursor-pointer ${
                   ex.id === selectedId
                     ? "border-brand bg-white shadow-md dark:bg-[#111b2e]"
                     : "border-white/70 bg-white/60 hover:border-brand hover:bg-white dark:border-white/10 dark:bg-[#111b2e]/70"

@@ -2,9 +2,9 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Award, Printer, Sparkles, Target, TrendingUp } from "lucide-react";
-import { computePredictedBagrutScore, printPersonalRevisionSheet } from "@/lib/bagrut-predictor";
-import { ALL_BAGRUT_TRAPS, type SimHistoryEntry } from "@/lib/bagrut-traps";
+import { computePredictedBagrutScore, type PredictedBagrutBreakdown } from "@/lib/bagrut-predictor";
 import { readCache, writeCache } from "@/lib/client-cache";
+import type { SimHistoryEntry } from "@/lib/bagrut-traps";
 import { isDueNow, type Sm2State } from "@/lib/sm2";
 
 interface PredictedScoreCardProps {
@@ -21,6 +21,8 @@ interface CachedBagrutRes {
   masteredTrapIds?: string[];
 }
 
+const TOTAL_TRAPS_COUNT = 59;
+
 export default function PredictedScoreCard({
   player,
   stageText,
@@ -29,76 +31,98 @@ export default function PredictedScoreCard({
   wrongBankCount,
   onStartAdaptiveMock,
 }: PredictedScoreCardProps) {
-  const [simHistory, setSimHistory] = useState<SimHistoryEntry[]>([]);
+  const snapshotKey = `predicted_snapshot_v1:${player}`;
+  const [snapshot, setSnapshot] = useState<PredictedBagrutBreakdown | null>(null);
   const [masteredTrapIds, setMasteredTrapIds] = useState<string[]>([]);
-  const [sm2MasteryPct, setSm2MasteryPct] = useState<number>(cellPercent);
   const [printing, setPrinting] = useState(false);
 
+  // Hydrate last saved atomic snapshot immediately (zero flicker)
+  useEffect(() => {
+    const saved = readCache<PredictedBagrutBreakdown>(snapshotKey);
+    if (saved && typeof saved.totalScore === "number") {
+      setSnapshot(saved);
+    }
+  }, [snapshotKey]);
+
+  // Fetch all inputs in parallel and commit ONE atomic predicted score update
   useEffect(() => {
     let active = true;
     const bagrutKey = `bagrut:${player}`;
-    const cached = readCache<CachedBagrutRes>(bagrutKey);
-    if (cached) {
-      if (Array.isArray(cached.simHistory)) setSimHistory(cached.simHistory);
-      if (Array.isArray(cached.masteredTrapIds)) setMasteredTrapIds(cached.masteredTrapIds);
-    }
 
-    void fetch(`/api/bagrut?player=${encodeURIComponent(player)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: CachedBagrutRes | null) => {
-        if (!active || !j) return;
-        writeCache(bagrutKey, j);
-        if (Array.isArray(j.simHistory)) setSimHistory(j.simHistory);
-        if (Array.isArray(j.masteredTrapIds)) setMasteredTrapIds(j.masteredTrapIds);
-      })
-      .catch(() => undefined);
+    void Promise.all([
+      fetch(`/api/bagrut?player=${encodeURIComponent(player)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => readCache<CachedBagrutRes>(bagrutKey)),
+      fetch(`/api/flashcards?player=${encodeURIComponent(player)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]).then(([bagrutRes, flashRes]) => {
+      if (!active) return;
+      const b = bagrutRes as CachedBagrutRes | null;
+      if (b) writeCache(bagrutKey, b);
+      const sims = Array.isArray(b?.simHistory) ? b.simHistory : [];
+      const traps = Array.isArray(b?.masteredTrapIds) ? b.masteredTrapIds : [];
+      setMasteredTrapIds(traps);
 
-    void fetch(`/api/flashcards?player=${encodeURIComponent(player)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { cards?: Array<{ known: boolean; sm2?: Sm2State }> } | null) => {
-        if (!active || !j || !Array.isArray(j.cards) || j.cards.length === 0) return;
-        const knownOrNotDue = j.cards.filter((c) => c.known || (c.sm2 && !isDueNow(c.sm2))).length;
-        setSm2MasteryPct(Math.round((knownOrNotDue / j.cards.length) * 100));
-      })
-      .catch(() => undefined);
+      let sm2Pct = cellPercent;
+      const f = flashRes as { cards?: Array<{ known: boolean; sm2?: Sm2State }> } | null;
+      if (f?.cards && f.cards.length > 0) {
+        const knownOrNotDue = f.cards.filter((c) => c.known || (c.sm2 && !isDueNow(c.sm2))).length;
+        sm2Pct = Math.round((knownOrNotDue / f.cards.length) * 100);
+      }
+
+      const nextPredicted = computePredictedBagrutScore({
+        cellPercent,
+        accuracyPct,
+        wrongBankCount,
+        simHistory: sims,
+        sm2MasteryPct: sm2Pct,
+        trapsMasteredCount: traps.length,
+        totalTrapsCount: TOTAL_TRAPS_COUNT,
+      });
+      setSnapshot(nextPredicted);
+      writeCache(snapshotKey, nextPredicted);
+    });
 
     return () => {
       active = false;
     };
-  }, [player]);
+  }, [player, cellPercent, accuracyPct, wrongBankCount, snapshotKey]);
 
   const predicted = useMemo(
     () =>
+      snapshot ||
       computePredictedBagrutScore({
         cellPercent,
         accuracyPct,
         wrongBankCount,
-        simHistory,
-        sm2MasteryPct,
-        trapsMasteredCount: masteredTrapIds.length,
-        totalTrapsCount: ALL_BAGRUT_TRAPS.length,
+        simHistory: [],
+        sm2MasteryPct: cellPercent,
+        trapsMasteredCount: 0,
+        totalTrapsCount: TOTAL_TRAPS_COUNT,
       }),
-    [cellPercent, accuracyPct, wrongBankCount, simHistory, sm2MasteryPct, masteredTrapIds.length]
+    [snapshot, cellPercent, accuracyPct, wrongBankCount]
   );
 
   const handlePrintSheet = async () => {
     setPrinting(true);
     try {
+      const [{ ALL_BAGRUT_TRAPS }, { printPersonalRevisionSheet }, wrongRes] = await Promise.all([
+        import("@/lib/bagrut-traps"),
+        import("@/lib/bagrut-predictor"),
+        fetch(`/api/questions?mode=wrong_bank&player=${encodeURIComponent(player)}&limit=20`).catch(() => null),
+      ]);
+
       let wrongQuestions: Array<{ unitId: number; question: string; explanation: string }> = [];
-      try {
-        const res = await fetch(`/api/questions?mode=wrong_bank&player=${encodeURIComponent(player)}&limit=20`);
-        if (res.ok) {
-          const json = await res.json();
-          if (Array.isArray(json.questions)) {
-            wrongQuestions = json.questions.map((q: { unitId: number; question: string; explanation: string }) => ({
-              unitId: q.unitId,
-              question: q.question,
-              explanation: q.explanation,
-            }));
-          }
+      if (wrongRes && wrongRes.ok) {
+        const json = await wrongRes.json();
+        if (Array.isArray(json.questions)) {
+          wrongQuestions = json.questions.map((q: { unitId: number; question: string; explanation: string }) => ({
+            unitId: q.unitId,
+            question: q.question,
+            explanation: q.explanation,
+          }));
         }
-      } catch {
-        // print without live wrong list if offline
       }
 
       let bookmarks: string[] = [];

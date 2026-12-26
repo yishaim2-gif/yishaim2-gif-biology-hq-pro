@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import {
   BrainCircuit,
   RotateCcw,
@@ -36,18 +37,36 @@ import ResumeSessionBanner from "./ResumeSessionBanner";
 import TrapText from "./TrapText";
 import BioText from "./BioText";
 import MiniMarkdown from "./MiniMarkdown";
-import FlashcardsModule from "./FlashcardsModule";
-import ExamsModule from "./ExamsModule";
-import OpenGraderModule from "./OpenGraderModule";
-import TrainingModule from "./TrainingModule";
 import OpenQuestionCard from "./OpenQuestionCard";
-import BagrutScoreSimulator from "./BagrutScoreSimulator";
-import BagrutSimulator from "./BagrutSimulator";
-import BagrutTrapsCenter from "./BagrutTrapsCenter";
 import WeakSpotRadar from "./WeakSpotRadar";
-import UnseenGraphsLab from "./UnseenGraphsLab";
 import GraphDecoderCard from "./GraphDecoderCard";
 import PuterConnectBanner from "./PuterConnectBanner";
+import { TabLoadingSkeleton } from "./TabSkeleton";
+
+const FlashcardsModule = dynamic(() => import("./FlashcardsModule"), {
+  loading: () => <TabLoadingSkeleton label="טוען כרטיסיות מושגים SM-2..." />,
+});
+const ExamsModule = dynamic(() => import("./ExamsModule"), {
+  loading: () => <TabLoadingSkeleton label="טוען מאגר בגרויות 2018–2026..." />,
+});
+const OpenGraderModule = dynamic(() => import("./OpenGraderModule"), {
+  loading: () => <TabLoadingSkeleton label="טוען בודק X-Ray לשאלות פתוחות..." />,
+});
+const TrainingModule = dynamic(() => import("./TrainingModule"), {
+  loading: () => <TabLoadingSkeleton label="טוען מפצח ניסויים ומחקר..." />,
+});
+const BagrutScoreSimulator = dynamic(() => import("./BagrutScoreSimulator"), {
+  loading: () => <TabLoadingSkeleton label="טוען מחשבון שקלול בגרות..." />,
+});
+const BagrutSimulator = dynamic(() => import("./BagrutSimulator"), {
+  loading: () => <TabLoadingSkeleton label="טוען סימולטור בגרות 043381..." />,
+});
+const BagrutTrapsCenter = dynamic(() => import("./BagrutTrapsCenter"), {
+  loading: () => <TabLoadingSkeleton label="טוען מרכז 59 מוקשי הבגרות..." />,
+});
+const UnseenGraphsLab = dynamic(() => import("./UnseenGraphsLab"), {
+  loading: () => <TabLoadingSkeleton label="טוען מעבדת 6 אנסינים וגרפים..." />,
+});
 
 export interface PracticeLaunchConfig {
   section?: "hub" | "smart" | "wrong_flash" | "bagrut" | "mocks";
@@ -94,9 +113,26 @@ export default function PracticeHub({
   onDataChanged,
   onGoToChat,
 }: PracticeHubProps) {
-  const [section, setSection] = useState<"hub" | "smart" | "wrong_flash" | "bagrut" | "mocks">("hub");
-  const [bagrutSub, setBagrutSub] = useState<"simulator" | "traps" | "unseen_lab" | "exams" | "open" | "research">("simulator");
-  const [wrongSub, setWrongSub] = useState<"wrong" | "flashcards">("wrong");
+  const [, startNavTransition] = useTransition();
+  const [section, setSectionRaw] = useState<"hub" | "smart" | "wrong_flash" | "bagrut" | "mocks">("hub");
+  const [bagrutSub, setBagrutSubRaw] = useState<"simulator" | "traps" | "unseen_lab" | "exams" | "open" | "research">("simulator");
+  const [wrongSub, setWrongSubRaw] = useState<"wrong" | "flashcards">("wrong");
+
+  const setSection = useCallback(
+    (next: "hub" | "smart" | "wrong_flash" | "bagrut" | "mocks") => {
+      startNavTransition(() => setSectionRaw(next));
+    },
+    []
+  );
+  const setBagrutSub = useCallback(
+    (next: "simulator" | "traps" | "unseen_lab" | "exams" | "open" | "research") => {
+      startNavTransition(() => setBagrutSubRaw(next));
+    },
+    []
+  );
+  const setWrongSub = useCallback((next: "wrong" | "flashcards") => {
+    startNavTransition(() => setWrongSubRaw(next));
+  }, []);
 
   // Smart Practice filters (initialized from the student's permanently saved stage)
   const [filterUnit, setFilterUnit] = useState<number>(data.playerStage?.unitId || 4);
@@ -234,7 +270,7 @@ export default function PracticeHub({
         setSection("smart");
       }
     },
-    [player]
+    [player, setBagrutSub, setSection, setWrongSub]
   );
 
   const startQuizRun = useCallback(
@@ -298,7 +334,7 @@ export default function PracticeHub({
         setLoadingQuiz(false);
       }
     },
-    [player, summaryOnly, data.units]
+    [player, summaryOnly, data.units, setSection]
   );
 
   useEffect(() => {
@@ -338,7 +374,7 @@ export default function PracticeHub({
       }
     }
     onClearLaunch();
-  }, [launchConfig, onClearLaunch, startQuizRun, handleResumeSavedSession]);
+  }, [launchConfig, onClearLaunch, startQuizRun, handleResumeSavedSession, setBagrutSub, setSection, setWrongSub]);
 
   const currentQ = running ? questions[idx] : undefined;
 

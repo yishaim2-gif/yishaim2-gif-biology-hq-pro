@@ -15,6 +15,7 @@ import {
 } from "@/lib/sm2";
 import MiniGuideBanner from "./MiniGuideBanner";
 import { loadSession, saveSession } from "@/lib/session-store";
+import { scheduleDebouncedCloudSave } from "@/lib/cloud-sync";
 
 interface SavedFlashcardSession {
   courseId: CourseId;
@@ -225,11 +226,12 @@ export default function FlashcardsModule({
     setCards((prev) =>
       prev.map((c) => (c.id === current.id ? { ...c, known: isKnown, seen: true, sm2: nextSm2 } : c))
     );
-    void fetch("/api/flashcards", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "rate_sm2", playerName: player, cardId: current.id, rating }),
-    });
+    void scheduleDebouncedCloudSave(
+      `sm2:${player}:${current.id}`,
+      "/api/flashcards",
+      { action: "rate_sm2", playerName: player, cardId: current.id, rating },
+      { delayMs: 800 }
+    );
     setFlipped(false);
     setTimeout(() => setIdx((i) => Math.min(i + 1, order.length)), 120);
   };
