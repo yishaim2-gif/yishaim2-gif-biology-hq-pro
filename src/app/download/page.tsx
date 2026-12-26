@@ -2,9 +2,28 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Download, Lock, Loader2, ArrowRight, CheckCircle2, AlertTriangle } from "lucide-react";
+import {
+  Download,
+  Lock,
+  Loader2,
+  ArrowRight,
+  CheckCircle2,
+  AlertTriangle,
+  Monitor,
+  Globe,
+  Sparkles,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
+
+const LATEST_EXE_URL =
+  "https://github.com/yishaim2-gif/yishaim2-gif-biology-hq-pro/releases/latest/download/Biology-HQ-Setup.exe";
+const LATEST_RELEASE_URL =
+  "https://github.com/yishaim2-gif/yishaim2-gif-biology-hq-pro/releases/latest";
 
 export default function DownloadProjectPage() {
+  const [adminOpen, setAdminOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -28,7 +47,7 @@ export default function DownloadProjectPage() {
     };
   }, [blobUrl]);
 
-  const handleDownload = async (e: React.FormEvent) => {
+  const handleDownloadZip = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setLoading(true);
@@ -44,7 +63,7 @@ export default function DownloadProjectPage() {
 
       if (!token) {
         if (!password.trim()) {
-          setError("יש להזין את סיסמת מנהל המגמה כדי להוריד את חבילת הפרויקט.");
+          setError("יש להזין את סיסמת מנהל המגמה כדי להוריד את חבילת קוד המקור.");
           setLoading(false);
           setStatusText("");
           return;
@@ -67,7 +86,7 @@ export default function DownloadProjectPage() {
         } catch {}
       }
 
-      const base = `/api/download-project?name=biology-hq-pro-v3.2&token=${encodeURIComponent(token)}`;
+      const base = `/api/download-project?name=biology-hq-pro-v3.7&token=${encodeURIComponent(token)}`;
       setStatusText("מכין את חבילת הפרויקט...");
       const metaRes = await fetch(`${base}&meta=1`, { headers: { "x-admin-token": token } });
       if (metaRes.status === 401) {
@@ -81,7 +100,7 @@ export default function DownloadProjectPage() {
       }
       if (!metaRes.ok) {
         const j = await metaRes.json().catch(() => ({}));
-        throw new Error(j.error || `שגיאת שרת (${metaRes.status}).`);
+        throw new Error(j.error || "לא ניתן להוריד כרגע את חבילת הקוד.");
       }
 
       const meta: { filename: string; totalBytes: number; chunkSize: number; totalChunks: number } =
@@ -106,7 +125,7 @@ export default function DownloadProjectPage() {
 
       const a = document.createElement("a");
       a.href = nextBlobUrl;
-      a.download = meta.filename || "biology-hq-pro-v3.2.zip";
+      a.download = meta.filename || "biology-hq-pro-v3.7.zip";
       a.style.display = "none";
       document.body.appendChild(a);
       a.click();
@@ -120,93 +139,155 @@ export default function DownloadProjectPage() {
     }
   };
 
+  const steps = [
+    {
+      num: "1",
+      title: "לחץ על ״הורד למחשב Windows״",
+      desc: "הקובץ Biology-HQ-Setup.exe יירד תוך כמה שניות לתיקיית ההורדות שלך.",
+    },
+    {
+      num: "2",
+      title: "פתח את הקובץ שהורדת",
+      desc: "לחץ עליו פעמיים — ההתקנה קצרה ואוטומטית. אם Windows מציג אזהרה כחולה, לחץ ״מידע נוסף״ ← ״הפעל בכל זאת״.",
+    },
+    {
+      num: "3",
+      title: "בחר את השם שלך — ותתחיל ללמוד!",
+      desc: "בחר את השם שלך, הקלד את השלב שבו עצרת בקמפוס IL, וכל ההתקדמות והדפדפן הפנימי יישמרו אצלך לתמיד.",
+    },
+  ];
+
   return (
     <main
       dir="rtl"
-      className="flex min-h-screen items-center justify-center bg-slate-50 p-6 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
+      className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
     >
-      <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-xl dark:border-slate-800 dark:bg-[#111b2e]">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-600 text-2xl text-white shadow-md">
-          📦
-        </div>
-        <h1 className="mt-4 text-2xl font-black">הורדת מפקדת הביולוגיה PRO v3.2</h1>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          חבילת ZIP מלאה ונקייה (9.28 MB, ללא מפתחות סודיים, כולל <code>start.bat</code>, 9 הבגרויות, 4 הקורסים ו-<code>desktop/</code>).
-        </p>
-
-        {inIframe && (
-          <div className="mt-4 flex items-start gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-right text-xs font-bold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>
-              שים לב: אתה צופה בדף בתוך חלונית התצוגה המקדימה (iframe) שלפעמים חוסמת שמירת קבצים. כדי שההורדה תרד למחשב, לחץ קודם על סמל <strong>פתיחה בטאב חדש (↗)</strong> בפינה העליונה של החלונית!
-            </span>
+      <div className="mx-auto w-full max-w-2xl space-y-6">
+        <div className="rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-xl dark:border-slate-800 dark:bg-[#111b2e]">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-600 text-white shadow-lg">
+            <Monitor className="h-8 w-8" />
           </div>
-        )}
+          <span className="mt-4 inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-3 py-1 text-xs font-extrabold text-teal-800 dark:text-teal-300">
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>התקנה פשוטה ב-3 שלבים • גרסה 3.7.0</span>
+          </span>
+          <h1 className="mt-3 text-2xl font-black sm:text-3xl">הורדת מפקדת הביולוגיה PRO למחשב</h1>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            הגרסה למחשב (Windows) כוללת <strong>דפדפן קמפוס IL מובנה</strong> ליד מורה ה-AI — לחיצה אחת וה-AI רואה את השאלה שעל המסך ועוזר מיד!
+          </p>
 
-        <form onSubmit={handleDownload} className="mt-5 space-y-3 text-right">
-          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
-            <Lock className="h-3.5 w-3.5 text-teal-600" />
-            <span>סיסמת מנהל (אם כבר התחברת במנהל האתר, אפשר ללחוץ מיד על הורדה)</span>
-          </label>
-          <input
-            type="password"
-            dir="ltr"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="סיסמת מנהל..."
-            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
-          />
-
-          {error && (
-            <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
-              {error}
+          {inIframe && (
+            <div className="mt-4 flex items-start gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-right text-xs font-bold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                שים לב: אם ההורדה נחסמת בתוך חלונית תצוגה מקדימה, פתח את הדף בטאב חדש ולחץ שוב על כפתור ההורדה.
+              </span>
             </div>
           )}
 
-          {loading && progress > 0 && (
-            <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-              <div className="h-full bg-teal-600 transition-all" style={{ width: `${progress}%` }} />
-            </div>
-          )}
+          {/* Primary Windows EXE download button */}
+          <div className="mt-6 flex flex-col items-center gap-2.5 sm:flex-row sm:justify-center">
+            <a
+              href={LATEST_EXE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-teal-600 px-7 py-4 text-base font-black text-white shadow-lg transition hover:bg-teal-700 sm:w-auto"
+            >
+              <Download className="h-5 w-5" />
+              <span>הורד למחשב Windows</span>
+            </a>
+            <a
+              href={LATEST_RELEASE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-slate-300 bg-white px-5 py-4 text-xs font-extrabold text-slate-700 hover:border-teal-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 sm:w-auto"
+            >
+              <ExternalLink className="h-4 w-4" />
+              <span>דף הגרסה האחרונה</span>
+            </a>
+          </div>
 
+          {/* 3 crystal-clear numbered steps */}
+          <div className="mt-8 grid gap-3 text-right sm:grid-cols-3">
+            {steps.map((s) => (
+              <div
+                key={s.num}
+                className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-900/60"
+              >
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-600 text-sm font-black text-white">
+                  {s.num}
+                </div>
+                <h2 className="mt-2.5 text-sm font-black text-slate-900 dark:text-white">{s.title}</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">{s.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-xs font-bold text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5">
+              <Globe className="h-4 w-4 text-teal-600" />
+              עדכוני חומר ומבחנים מגיעים אוטומטית מהענן!
+            </span>
+            <Link href="/" className="inline-flex items-center gap-1 font-extrabold text-teal-700 hover:underline dark:text-teal-300">
+              <ArrowRight className="h-3.5 w-3.5" />
+              <span>חזרה לאתר</span>
+            </Link>
+          </div>
+        </div>
+
+        {/* Collapsible Admin-only Source ZIP download */}
+        <div className="rounded-2xl border border-slate-200 bg-white/90 shadow-xs dark:border-slate-800 dark:bg-[#111b2e]">
           <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-teal-600 px-6 py-4 text-base font-black text-white shadow-lg transition hover:bg-teal-700 disabled:opacity-60 cursor-pointer"
+            type="button"
+            onClick={() => setAdminOpen((v) => !v)}
+            className="flex w-full items-center justify-between px-5 py-3.5 text-xs font-extrabold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white cursor-pointer"
           >
-            {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Download className="h-5 w-5" />}
-            <span>{statusText || "הורד עכשיו: biology-hq-pro-v3.2.zip"}</span>
+            <span className="inline-flex items-center gap-1.5">
+              <Lock className="h-3.5 w-3.5 text-slate-400" />
+              <span>הורדת קוד מקור (למנהל בלבד)</span>
+            </span>
+            {adminOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
 
-          {blobUrl && (
-            <div className="space-y-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-center text-xs dark:border-emerald-800 dark:bg-emerald-950/40">
-              <div className="flex items-center justify-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="h-4 w-4" />
-                <span>הקובץ המלא מוכן ({sizeMb} MB)!</span>
-              </div>
-              <a
-                href={blobUrl}
-                download="biology-hq-pro-v3.2.zip"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 font-extrabold text-white shadow-sm hover:bg-emerald-700"
+          {adminOpen && (
+            <form onSubmit={handleDownloadZip} className="space-y-3 border-t border-slate-100 p-5 text-right dark:border-slate-800">
+              <input
+                type="password"
+                dir="ltr"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="סיסמת מנהל..."
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+              />
+              {error && (
+                <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+                  {error}
+                </div>
+              )}
+              {loading && progress > 0 && (
+                <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                  <div className="h-full bg-teal-600 transition-all" style={{ width: `${progress}%` }} />
+                </div>
+              )}
+              <button
+                type="submit"
+                disabled={loading}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-xs font-black text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
               >
-                <Download className="h-4 w-4" />
-                <span>שמור biology-hq-pro-v3.2.zip למחשב</span>
-              </a>
-            </div>
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                <span>{statusText || "הורד קוד מקור (ZIP)"}</span>
+              </button>
+              {blobUrl && (
+                <div className="flex items-center justify-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4" />
+                  <a href={blobUrl} download="biology-hq-pro-v3.7.zip" className="underline">
+                    הקובץ מוכן ({sizeMb} MB) — לחץ לשמירה
+                  </a>
+                </div>
+              )}
+            </form>
           )}
-        </form>
-
-        <div className="mt-4 text-xs text-slate-500 dark:text-slate-400">
-          להפעלה ב-Windows: חלץ את התיקייה ולחץ לחיצה כפולה על <code>start.bat</code>.
         </div>
-
-        <Link
-          href="/"
-          className="mt-5 inline-flex items-center gap-1 text-xs font-extrabold text-teal-700 hover:underline dark:text-teal-300"
-        >
-          <ArrowRight className="h-3.5 w-3.5" />
-          <span>חזרה לאתר המלא (מפקדת הביולוגיה PRO v3.2)</span>
-        </Link>
       </div>
     </main>
   );

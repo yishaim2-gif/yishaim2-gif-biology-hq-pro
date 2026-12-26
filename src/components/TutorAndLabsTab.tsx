@@ -2,13 +2,16 @@
 
 import React, { useState, useTransition } from "react";
 import dynamic from "next/dynamic";
-import { MessageSquareCode, FlaskConical, Columns2 } from "lucide-react";
+import { MessageSquareCode, FlaskConical, Columns2, Globe } from "lucide-react";
 import { TabLoadingSkeleton } from "./TabSkeleton";
 import type { CurriculumUnit } from "@/lib/curriculum";
 import type { PlayerStageEntry } from "@/types/app";
 
 const TutorModule = dynamic(() => import("./TutorModule"), {
   loading: () => <TabLoadingSkeleton label="טוען מורה AI..." />,
+});
+const CampusIlAiWorkspace = dynamic(() => import("./CampusIlAiWorkspace"), {
+  loading: () => <TabLoadingSkeleton label="טוען דפדפן קמפוס IL + מורה AI..." />,
 });
 const VirtualLabsModule = dynamic(() => import("./VirtualLabsModule"), {
   loading: () => <TabLoadingSkeleton label="טוען מעבדות וירטואליות..." />,
@@ -39,7 +42,7 @@ export default function TutorAndLabsTab({
   playerStage,
   onJumpToContent,
 }: TutorAndLabsTabProps) {
-  const [view, setView] = useState<"tutor" | "labs" | "lab043386" | "split">("tutor");
+  const [view, setView] = useState<"tutor" | "campus" | "labs" | "lab043386" | "split">("tutor");
   const [, startTransition] = useTransition();
 
   return (
@@ -56,7 +59,20 @@ export default function TutorAndLabsTab({
             }`}
           >
             <MessageSquareCode className="h-4 w-4" />
-            <span>עוזר AI מצטט (RAG + אסטרטגיה)</span>
+            <span>עוזר AI (מבוסס סיכומים)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => startTransition(() => setView("campus"))}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
+              view === "campus"
+                ? "bg-indigo-600 text-white"
+                : "text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+            }`}
+          >
+            <Globe className="h-4 w-4" />
+            <span>קמפוס IL + AI שרואה מסך</span>
           </button>
 
           {labsEnabled && (
@@ -98,13 +114,23 @@ export default function TutorAndLabsTab({
             }`}
           >
             <Columns2 className="h-4 w-4" />
-            <span>מסך מפוצל (סיכום/גרף לצד מורה AI)</span>
+            <span>מסך מפוצל (בגרות/סיכום לצד AI)</span>
           </button>
         </div>
       </div>
 
       {view === "tutor" && (
         <TutorModule
+          aiConfigured={aiConfigured}
+          onQuestionSaved={onQuestionSaved}
+          player={player}
+          units={units}
+          playerStage={playerStage}
+          onJumpToContent={onJumpToContent}
+        />
+      )}
+      {view === "campus" && (
+        <CampusIlAiWorkspace
           aiConfigured={aiConfigured}
           onQuestionSaved={onQuestionSaved}
           player={player}

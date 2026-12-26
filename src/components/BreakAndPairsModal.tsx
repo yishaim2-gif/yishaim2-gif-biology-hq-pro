@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, Flame, Layers, RotateCcw, Sparkles, X, Zap } from "lucide-react";
 import { SEED_FLASHCARDS } from "@/lib/seed-flashcards";
 import { ALL_BAGRUT_TRAPS } from "@/lib/bagrut-traps";
+import { getBreakDoneMessage } from "@/lib/easter-eggs";
 
 interface ConfusingPair {
   id: string;
@@ -73,10 +74,11 @@ interface BreakAndPairsModalProps {
   mode: "break" | "pairs" | null;
   onClose: () => void;
   playerUnitId?: number;
+  player?: string;
 }
 
-/** Focused modal hosting (1) 3-min Yeshiva Break Mode (3 FSRS cards + 1 trap) and (2) 30-sec Confusing Pairs duel. */
-export default function BreakAndPairsModal({ mode, onClose, playerUnitId = 5 }: BreakAndPairsModalProps) {
+/** Focused modal hosting (1) 3-min Yeshiva Break Mode (3 smart cards + 1 trap) and (2) 30-sec Confusing Pairs duel. */
+export default function BreakAndPairsModal({ mode, onClose, playerUnitId = 5, player = "" }: BreakAndPairsModalProps) {
   const [step, setStep] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [trapRevealed, setTrapRevealed] = useState(false);
@@ -275,7 +277,7 @@ export default function BreakAndPairsModal({ mode, onClose, playerUnitId = 5 }: 
                 )}
                 <div className="flex items-center justify-between pt-2">
                   <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    <Sparkles className="h-3.5 w-3.5" /> יפה! סשן 3 דקות הושלם
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" /> {getBreakDoneMessage(player)}
                   </span>
                   <button
                     type="button"

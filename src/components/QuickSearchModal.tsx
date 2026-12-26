@@ -21,6 +21,7 @@ import { SEED_FLASHCARDS } from "@/lib/seed-flashcards";
 import { COMMAND_WORDS } from "@/lib/bagrut-guide";
 import { EIGHT_BAGRUT_TABLES } from "@/lib/comparison-tables-data";
 import { getHighlightParts, HebrewMiniSearch, type SearchDocument } from "@/lib/search-index";
+import { matchSecretSearchCards } from "@/lib/easter-eggs";
 import { NavTab, QuizQuestion, SummaryItem, UnitStatus } from "@/types/app";
 
 interface QuickSearchModalProps {
@@ -539,6 +540,23 @@ export default function QuickSearchModal({
         </div>
 
         <div className="max-h-[58vh] overflow-y-auto p-2">
+          {(() => {
+            const secretCards = matchSecretSearchCards(deferredQuery);
+            if (secretCards.length === 0) return null;
+            return (
+              <div className="mb-2 space-y-1.5">
+                {secretCards.map((sc) => (
+                  <div
+                    key={sc.id}
+                    className="rounded-xl border border-amber-300/80 bg-amber-50/90 px-3.5 py-2.5 text-right dark:border-amber-700/60 dark:bg-amber-950/35"
+                  >
+                    <div className="text-xs font-black text-amber-900 dark:text-amber-200">{sc.title}</div>
+                    <p className="mt-0.5 text-[11.5px] font-medium text-amber-800 dark:text-amber-100">{sc.subtitle}</p>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
           {results.length === 0 ? (
             <p className="py-10 text-center text-xs text-slate-500">
               {filter === "bookmarks"

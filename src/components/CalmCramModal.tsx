@@ -54,7 +54,7 @@ export default function CalmCramModal({ open, player, onClose }: CalmCramModalPr
           <h1 className="text-base font-black text-teal-800 dark:text-teal-300">
             מצב רגוע — 24 שעות לפני בגרות
           </h1>
-          <p className="text-[11px] text-slate-500">ללא טיימרים וללא לחץ: נוסחאות, 8 טבלאות השוואה ומוקשים אישיים בלבד.</p>
+          <p className="text-[11px] text-slate-500">ללא טיימרים וללא לחץ: נוסחאות, 8 טבלאות השוואה ומוקשים אישיים בלבד. זכור: לחץ מוגזם גורם לדנטורציה למצב הרוח — אתה יודע את החומר!</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">

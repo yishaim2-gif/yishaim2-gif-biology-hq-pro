@@ -29,10 +29,13 @@ import {
   Compass,
   MapPin,
   LogOut,
+  Download,
 } from "lucide-react";
 import { BootstrapData, LiveRoom, NavTab, PlayerStageEntry } from "@/types/app";
 import { getAiEngine, hasPersonalApiKey, isPuterSignedIn } from "@/lib/ai-client";
-import { isEffectsMuted, setEffectsMuted } from "@/lib/confetti";
+import { isEffectsMuted, launchSubtleConfetti, setEffectsMuted } from "@/lib/confetti";
+import { getWelcomeEasterEgg, isDavidLalu } from "@/lib/easter-eggs";
+import { checkAndRunAppUpdate, refreshWebAppSafely } from "@/lib/app-updater";
 import GroupLoginScreen, { LoginStageSelection } from "./GroupLoginScreen";
 import HomeTab from "./HomeTab";
 import HeaderDateBadge from "./HeaderDateBadge";
@@ -281,7 +284,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_6_6") !== "1") {
+      if (localStorage.getItem("biohq_seen_3_7_0") !== "1") {
         setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
@@ -505,7 +508,51 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     try {
       localStorage.setItem("biohq_theme", next ? "dark" : "light");
     } catch {}
+    if (next) {
+      toast(
+        isDavidLalu(player)
+          ? "דוד לאלו עבר למצב חוקר לילי 🧬"
+          : "עברת לתגובת חושך (אבל המוח עדיין פעיל) 🌙",
+        "info"
+      );
+    } else {
+      toast("ברוך הבא לשלב האור ☀️ — זמן לייצר ATP", "info");
+    }
   };
+
+  // Konami code Easter egg (↑ ↑ ↓ ↓ ← → ← → b a)
+  useEffect(() => {
+    const seq = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
+    let pos = 0;
+    const onKonami = (e: KeyboardEvent) => {
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (k === seq[pos]) {
+        pos += 1;
+        if (pos === seq.length) {
+          pos = 0;
+          launchSubtleConfetti();
+          toast("קוד סודי הופעל! שיא ATP לכל החדר 🧬⚡", "success");
+        }
+      } else {
+        pos = k === seq[0] ? 1 : 0;
+      }
+    };
+    window.addEventListener("keydown", onKonami);
+    return () => window.removeEventListener("keydown", onKonami);
+  }, [toast]);
+
+  // Welcome Easter egg (including David Lalu Gefilte line, late night, Friday G0)
+  const welcomeEggShownForRef = useRef<string>("");
+  useEffect(() => {
+    if (!loggedIn || !player) return;
+    if (welcomeEggShownForRef.current === player) return;
+    welcomeEggShownForRef.current = player;
+    const msg = getWelcomeEasterEgg(player);
+    if (msg) {
+      const t = window.setTimeout(() => toast(msg, "info"), 1100);
+      return () => window.clearTimeout(t);
+    }
+  }, [loggedIn, player, toast]);
 
   const changeFontScale = (next: "sm" | "md" | "lg" | "xl") => {
     setFontScale(next);
@@ -534,6 +581,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   const completeSwitchPlayer = async (name: string, promptSetupIfMissing: boolean) => {
     setPlayer(name);
+    welcomeEggShownForRef.current = "";
     try {
       localStorage.setItem("biohq_player", name);
     } catch {}
@@ -788,16 +836,35 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       {!zenMode && (
         <aside className="no-print sticky top-3 m-3 hidden h-[calc(100vh-1.5rem)] w-[272px] shrink-0 flex-col overflow-hidden rounded-[1.75rem] border border-white/70 bg-white/90 shadow-md backdrop-blur-xl lg:flex dark:border-white/10 dark:bg-[#111b2e]/95">
           <div className="flex items-center gap-3 border-b border-slate-200/80 px-4 py-4 dark:border-white/10">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl btn-brand shadow-xs">
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  const k = "biohq_dna_clicks";
+                  const n = Number(sessionStorage.getItem(k) || "0") + 1;
+                  sessionStorage.setItem(k, String(n));
+                  if (n >= 7) {
+                    sessionStorage.setItem(k, "0");
+                    launchSubtleConfetti();
+                    toast("התא עבר מיטוזה! הכפיל את המוטיבציה, לא את החומר לבגרות 🧬", "success");
+                  }
+                } catch {}
+              }}
+              aria-label="לוגו DNA"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl btn-brand shadow-xs transition active:scale-95 cursor-pointer"
+            >
               <Dna className="h-5 w-5" />
-            </div>
+            </button>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[15px] leading-tight font-black tracking-tight">{sc.title}</span>
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
-                  title="מה חדש ב-v3.6.6 וקיצורי מקלדת (?)"
+                  onDoubleClick={() => {
+                    toast("נבנה באהבה, קפאין ורצון עז לעבור את 043381 בשלום ☕🧬", "info");
+                  }}
+                  title="מה חדש ב-v3.7.0 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -1127,6 +1194,28 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         <span>שתף לחברים (WhatsApp)</span>
                         <Share2 className="h-3.5 w-3.5" />
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setProfileMenuOpen(false);
+                          const res = await checkAndRunAppUpdate();
+                          toast(res.messageHe, res.ok ? "info" : "error");
+                          if (res.mode === "web-reload") {
+                            setTimeout(() => void refreshWebAppSafely(false), 600);
+                          } else if (res.mode === "electron-fallback" && res.fallbackUrl) {
+                            if (window.bioDesktop?.openExternalUpdate) {
+                              void window.bioDesktop.openExternalUpdate(res.fallbackUrl);
+                            } else {
+                              window.open(res.fallbackUrl, "_blank", "noopener,noreferrer");
+                            }
+                          }
+                        }}
+                        className="flex w-full items-center justify-between rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-1.5 text-xs font-extrabold text-teal-800 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/35 dark:text-teal-200 cursor-pointer"
+                      >
+                        <span>בדוק ועדכן גרסה</span>
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
                     </div>
 
                     {/* Explicit Safe User Switch */}
@@ -1170,14 +1259,24 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               <button
                 type="button"
                 onClick={() => {
+                  try {
+                    const k = "biohq_sync_clicks";
+                    const n = Number(sessionStorage.getItem(k) || "0") + 1;
+                    sessionStorage.setItem(k, String(n));
+                    if (n >= 5) {
+                      sessionStorage.setItem(k, "0");
+                      toast("כל המיטוכונדריות מסונכרנות בענן ✓ 🔋", "success");
+                      return;
+                    }
+                  } catch {}
                   if (isOffline) void fetchBootstrap(player);
                   else {
                     toast(
                       effectiveData.storageMode === "supabase"
                         ? lastSyncedAt
-                          ? `מסונכרן לענן • ${lastSyncedAt}`
-                          : "מסונכרן לענן"
-                        : "שמור מקומית במכשיר",
+                          ? `הכל שמור בענן • ${lastSyncedAt}`
+                          : "הכל שמור בענן"
+                        : "שמור אצלך במכשיר",
                       "info"
                     );
                   }
@@ -1421,7 +1520,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           onClose={() => {
             setWhatsNew349Open(false);
             try {
-              localStorage.setItem("biohq_seen_3_6_6", "1");
+              localStorage.setItem("biohq_seen_3_7_0", "1");
             } catch {
               // ignore
             }

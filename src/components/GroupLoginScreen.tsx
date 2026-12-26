@@ -224,7 +224,7 @@ export default function GroupLoginScreen({
               className="w-full rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-xl font-black tracking-[0.4em] focus:border-brand focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900"
             />
             <p className="text-center text-[11px] text-slate-400">
-              נשמר במכשיר שלך – לא תצטרך להזין שוב!
+              נשמר במכשיר שלך – לא תצטרך להזין שוב! שכחת את הקוד? בקש מישי (מנהל המגמה).
             </p>
           </div>
         )}

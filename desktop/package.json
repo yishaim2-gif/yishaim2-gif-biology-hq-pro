@@ -1,11 +1,14 @@
 {
   "name": "biology-hq-desktop",
-  "version": "3.6.6",
+  "version": "3.7.0",
   "description": "מפקדת הביולוגיה PRO - אפליקציית שולחן עבודה ל-Windows",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
   },
   "devDependencies": {
     "electron": "^35.0.0",
@@ -18,6 +21,13 @@
     "directories": {
       "output": "dist"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "yishaim2-gif",
+        "repo": "yishaim2-gif-biology-hq-pro"
+      }
+    ],
     "files": [
       "main.js",
       "preload.js",

@@ -399,7 +399,7 @@ export function ChangelogAndHelpModal({
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 dark:text-white">
             <Sparkles className="h-5 w-5 text-brand" />
-            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.6.6</span>
+            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.7.0</span>
           </h2>
           <button type="button" onClick={onClose} aria-label="סגור חלון" className="rounded-xl p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -412,7 +412,7 @@ export function ChangelogAndHelpModal({
               <div>
                 <div className="text-sm font-black text-brand">מדריך המפקדה האינטראקטיבי (6 שלבים)</div>
                 <p className="mt-0.5 text-[11px] text-slate-700 dark:text-slate-200">
-                  התמצאות מלאה: פרופיל ו-PIN אישי, מסלול העבודה, מעבדה וטבלאות, חברותא חיה, סימולטור בגרות, מורה AI ו-FSRS.
+                  התמצאות מלאה: פרופיל וקוד כניסה אישי, מסלול העבודה, מעבדה וטבלאות, חברותא חיה, סימולטור בגרות, מורה AI וכרטיסיות חזרה חכמות.
                 </p>
               </div>
               <button
@@ -448,10 +448,11 @@ export function ChangelogAndHelpModal({
           <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
             <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
               <HelpCircle className="h-4 w-4" />
-              <span>חידושי גרסה 3.6.6</span>
+              <span>חידושי גרסה 3.7.0</span>
             </h3>
             <ul className="mt-2 list-disc space-y-1.5 pr-5">
-              <li><strong>חדש ב-v3.6.6:</strong> פתיחה אוטומטית על ״ראשי״, תצוגת שאלות מובנית בחלונית בגרות במסך המפוצל, כפתור ״הצג גרף עקומה מהטבלה״ במאמן 043386, ניגודיות משופרת במצב בהיר, ״העתק תשובה״ בבועות AI, ״הסבר בפשטות ב-2 משפטים״ בטעות, ספירת מילים חיה, תגית ״נקרא היום ✓״, הדגשת חיפוש במילון, כפתור ״נקה סינון״ אוטומטי ו-Tooltip חי לנקודת הסנכרון.</li>
+              <li><strong>חדש ב-v3.7.0:</strong> דפדפן קמפוס IL מובנה בתוך אפליקציית Windows + AI שרואה את המסך (צילום JPEG דחוס 1280px ב-Desktop וב-Web), כפתור ״בדוק ועדכן גרסה״ + ״משהו נתקע? לחץ כאן לתיקון״, electron-updater עם נפילה בטוחה להורדה ישירה, דף /download חדש ב-3 שלבים, עברית פשוטה והודעות שגיאה אנושיות, ואיסטרגים קטנים ומצחיקים.</li>
+              <li><strong>נשמר במלואו מ-v3.6.6:</strong> פתיחה אוטומטית על ״ראשי״, תצוגת שאלות מובנית בחלונית בגרות במסך המפוצל, כפתור ״הצג גרף עקומה מהטבלה״ במאמן 043386, ניגודיות משופרת במצב בהיר, ״העתק תשובה״ בבועות AI, ״הסבר בפשטות ב-2 משפטים״ בטעות, ספירת מילים חיה, תגית ״נקרא היום ✓״, הדגשת חיפוש במילון, כפתור ״נקה סינון״ אוטומטי ו-Tooltip חי לנקודת הסנכרון.</li>
               <li><strong>הפשטת ממשק (50% פחות עומס):</strong> סרגל עליון בן 4 פריטים, מסך בית לפי כלל 3 הכרטיסים, 4 לשוניות מאוחדות בסיכומים, חשיפה הדרגתית בהגדרות ומעבר כניסת מנהל לתחתית ההגדרות.</li>
               <li><strong>מצב הפסקה בישיבה (3 דק׳), זוגות מבלבלים (30 שנ׳) ו-24 שע׳ לפני בגרות:</strong> חזרה ממוקדת ורגועה על כרטיסיות FSRS, נוסחאות, 8 טבלאות השוואה ומוקשים אישיים.</li>
               <li><strong>סגירת לולאת AI לתרגול + קריאה אקטיבית:</strong> כפתורי ״+ כרטיסיית FSRS״, ״שמור למוקשים שלי״ ו״בחן אותי עכשיו״ במורה AI; קריאה רגועה, Cloze והדגשים בכוכב צהוב בסיכומי קמפוס IL.</li>

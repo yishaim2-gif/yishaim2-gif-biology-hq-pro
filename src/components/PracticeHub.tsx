@@ -31,6 +31,7 @@ import { aiFetch } from "@/lib/ai-client";
 import { getTrapEnabled, setTrapEnabled } from "@/lib/trap-words";
 import { recordStudyActivity } from "@/lib/bagrut-guide";
 import { launchSubtleConfetti } from "@/lib/confetti";
+import { getQuizPerfectMessage, getThirdWrongMessage } from "@/lib/easter-eggs";
 import { clearSession, loadSession, saveSession, type SavedSessionKind } from "@/lib/session-store";
 import { playTimerChime } from "@/lib/timer-sound";
 import ResumeSessionBanner from "./ResumeSessionBanner";
@@ -1203,6 +1204,13 @@ export default function PracticeHub({
                     </div>
                   )}
 
+                  {selectedOrig !== currentQ.correctIndex &&
+                    answers.filter((a) => !a.isCorrect && a.q.unitId === currentQ.unitId).length >= 3 && (
+                      <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[11.5px] font-bold text-indigo-900 dark:border-indigo-800/60 dark:bg-indigo-950/35 dark:text-indigo-200">
+                        💡 {getThirdWrongMessage(player)}
+                      </div>
+                    )}
+
                   <div className="flex justify-end">
                     <button
                       type="button"
@@ -1236,6 +1244,11 @@ export default function PracticeHub({
               <p className="mt-1 text-sm text-slate-500">
                 ענית נכון על {correctCnt} מתוך {answers.length} שאלות ({quizTitle})
               </p>
+              {pct === 100 && answers.length >= 2 && (
+                <p className="mt-2 inline-flex rounded-full bg-emerald-500/15 px-3.5 py-1 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                  {getQuizPerfectMessage(player)}
+                </p>
+              )}
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <button
                   type="button"

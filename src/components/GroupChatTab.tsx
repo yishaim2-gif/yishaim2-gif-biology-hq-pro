@@ -239,7 +239,16 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim() && !attachment) return;
+    if (!text.trim() && !attachment) {
+      const k = "biohq_empty_chat_tries";
+      const tries = Number(sessionStorage.getItem(k) || "0") + 1;
+      sessionStorage.setItem(k, String(tries));
+      if (tries >= 3) {
+        sessionStorage.setItem(k, "0");
+        toast("ניסית לשלוח את תגובת החושך של הפוטוסינתזה? 🌿", "info");
+      }
+      return;
+    }
     setSending(true);
     try {
       const res = await fetch("/api/chat", {

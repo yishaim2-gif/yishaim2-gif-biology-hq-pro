@@ -1287,7 +1287,7 @@ export default function HomeTab({
                   type="button"
                   onClick={() =>
                     printScheduleHtml(
-                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.6.6",
+                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.7.0",
                       data.schedule.map((m) => ({
                         month: `${m.hebrewMonth} (${m.gregorianHint})`,
                         goal: m.goal,
@@ -1537,6 +1537,7 @@ export default function HomeTab({
         mode={breakPairsMode}
         onClose={() => setBreakPairsMode(null)}
         playerUnitId={data.playerStage?.unitId || 5}
+        player={player}
       />
 
       <CalmCramModal

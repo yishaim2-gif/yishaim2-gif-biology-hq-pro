@@ -1,18 +1,32 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { app, BrowserWindow, Menu, ipcMain, shell, session, screen } = require("electron");
+const { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, session, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
 
-const APP_VERSION = "3.6.6";
+let autoUpdater = null;
+try {
+  autoUpdater = require("electron-updater").autoUpdater;
+} catch {
+  autoUpdater = null;
+}
+
+const APP_VERSION = "3.7.0";
 const SESSION_PARTITION = "persist:biohq";
+const CAMPUS_PARTITION = "persist:campus-il";
+const CAMPUS_HOME_URL = "https://campus.gov.il/";
+const DIRECT_EXE_FALLBACK_URL =
+  "https://github.com/yishaim2-gif/yishaim2-gif-biology-hq-pro/releases/latest/download/Biology-HQ-Setup.exe";
 
 let mainWindow = null;
+let campusView = null;
+let campusVisible = false;
 let splashWindow = null;
 let splashClosed = false;
 let splashSafetyTimer = null;
 let hasShownMain = false;
 let pendingMaximize = false;
 let isQuitting = false;
+let updaterWired = false;
 
 function logDesktop(msg) {
   try {
@@ -567,6 +581,7 @@ function createWindow() {
   // Critical fix: when the main window closes, cleanly destroy splash + any child/OAuth popups
   // and terminate the app so no zombie background process can block the next launch!
   mainWindow.on("closed", () => {
+    destroyCampusView();
     mainWindow = null;
     hasShownMain = false;
     pendingMaximize = false;
@@ -693,6 +708,217 @@ function createWindow() {
   loadAppOrConfig();
 }
 
+function isAllowedCampusPopup(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ""));
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const h = parsed.hostname.toLowerCase();
+    return (
+      h === "campus.gov.il" ||
+      h.endsWith(".campus.gov.il") ||
+      h.endsWith(".gov.il") ||
+      h === "accounts.google.com" ||
+      h.endsWith(".google.com") ||
+      h.endsWith(".microsoftonline.com") ||
+      h.endsWith(".edx.org") ||
+      h.endsWith(".cet.ac.il") ||
+      h.endsWith(".co.il")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getCampusState() {
+  if (!campusView || !campusView.webContents || campusView.webContents.isDestroyed()) {
+    return {
+      visible: false,
+      url: CAMPUS_HOME_URL,
+      title: "קמפוס IL",
+      canGoBack: false,
+      canGoForward: false,
+      loading: false,
+    };
+  }
+  const wc = campusView.webContents;
+  return {
+    visible: campusVisible,
+    url: wc.getURL() || CAMPUS_HOME_URL,
+    title: wc.getTitle() || "קמפוס IL",
+    canGoBack: wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack(),
+    canGoForward: wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward(),
+    loading: wc.isLoading(),
+  };
+}
+
+function broadcastCampusState() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    mainWindow.webContents.send("bio:campus-state-changed", getCampusState());
+  } catch {
+    // ignore
+  }
+}
+
+function clampCampusBounds(bounds) {
+  if (!mainWindow || mainWindow.isDestroyed() || !bounds) return null;
+  const [cw, ch] = mainWindow.getContentSize();
+  const x = Math.max(0, Math.min(cw - 10, Math.round(Number(bounds.x) || 0)));
+  const y = Math.max(0, Math.min(ch - 10, Math.round(Number(bounds.y) || 0)));
+  const width = Math.max(100, Math.min(cw - x, Math.round(Number(bounds.width) || 400)));
+  const height = Math.max(100, Math.min(ch - y, Math.round(Number(bounds.height) || 400)));
+  return { x, y, width, height };
+}
+
+function ensureCampusView(initialUrl) {
+  if (campusView && campusView.webContents && !campusView.webContents.isDestroyed()) {
+    return campusView;
+  }
+  const cleanUA = buildCleanUserAgent();
+  const campusSession = session.fromPartition(CAMPUS_PARTITION);
+  campusSession.setUserAgent(cleanUA);
+
+  campusView = new WebContentsView({
+    webPreferences: {
+      partition: CAMPUS_PARTITION,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+
+  const wc = campusView.webContents;
+  wc.setUserAgent(cleanUA);
+
+  // Smooth Google OAuth / Ministry unified SSO popup handling inside persistent Campus IL session
+  wc.setWindowOpenHandler(({ url }) => {
+    if (isAllowedCampusPopup(url)) {
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          width: 620,
+          height: 760,
+          autoHideMenuBar: true,
+          title: "התחברות לקמפוס IL",
+          icon: path.join(__dirname, "icon.png"),
+          webPreferences: {
+            partition: CAMPUS_PARTITION,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+      };
+    }
+    openExternalSafe(url);
+    return { action: "deny" };
+  });
+
+  wc.on("did-create-window", (childWin) => {
+    childWin.webContents.setUserAgent(cleanUA);
+    childWin.setMenuBarVisibility(false);
+    childWin.webContents.on("will-navigate", (ev, url) => {
+      if (!isAllowedCampusPopup(url)) {
+        ev.preventDefault();
+        openExternalSafe(url);
+      }
+    });
+  });
+
+  wc.on("did-start-loading", broadcastCampusState);
+  wc.on("did-stop-loading", broadcastCampusState);
+  wc.on("did-navigate", broadcastCampusState);
+  wc.on("did-navigate-in-page", broadcastCampusState);
+  wc.on("page-title-updated", broadcastCampusState);
+
+  const target = isSafeExternalUrl(initialUrl) ? String(initialUrl) : CAMPUS_HOME_URL;
+  wc.loadURL(target).catch((err) => logDesktop(`campus loadURL failed: ${String(err)}`));
+  return campusView;
+}
+
+function hideCampusView() {
+  if (!campusView || !mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    mainWindow.contentView.removeChildView(campusView);
+  } catch {
+    // ignore if already removed
+  }
+  campusVisible = false;
+  broadcastCampusState();
+}
+
+function destroyCampusView() {
+  if (!campusView) return;
+  hideCampusView();
+  try {
+    if (campusView.webContents && !campusView.webContents.isDestroyed()) {
+      campusView.webContents.close({ waitForBeforeUnload: false });
+    }
+  } catch {
+    // ignore
+  }
+  campusView = null;
+  campusVisible = false;
+}
+
+function sendUpdateStatus(status) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    mainWindow.webContents.send("bio:update-status", status);
+  } catch {
+    // ignore
+  }
+}
+
+function wireAutoUpdater() {
+  if (!autoUpdater || updaterWired) return;
+  updaterWired = true;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.logger = {
+    info: (m) => logDesktop(`[updater] ${m}`),
+    warn: (m) => logDesktop(`[updater:warn] ${m}`),
+    error: (m) => logDesktop(`[updater:err] ${m}`),
+    debug: () => undefined,
+  };
+
+  autoUpdater.on("checking-for-update", () => {
+    sendUpdateStatus({ phase: "checking", messageHe: "בודק אם יש גרסה חדשה…" });
+  });
+  autoUpdater.on("update-available", (info) => {
+    const ver = info && info.version ? String(info.version) : "";
+    sendUpdateStatus({
+      phase: "available",
+      version: ver,
+      messageHe: ver ? `נמצאה גרסה חדשה (v${ver})! מוריד ברקע…` : "נמצאה גרסה חדשה! מוריד ברקע…",
+    });
+  });
+  autoUpdater.on("update-not-available", () => {
+    sendUpdateStatus({ phase: "not-available", messageHe: "אתה כבר בגרסה העדכנית ביותר!" });
+  });
+  autoUpdater.on("download-progress", (p) => {
+    const pct = p && typeof p.percent === "number" ? Math.round(p.percent) : 0;
+    sendUpdateStatus({ phase: "downloading", percent: pct, messageHe: `מוריד עדכון (${pct}%)…` });
+  });
+  autoUpdater.on("update-downloaded", (info) => {
+    const ver = info && info.version ? String(info.version) : "";
+    sendUpdateStatus({
+      phase: "downloaded",
+      version: ver,
+      messageHe: "העדכון מוכן! הפעל מחדש כדי להתקין.",
+    });
+  });
+  autoUpdater.on("error", (err) => {
+    logDesktop(`autoUpdater error: ${err && err.message ? err.message : String(err)}`);
+    sendUpdateStatus({
+      phase: "error",
+      fallbackUrl: DIRECT_EXE_FALLBACK_URL,
+      messageHe: "העדכון האוטומטי לא הצליח כרגע (ייתכן בגלל חוסר חתימת קוד). אפשר להוריד ישירות את קובץ ההתקנה המעודכן.",
+    });
+  });
+}
+
 function isTrustedIpcSender(event) {
   try {
     const senderUrl = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
@@ -783,12 +1009,145 @@ if (!gotSingleInstanceLock) {
 
     ipcMain.handle("bio:open-external-update", (event, rawUrl) => {
       if (!isTrustedIpcSender(event)) return { ok: false };
-      const ok = openExternalSafe(rawUrl || (pendingUpdateInfo && pendingUpdateInfo.url));
+      const ok = openExternalSafe(rawUrl || (pendingUpdateInfo && pendingUpdateInfo.url) || DIRECT_EXE_FALLBACK_URL);
       return { ok };
+    });
+
+    // Safe electron-updater check with fallback to direct Release EXE download
+    ipcMain.handle("bio:check-update", async (event) => {
+      if (!isTrustedIpcSender(event)) return { ok: false, fallbackUrl: DIRECT_EXE_FALLBACK_URL };
+      if (!autoUpdater || !app.isPackaged) {
+        return {
+          ok: false,
+          hasUpdate: false,
+          fallbackUrl: DIRECT_EXE_FALLBACK_URL,
+          reasonHe: "העדכון האוטומטי פעיל רק בגרסת Windows מותקנת. אפשר להוריד את קובץ ההתקנה המעודכן ישירות.",
+        };
+      }
+      try {
+        wireAutoUpdater();
+        const result = await autoUpdater.checkForUpdates();
+        const remoteVer = result?.updateInfo?.version ? String(result.updateInfo.version) : "";
+        const hasUpdate = Boolean(remoteVer && isNewerVersion(remoteVer, APP_VERSION));
+        return {
+          ok: true,
+          hasUpdate,
+          version: remoteVer || APP_VERSION,
+        };
+      } catch (err) {
+        logDesktop(`check-update failed: ${err && err.message ? err.message : String(err)}`);
+        return {
+          ok: false,
+          fallbackUrl: DIRECT_EXE_FALLBACK_URL,
+          reasonHe: "העדכון האוטומטי לא היה זמין (ייתכן בגלל חוסר חתימת קוד). פותח הורדה ישירה של הגרסה האחרונה.",
+        };
+      }
+    });
+
+    ipcMain.handle("bio:install-update", (event) => {
+      if (!isTrustedIpcSender(event)) return { ok: false };
+      if (!autoUpdater) {
+        openExternalSafe(DIRECT_EXE_FALLBACK_URL);
+        return { ok: false, fallbackUrl: DIRECT_EXE_FALLBACK_URL };
+      }
+      try {
+        autoUpdater.quitAndInstall(false, true);
+        return { ok: true };
+      } catch (err) {
+        logDesktop(`install-update failed: ${String(err)}`);
+        openExternalSafe(DIRECT_EXE_FALLBACK_URL);
+        return {
+          ok: false,
+          fallbackUrl: DIRECT_EXE_FALLBACK_URL,
+          reasonHe: "ההתקנה האוטומטית נכשלה — הורדה ישירה נפתחה בדפדפן.",
+        };
+      }
+    });
+
+    // Campus IL WebContentsView IPC controls
+    ipcMain.handle("bio:campus-show", (event, bounds, initialUrl) => {
+      if (!isTrustedIpcSender(event) || !mainWindow || mainWindow.isDestroyed()) return { ok: false };
+      const view = ensureCampusView(initialUrl);
+      const clamped = clampCampusBounds(bounds);
+      if (clamped) view.setBounds(clamped);
+      if (!campusVisible) {
+        try {
+          mainWindow.contentView.addChildView(view);
+          campusVisible = true;
+        } catch (err) {
+          logDesktop(`addChildView failed: ${String(err)}`);
+        }
+      }
+      broadcastCampusState();
+      return { ok: true };
+    });
+
+    ipcMain.handle("bio:campus-bounds", (event, bounds) => {
+      if (!isTrustedIpcSender(event) || !campusView) return { ok: false };
+      const clamped = clampCampusBounds(bounds);
+      if (clamped) campusView.setBounds(clamped);
+      return { ok: true };
+    });
+
+    ipcMain.handle("bio:campus-hide", (event) => {
+      if (!isTrustedIpcSender(event)) return { ok: false };
+      hideCampusView();
+      return { ok: true };
+    });
+
+    ipcMain.handle("bio:campus-navigate", (event, rawUrl) => {
+      if (!isTrustedIpcSender(event)) return { ok: false, error: "מקור לא מורשה" };
+      const normalized = normalizeUrl(rawUrl);
+      if (!isSafeExternalUrl(normalized)) return { ok: false, error: "כתובת לא תקינה" };
+      const view = ensureCampusView(normalized);
+      view.webContents.loadURL(normalized).catch((err) => logDesktop(`campus nav error: ${String(err)}`));
+      return { ok: true };
+    });
+
+    ipcMain.handle("bio:campus-back", (event) => {
+      if (!isTrustedIpcSender(event) || !campusView || campusView.webContents.isDestroyed()) return { ok: false };
+      if (campusView.webContents.navigationHistory?.canGoBack()) campusView.webContents.navigationHistory.goBack();
+      else if (campusView.webContents.canGoBack()) campusView.webContents.goBack();
+      return { ok: true };
+    });
+
+    ipcMain.handle("bio:campus-forward", (event) => {
+      if (!isTrustedIpcSender(event) || !campusView || campusView.webContents.isDestroyed()) return { ok: false };
+      if (campusView.webContents.navigationHistory?.canGoForward()) campusView.webContents.navigationHistory.goForward();
+      else if (campusView.webContents.canGoForward()) campusView.webContents.goForward();
+      return { ok: true };
+    });
+
+    ipcMain.handle("bio:campus-reload", (event) => {
+      if (!isTrustedIpcSender(event) || !campusView || campusView.webContents.isDestroyed()) return { ok: false };
+      campusView.webContents.reload();
+      return { ok: true };
+    });
+
+    ipcMain.handle("bio:campus-capture", async (event) => {
+      if (!isTrustedIpcSender(event) || !campusView || campusView.webContents.isDestroyed()) {
+        return { ok: false, error: "דפדפן קמפוס IL אינו פתוח כרגע." };
+      }
+      try {
+        const img = await campusView.webContents.capturePage();
+        const size = img.getSize();
+        const resized = size.width > 1280 ? img.resize({ width: 1280, quality: "good" }) : img;
+        const jpegBuf = resized.toJPEG(78);
+        return { ok: true, dataUrl: `data:image/jpeg;base64,${jpegBuf.toString("base64")}` };
+      } catch (err) {
+        logDesktop(`campus capture failed: ${String(err)}`);
+        return { ok: false, error: "לא הצלחנו לצלם את המסך כרגע. נסה לרענן את החלון." };
+      }
+    });
+
+    ipcMain.handle("bio:campus-state", (event) => {
+      if (!isTrustedIpcSender(event)) return getCampusState();
+      return getCampusState();
     });
 
     buildAppMenu();
     createWindow();
+    wireAutoUpdater();
     checkForUpdatesInBackground();
 
     app.on("activate", () => {
@@ -801,6 +1160,7 @@ if (!gotSingleInstanceLock) {
 
   app.on("before-quit", () => {
     isQuitting = true;
+    destroyCampusView();
     destroySplash();
   });
 

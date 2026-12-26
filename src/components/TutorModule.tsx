@@ -5,6 +5,7 @@ import PuterExplanationModal from "./PuterExplanationModal";
 import React, { useEffect, useRef, useState } from "react";
 import {
   BarChart3,
+  Camera,
   Check,
   CheckCircle2,
   Copy,
@@ -26,6 +27,8 @@ import TutorChatsSidebar, { type SavedAiThread } from "./TutorChatsSidebar";
 import VoiceDictationButton from "./VoiceDictationButton";
 import MiniMarkdown from "./MiniMarkdown";
 import { retrieveRagContext, type RagCitation } from "@/lib/local-rag";
+import { captureWebScreenAsJpeg, compressBlobToJpegDataUrl } from "@/lib/screen-capture";
+import { friendlyErrorHe } from "@/lib/friendly-errors";
 import type { NavTab } from "@/types/app";
 import { useUiFeedback } from "./UiFeedback";
 
@@ -37,6 +40,8 @@ interface TutorModuleProps {
   playerStage?: PlayerStageEntry | null;
   onJumpToContent?: (tab: NavTab, unitId?: number, subchapterId?: string) => void;
   defaultHideSidebar?: boolean;
+  incomingImage?: { id: string; dataUrl: string } | null;
+  onConsumeIncomingImage?: () => void;
 }
 
 interface ChatMessage {
@@ -60,10 +65,14 @@ export default function TutorModule({
   playerStage = null,
   onJumpToContent,
   defaultHideSidebar = false,
+  incomingImage = null,
+  onConsumeIncomingImage,
 }: TutorModuleProps) {
   const { toast } = useUiFeedback();
   const [sidebarOpen, setSidebarOpen] = useState(!defaultHideSidebar);
   const [activeModelLabel, setActiveModelLabel] = useState<string>("");
+  const [capturingScreen, setCapturingScreen] = useState(false);
+  const lastIncomingIdRef = useRef<string>("");
   useEffect(() => {
     try {
       const eng = getAiEngine();
@@ -84,7 +93,7 @@ export default function TutorModule({
     {
       id: "welcome",
       role: "assistant",
-      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.6.6) — כעת עם רינדור Markdown, נוסחאות נקיות, RAG מקומי, העתקת תשובה בקליק וכפתורי ״+ כרטיסיית FSRS״ / ״שמור למוקשים״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה טכנית ידידותית (הפעלה, גיבוי וסנכרון בענן)`,
+      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.7.0) — עם תשובות מבוססות סיכומים, צילום מסך חכם מקמפוס IL, נוסחאות נקיות וכפתורי ״+ כרטיסיית חזרה״ / ״שמור למוקשים״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה פשוטה וידידותית (הפעלה, רענון גרסה וגיבוי)`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -232,7 +241,7 @@ export default function TutorModule({
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, sending]);
 
-  // Global Ctrl+V screenshot paste support
+  // Global Ctrl+V screenshot paste support (compressed to JPEG <= 1280px, q=0.78)
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
@@ -241,14 +250,10 @@ export default function TutorModule({
         if (item.type.startsWith("image/")) {
           const blob = item.getAsFile();
           if (!blob) continue;
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (typeof reader.result === "string") {
-              setPendingImage(reader.result);
-            }
-          };
-          reader.readAsDataURL(blob);
           e.preventDefault();
+          void compressBlobToJpegDataUrl(blob, 1280, 0.78)
+            .then((jpeg) => setPendingImage(jpeg))
+            .catch(() => setErrorMsg("לא הצלחנו לקרוא את התמונה שהודבקה. נסה לצלם שוב."));
           break;
         }
       }
@@ -265,14 +270,25 @@ export default function TutorModule({
       setErrorMsg("יש לבחור קובץ תמונה (PNG, JPG, WEBP).");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setPendingImage(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    void compressBlobToJpegDataUrl(file, 1280, 0.78)
+      .then((jpeg) => setPendingImage(jpeg))
+      .catch(() => setErrorMsg("לא הצלחנו לדחוס את התמונה. נסה לבחור תמונה אחרת."));
     e.target.value = "";
+  };
+
+  const handleCaptureScreen = async () => {
+    if (capturingScreen || sending) return;
+    setCapturingScreen(true);
+    setErrorMsg("");
+    try {
+      const jpeg = await captureWebScreenAsJpeg(1280, 0.78);
+      setPendingImage(jpeg);
+      toast("צילום המסך צורף! לחץ שלח או הוסף שאלה קצרה.", "success");
+    } catch (err) {
+      toast(friendlyErrorHe(err, "הצילום בוטל או לא זמין בדפדפן. אפשר להדביק עם Ctrl+V."), "info");
+    } finally {
+      setCapturingScreen(false);
+    }
   };
 
   const sendMessage = async (
@@ -382,12 +398,29 @@ export default function TutorModule({
         return next;
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "שגיאה בלתי צפויה.");
+      setErrorMsg(friendlyErrorHe(err, "לא הצלחנו לקבל תשובה כרגע. נסה שוב בעוד רגע."));
       setLastFailedSend({ quickAction, text: textToSend, image: imgToSend });
     } finally {
       setSending(false);
     }
   };
+
+  const sendMessageRef = useRef(sendMessage);
+  sendMessageRef.current = sendMessage;
+
+  useEffect(() => {
+    if (!incomingImage?.id || !incomingImage.dataUrl) return;
+    if (lastIncomingIdRef.current === incomingImage.id) return;
+    lastIncomingIdRef.current = incomingImage.id;
+    const dataUrl = incomingImage.dataUrl;
+    onConsumeIncomingImage?.();
+    setPendingImage(dataUrl);
+    void sendMessageRef.current(
+      undefined,
+      "נתח בבקשה את השאלה המופיעה בצילום המסך (כולל גרף או טבלה אם יש), הסבר את המנגנון הביולוגי לפי מחוון 043381 ותן תשובה ברורה.",
+      dataUrl
+    );
+  }, [incomingImage?.id, incomingImage?.dataUrl, onConsumeIncomingImage]);
 
   const handleSaveToDatabase = async (msg: ChatMessage, unitId: number) => {
     setSavingMsgId(msg.id);
@@ -639,6 +672,16 @@ export default function TutorModule({
                       navigator.clipboard?.writeText(msg.text).catch(() => undefined);
                       setCopiedMsgId(msg.id);
                       window.setTimeout(() => setCopiedMsgId((cur) => (cur === msg.id ? null : cur)), 1100);
+                      try {
+                        const k = "biohq_tutor_copies";
+                        const next = Number(sessionStorage.getItem(k) || "0") + 1;
+                        sessionStorage.setItem(k, String(next));
+                        if (next % 5 === 0) {
+                          toast("מועבר באוסמוזה ישירה אל המחברת 📋", "info");
+                        }
+                      } catch {
+                        // ignore
+                      }
                     }}
                     title="העתק תשובה"
                     aria-label="העתק תשובה"
@@ -1006,6 +1049,16 @@ export default function TutorModule({
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-teal-400 hover:text-teal-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
           >
             <ImagePlus className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            disabled={capturingScreen || sending}
+            onClick={() => void handleCaptureScreen()}
+            title="צלם מסך / בחר חלון (קמפוס IL) ושלח ל-AI"
+            aria-label="צלם מסך"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition hover:border-indigo-400 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300 cursor-pointer"
+          >
+            {capturingScreen ? <Loader2 className="h-5 w-5 animate-spin" /> : <Camera className="h-5 w-5" />}
           </button>
 
           <textarea

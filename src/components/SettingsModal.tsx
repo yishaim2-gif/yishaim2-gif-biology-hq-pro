@@ -573,6 +573,48 @@ export default function SettingsModal({ open, onClose, onSettingsChanged, onOpen
 
           {player && <HeaderPrefsToggles player={player} open={open} />}
 
+          {/* One-Click Update & Repair (for non-technical users) */}
+          <div className="space-y-2.5 rounded-2xl border border-teal-200/80 bg-teal-50/50 p-4 dark:border-teal-800/60 dark:bg-teal-950/25">
+            <h3 className="text-sm font-black text-teal-900 dark:text-teal-200">עדכון האפליקציה ותיקון מהיר</h3>
+            <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+              לחיצה על ״בדוק ועדכן גרסה״ מרעננת את האפליקציה לגרסה האחרונה (ומורידה עדכון חלונות אוטומטי כשיש). <strong>ההתקדמות, השיחות והקוד האישי שלך נשמרים שלמים.</strong>
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const { checkAndRunAppUpdate, refreshWebAppSafely } = await import("@/lib/app-updater");
+                  const res = await checkAndRunAppUpdate();
+                  setTestResult({ ok: res.ok, diagnostic: res.messageHe });
+                  if (res.mode === "web-reload") {
+                    setTimeout(() => void refreshWebAppSafely(false), 600);
+                  } else if (res.mode === "electron-fallback" && res.fallbackUrl) {
+                    if (window.bioDesktop?.openExternalUpdate) {
+                      void window.bioDesktop.openExternalUpdate(res.fallbackUrl);
+                    } else {
+                      window.open(res.fallbackUrl, "_blank", "noopener,noreferrer");
+                    }
+                  }
+                }}
+                className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>בדוק ועדכן גרסה</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { refreshWebAppSafely } = await import("@/lib/app-updater");
+                  setTestResult({ ok: true, diagnostic: "מנקה קבצים זמניים ישנים ומרענן את האפליקציה (בלי למחוק התקדמות)..." });
+                  setTimeout(() => void refreshWebAppSafely(true), 600);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-extrabold text-amber-900 hover:bg-amber-50 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200 cursor-pointer"
+              >
+                <span>משהו נתקע? לחץ כאן לתיקון</span>
+              </button>
+            </div>
+          </div>
+
           {/* Progressive Disclosure: Advanced Settings (Privacy, Encryption, Backups, Technical) */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40">
             <button

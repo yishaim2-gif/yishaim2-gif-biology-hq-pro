@@ -9,26 +9,26 @@ interface WhatsNewModal349Props {
   onOpenGuide?: () => void;
 }
 
-const HIGHLIGHTS_366 = [
+const HIGHLIGHTS_370 = [
   {
-    title: "4 פינישים מהאימות החי: פתיחה ב״ראשי״, מסך מפוצל, גרף 043386 וניגודיות",
-    desc: "פתיחה אוטומטית על לשונית ״ראשי״ בכל כניסה חדשה, תצוגת שאלות מובנית בחלונית בגרות במסך המפוצל (+ פתיחת PDF רשמי בחלון חדש), כפתור ״הצג גרף עקומה מהטבלה״ במאמן 043386 ושיפור ניגודיות במצב בהיר.",
+    title: "דפדפן קמפוס IL מובנה + AI שרואה את המסך",
+    desc: "באפליקציית Windows: קמפוס IL נפתח לצד מורה ה-AI (עם שמירת התחברות ותמיכה ב-Google/הזדהות אחידה). לחיצה אחת על ״שאל את ה-AI על המסך״ מצלמת ודוחסת אוטומטית ושולחת לניתוח! ובאתר הרגיל — צילום לשונית/חלון בקליק אחד.",
   },
   {
-    title: "כלי עזר מהירים בתרגול ובסיכומים",
-    desc: "כפתור ״הסבר בפשטות ב-2 משפטים״ במשוב טעות בשאלה אמריקאית (ללא יציאה למורה AI), ספירת מילים חיה עם טווח מומלץ ב-X-Ray ובמאמן 043386, כפתור ״העתק תשובה״ בבועות מורה AI ותגית ״נקרא היום ✓״ וזמן קריאה משוער בסיכומים.",
+    title: "עדכון בלחיצת כפתור מתוך האפליקציה + תיקון מהיר",
+    desc: "כפתור ״בדוק ועדכן גרסה״ בתפריט הפרופיל ובהגדרות מרענן מיד לגרסה האחרונה (ועם electron-updater + נפילה בטוחה להורדה ישירה ב-Windows). נוסף גם כפתור ״משהו נתקע? לחץ כאן לתיקון״ שלא מוחק התקדמות.",
   },
   {
-    title: "חיפוש, ניווט ומיקרו-UX חלקים יותר",
-    desc: "הדגשת מילת החיפוש בצהוב גם במילון המושגים וגם ב-Ctrl+K, כפתור ״נקה סינון״ אוטומטי במוקשי בגרות, בנק הניסוחים ו-Ctrl+K, כפתור ״חזרה למעלה״ עדין אחרי 400px ו-Tooltip חי על נקודת הסנכרון עם שעת העדכון האחרונה.",
+    title: "פשוט ונגיש לכל חבר + דף הורדה חדש",
+    desc: "מונחים טכניים הוחלפו בעברית פשוטה, נוספו הודעות שגיאה אנושיות בעברית, כפתור ״שכחתי קוד כניסה?״, ודף /download מסודר ב-3 שלבים לחברים חדשים.",
   },
   {
-    title: "תמיכה אחידה ב-Escape והגנה ממחיקה",
-    desc: "מקש Escape סוגר כעת באחידות מודאלים, מגירות ותפריט פרופיל, ופנקס הטיוטה מציג Toast ביטול ל-5 שניות בניקוי.",
+    title: "איסטרגים קטנים ומצחיקים (שלא מפריעים ללמידה!)",
+    desc: "מילות קוד נסתרות בחיפוש Ctrl+K, 7 לחיצות על אייקון ה-DNA, לחיצה כפולה על מספר הגרסה, 5 לחיצות על נקודת הסנכרון, ועוד כמה הפתעות חמות במיוחד.",
   },
 ];
 
-/** One-time "What's New in v3.6.6" modal (controlled by localStorage key biohq_seen_3_6_6). */
+/** One-time "What's New in v3.7.0" modal (controlled by localStorage key biohq_seen_3_7_0). */
 export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNewModal349Props) {
   if (!open) return null;
 
@@ -36,7 +36,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="מה חדש בגרסה 3.6.6"
+      aria-label="מה חדש בגרסה 3.7.0"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -47,7 +47,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-black text-brand">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>פינישים ודיטלס v3.6.6</span>
+              <span>מהדורת דגל v3.7.0</span>
             </span>
             <h2 className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               מה חדש במפקדת הביולוגיה PRO?
@@ -64,7 +64,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
         </div>
 
         <ul className="mt-4 space-y-2.5">
-          {HIGHLIGHTS_366.map((item) => (
+          {HIGHLIGHTS_370.map((item) => (
             <li
               key={item.title}
               className="flex items-start gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50"
