@@ -1,15 +1,15 @@
 {
-  "name": "מפקדת הביולוגיה PRO",
-  "short_name": "ביולוגיה PRO",
-  "description": "מערכת לימוד משותפת לבגרות בביולוגיה 5 יח״ל (שאלון 043381) לפי תכנית קמפוס IL",
+  "name": "מפקדת הביולוגיה PRO — ביולוגיה נהורא",
+  "short_name": "ביולוגיה נהורא",
+  "description": "מערכת הלמידה לבגרות 5 יח״ל (043381) עם דפדפן קמפוס IL ומורה AI שקורא את המסך",
   "lang": "he",
   "dir": "rtl",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#f4f9f9",
-  "theme_color": "#0f766e",
+  "background_color": "#091a2a",
+  "theme_color": "#091a2a",
   "icons": [
     {
       "src": "/icons/icon-192.png",

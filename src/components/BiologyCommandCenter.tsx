@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition
 import dynamic from "next/dynamic";
 import {
   Home,
+  Globe,
   BrainCircuit,
   BookOpenText,
   MessageSquareCode,
@@ -11,7 +12,6 @@ import {
   Settings,
   Sun,
   Moon,
-  Dna,
   Lock,
   Search,
   Maximize2,
@@ -47,6 +47,9 @@ import { computeStudentProgress, emitProgressChanged, PROGRESS_CHANGED_EVENT } f
 import { dedupFetchJson, readCache } from "@/lib/client-cache";
 import { useUiFeedback } from "./UiFeedback";
 
+const CampusIlAiWorkspace = dynamic(() => import("./CampusIlAiWorkspace"), {
+  loading: () => <TabLoadingSkeleton label="טוען דפדפן קמפוס IL + מורה AI חי..." />,
+});
 const PracticeHub = dynamic(() => import("./PracticeHub"), {
   loading: () => <TabLoadingSkeleton label="טוען מרכז תרגול ובגרויות..." />,
 });
@@ -176,6 +179,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   const selectTab = useCallback(
     (tab: NavTab) => {
+      if (tab !== "browser" && typeof window !== "undefined") {
+        void window.bioDesktop?.campus?.hide().catch(() => undefined);
+      }
       startTabTransition(() => {
         setActiveTab(tab);
       });
@@ -205,8 +211,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     label: string;
     shortLabel: string;
     icon: React.ComponentType<{ className?: string }>;
+    badge?: string;
   }> = [
     { id: "home", label: "ראשי ומסלול לימוד", shortLabel: "ראשי", icon: Home },
+    { id: "browser", label: "דפדפן קמפוס IL + AI", shortLabel: "דפדפן AI", icon: Globe, badge: "חי" },
     { id: "practice", label: "תרגול, בגרויות ומתכונות", shortLabel: "תרגול", icon: BrainCircuit },
     { id: "summaries", label: "ספריית סיכומים", shortLabel: "סיכומים", icon: BookOpenText },
     {
@@ -284,7 +292,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_7_0") !== "1") {
+      if (localStorage.getItem("biohq_seen_3_7_5") !== "1") {
         setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
@@ -460,7 +468,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       } else if (e.altKey && (e.key === "z" || e.key === "Z" || e.key === "ז")) {
         e.preventDefault();
         setZenMode((v) => !v);
-      } else if (e.altKey && e.key >= "1" && e.key <= "5") {
+      } else if (e.altKey && e.key >= "1" && e.key <= "6") {
         const idx = Number(e.key) - 1;
         const target = navItems[idx];
         if (target) {
@@ -850,10 +858,11 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                   }
                 } catch {}
               }}
-              aria-label="לוגו DNA"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl btn-brand shadow-xs transition active:scale-95 cursor-pointer"
+              aria-label="לוגו ביולוגיה נהורא"
+              className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl shadow-xs transition active:scale-95 cursor-pointer"
             >
-              <Dna className="h-5 w-5" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/icons/icon-192.png" alt="לוגו ביולוגיה נהורא" className="h-11 w-11 object-contain" />
             </button>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -864,7 +873,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                   onDoubleClick={() => {
                     toast("נבנה באהבה, קפאין ורצון עז לעבור את 043381 בשלום ☕🧬", "info");
                   }}
-                  title="מה חדש ב-v3.7.0 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.7.5 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -895,6 +904,17 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                     <Icon className="h-4 w-4 shrink-0" />
                     <span>{item.label}</span>
                   </span>
+                  {item.badge && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                        active
+                          ? "bg-white/20 text-white"
+                          : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
                   {item.id === "practice" && data.stats.wrongBankCount > 0 && (
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
@@ -978,8 +998,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           <header className="no-print sticky top-3 z-30 mx-3 mt-3 flex items-center justify-between gap-3 overflow-visible rounded-2xl border border-white/70 bg-white/85 px-3.5 py-2 shadow-sm backdrop-blur-xl sm:mx-6 lg:mr-0 dark:border-white/10 dark:bg-[#111b2e]/90">
             {/* Item 1: Active Screen Title + Compact Hebrew Date Badge */}
             <div className="flex min-w-0 shrink-0 items-center gap-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand lg:hidden">
-                <Dna className="h-4 w-4" />
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl lg:hidden">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/icons/icon-192.png" alt="לוגו ביולוגיה נהורא" className="h-8 w-8 object-contain" />
               </div>
               <ActiveIcon className="hidden h-4 w-4 shrink-0 text-brand lg:inline" />
               <span className="whitespace-nowrap text-xs font-black text-slate-800 sm:text-sm dark:text-white">
@@ -1038,7 +1059,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 </button>
 
                 {profileMenuOpen && (
-                  <div className="absolute left-0 top-full z-40 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-[#111b2e]">
+                  <div
+                    data-overlay-open="true"
+                    className="absolute left-0 top-full z-40 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-[#111b2e]"
+                  >
                     <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3 dark:border-white/10">
                       <span className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-black text-white ${avatarColor}`}>
                         {getInitials(player)}
@@ -1309,7 +1333,13 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           </header>
         )}
 
-        <main className={`mx-auto w-full flex-1 p-4 pb-24 sm:p-6 lg:pb-8 ${zenMode ? "max-w-5xl pt-20" : "max-w-6xl"}`}>
+        <main
+          className={`mx-auto w-full flex-1 ${
+            activeTab === "browser"
+              ? "max-w-[1640px] p-2.5 pb-24 sm:p-3.5 lg:pb-4"
+              : `p-4 pb-24 sm:p-6 lg:pb-8 ${zenMode ? "max-w-5xl pt-20" : "max-w-6xl"}`
+          }`}
+        >
           {isOffline && (
             <div className="no-print mb-4 flex items-center gap-2 rounded-2xl border border-amber-300 bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-900 dark:text-amber-200">
               <WifiOff className="h-4 w-4 shrink-0" />
@@ -1317,7 +1347,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             </div>
           )}
 
-          {sc.announcement && !zenMode && (
+          {sc.announcement && !zenMode && activeTab !== "browser" && (
             <div className="no-print mb-4 flex items-center gap-2 rounded-2xl border border-brand bg-brand-soft px-4 py-2.5 text-xs font-bold text-brand">
               <Megaphone className="h-4 w-4 shrink-0" />
               <span>{sc.announcement}</span>
@@ -1352,6 +1382,23 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 onNavigateTab={(t) => selectTab(t)}
                 onDataChanged={() => fetchBootstrap(player)}
                 onStageUpdated={(saved) => setLocalStages((prev) => ({ ...prev, [player]: saved }))}
+              />
+            )}
+
+            {activeTab === "browser" && (
+              <CampusIlAiWorkspace
+                aiConfigured={effectiveData.aiConfigured}
+                onQuestionSaved={() => fetchBootstrap(player)}
+                player={player}
+                units={effectiveData.units}
+                playerStage={effectiveData.playerStage}
+                onStageSync={(stageText) => savePlayerStage(player, stageText, false)}
+                onJumpToContent={(tab, unitId, subchapterId) => {
+                  if (tab === "practice" && unitId) {
+                    setPracticeLaunch({ section: "smart", unitId, subchapterId });
+                  }
+                  selectTab(tab);
+                }}
               />
             )}
 
@@ -1413,7 +1460,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 key={item.id}
                 type="button"
                 onClick={() => selectTab(item.id)}
-                className={`relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-2.5 py-1 text-[10px] font-extrabold ${
+                className={`relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-[10px] font-extrabold ${
                   active ? "text-brand" : "text-slate-500 dark:text-slate-400"
                 }`}
               >
@@ -1520,7 +1567,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           onClose={() => {
             setWhatsNew349Open(false);
             try {
-              localStorage.setItem("biohq_seen_3_7_0", "1");
+              localStorage.setItem("biohq_seen_3_7_5", "1");
             } catch {
               // ignore
             }

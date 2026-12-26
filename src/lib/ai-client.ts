@@ -257,21 +257,36 @@ export async function runPuterRequest(
       ? "\n\nחשוב: החזר אך ורק JSON תקין (ללא טקסט נוסף וללא גדרות markdown)."
       : "\n\nעצב את התשובה ב-Markdown קריא (כותרות קצרות, רשימות, **הדגשות**).");
 
-  const messages: any[] = [{ role: "system", content: system }];
-  for (const msg of req.contents) {
-    const blocks: any[] = [];
-    for (const part of msg.parts) {
-      if (part.inlineData) {
-        const path = await uploadAttachment(p, part.inlineData.mimeType, part.inlineData.data);
-        blocks.push({ type: "file", puter_path: path });
-      } else if (part.text) {
-        blocks.push({ type: "text", text: part.text });
+  const buildMessages = async (imageMode: "image_url" | "puter_file") => {
+    const out: any[] = [{ role: "system", content: system }];
+    for (const msg of req.contents) {
+      const blocks: any[] = [];
+      for (const part of msg.parts) {
+        if (part.inlineData) {
+          if (imageMode === "image_url" && part.inlineData.mimeType.startsWith("image/")) {
+            blocks.push({
+              type: "image_url",
+              image_url: { url: `data:${part.inlineData.mimeType};base64,${part.inlineData.data}` },
+            });
+          } else {
+            const path = await uploadAttachment(p, part.inlineData.mimeType, part.inlineData.data);
+            blocks.push({ type: "file", puter_path: path });
+          }
+        } else if (part.text) {
+          blocks.push({ type: "text", text: part.text });
+        }
       }
+      const role = msg.role === "model" ? "assistant" : "user";
+      const onlyText = blocks.every((b) => b.type === "text");
+      out.push({ role, content: onlyText ? blocks.map((b) => b.text).join("\n\n") : blocks });
     }
-    const role = msg.role === "model" ? "assistant" : "user";
-    const onlyText = blocks.every((b) => b.type === "text");
-    messages.push({ role, content: onlyText ? blocks.map((b) => b.text).join("\n\n") : blocks });
-  }
+    return out;
+  };
+
+  const hasInlineImage = req.contents.some((m) =>
+    m.parts.some((pt) => pt.inlineData && pt.inlineData.mimeType.startsWith("image/"))
+  );
+  const inlineMessages = await buildMessages("image_url");
 
   const validPreferred =
     preferredModel && PUTER_FALLBACK_CHAIN.includes(preferredModel) ? preferredModel : DEFAULT_MODEL;
@@ -279,7 +294,7 @@ export async function runPuterRequest(
   const errors: string[] = [];
   for (const model of chain) {
     try {
-      const res = await p.ai.chat(messages, false, {
+      const res = await p.ai.chat(inlineMessages, false, {
         model,
         normalize: true,
         ...(typeof req.temperature === "number" ? { temperature: req.temperature } : {}),
@@ -289,6 +304,21 @@ export async function runPuterRequest(
       if (text) return { text, model };
       errors.push(`${model}: תשובה ריקה`);
     } catch (err: any) {
+      if (hasInlineImage) {
+        try {
+          const fileMessages = await buildMessages("puter_file");
+          const resFallback = await p.ai.chat(fileMessages, false, {
+            model,
+            normalize: true,
+            ...(typeof req.temperature === "number" ? { temperature: req.temperature } : {}),
+            ...(req.maxOutputTokens ? { max_tokens: req.maxOutputTokens } : {}),
+          });
+          const fbText = extractText(resFallback).trim();
+          if (fbText) return { text: fbText, model };
+        } catch {
+          // continue to next model in fallback chain
+        }
+      }
       const message = err?.error?.message || err?.message || (typeof err === "string" ? err : JSON.stringify(err));
       errors.push(`${model}: ${String(message).slice(0, 140)}`);
     }

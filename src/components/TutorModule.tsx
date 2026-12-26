@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Copy,
   Database,
+  Globe,
   History,
   ImagePlus,
   Lightbulb,
@@ -32,6 +33,22 @@ import { friendlyErrorHe } from "@/lib/friendly-errors";
 import type { NavTab } from "@/types/app";
 import { useUiFeedback } from "./UiFeedback";
 
+export interface LiveBrowserSnapshot {
+  browserContext?: string;
+  imageDataUrl?: string;
+  pageLabel?: string;
+}
+
+export interface IncomingTutorPrompt {
+  id: string;
+  text: string;
+  mode?: "full" | "socratic";
+  quickAction?: "graph" | "simplify" | "compare";
+  browserContext?: string;
+  imageDataUrl?: string;
+  pageLabel?: string;
+}
+
 interface TutorModuleProps {
   aiConfigured: boolean;
   onQuestionSaved: () => Promise<void>;
@@ -42,6 +59,10 @@ interface TutorModuleProps {
   defaultHideSidebar?: boolean;
   incomingImage?: { id: string; dataUrl: string } | null;
   onConsumeIncomingImage?: () => void;
+  liveBrowserReader?: () => Promise<LiveBrowserSnapshot | null>;
+  incomingPrompt?: IncomingTutorPrompt | null;
+  onConsumeIncomingPrompt?: () => void;
+  compactBrowserMode?: boolean;
 }
 
 interface ChatMessage {
@@ -49,6 +70,7 @@ interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   imageDataUrl?: string;
+  browserReadBadge?: string;
   userPromptContext?: string;
   modelUsed?: string;
   savedToUnit?: number;
@@ -67,12 +89,18 @@ export default function TutorModule({
   defaultHideSidebar = false,
   incomingImage = null,
   onConsumeIncomingImage,
+  liveBrowserReader,
+  incomingPrompt = null,
+  onConsumeIncomingPrompt,
+  compactBrowserMode = false,
 }: TutorModuleProps) {
   const { toast } = useUiFeedback();
   const [sidebarOpen, setSidebarOpen] = useState(!defaultHideSidebar);
   const [activeModelLabel, setActiveModelLabel] = useState<string>("");
   const [capturingScreen, setCapturingScreen] = useState(false);
+  const [readingBrowser, setReadingBrowser] = useState(false);
   const lastIncomingIdRef = useRef<string>("");
+  const lastIncomingPromptIdRef = useRef<string>("");
   useEffect(() => {
     try {
       const eng = getAiEngine();
@@ -93,7 +121,9 @@ export default function TutorModule({
     {
       id: "welcome",
       role: "assistant",
-      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.7.0) — עם תשובות מבוססות סיכומים, צילום מסך חכם מקמפוס IL, נוסחאות נקיות וכפתורי ״+ כרטיסיית חזרה״ / ״שמור למוקשים״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה פשוטה וידידותית (הפעלה, רענון גרסה וגיבוי)`,
+      text: compactBrowserMode
+        ? `שלום! אני מחובר חי לדפדפן קמפוס IL שלידך (v3.7.5) 🟢\nבכל הודעה שתשלח כאן אני **קורא אוטומטית** את הטקסט, השאלות, האפשרויות וצילום המסך מהעמוד הפתוח בדפדפן!\nאפשר לשאול חופשי (למשל: ״מה התשובה לשאלה במסך ולמה?״ או ״תסביר לי את מפת המושגים״) או ללחוץ על אחד מכפתורי הפעולה החכמים למעלה.`
+        : `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.7.5) — עם תשובות מבוססות סיכומים, קריאה חיה של קמפוס IL, נוסחאות נקיות וכפתורי ״+ כרטיסיית חזרה״ / ״שמור למוקשים״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה פשוטה וידידותית (הפעלה, רענון גרסה וגיבוי)`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -104,12 +134,20 @@ export default function TutorModule({
     quickAction?: "graph" | "simplify" | "compare";
     text: string;
     image: string | null;
+    browserSnapshot?: LiveBrowserSnapshot | null;
+    modeOverride?: "full" | "socratic";
   } | null>(null);
   const [puterPrompt, setPuterPrompt] = useState<{
     open: boolean;
     connecting: boolean;
     error: string;
-    pending?: { quickAction?: "graph" | "simplify" | "compare"; customText?: string; overrideImage?: string | null };
+    pending?: {
+      quickAction?: "graph" | "simplify" | "compare";
+      customText?: string;
+      overrideImage?: string | null;
+      explicitSnapshot?: LiveBrowserSnapshot | null;
+      modeOverride?: "full" | "socratic";
+    };
   }>({ open: false, connecting: false, error: "" });
 
   // Save-to-database state per message (defaults to student's saved stage unit)
@@ -295,12 +333,14 @@ export default function TutorModule({
     quickAction?: "graph" | "simplify" | "compare",
     customText?: string,
     overrideImage?: string | null,
-    skipPuterCheck = false
+    skipPuterCheck = false,
+    explicitSnapshot?: LiveBrowserSnapshot | null,
+    modeOverride?: "full" | "socratic"
   ) => {
     const textToSend = (customText ?? inputText).trim();
-    const imgToSend = overrideImage !== undefined ? overrideImage : pendingImage;
+    const manualImg = overrideImage !== undefined ? overrideImage : pendingImage;
 
-    if (!textToSend && !imgToSend && !quickAction) return;
+    if (!textToSend && !manualImg && !quickAction && !explicitSnapshot) return;
 
     if (!skipPuterCheck) {
       const eng = getAiEngine();
@@ -312,28 +352,54 @@ export default function TutorModule({
             open: true,
             connecting: false,
             error: "",
-            pending: { quickAction, customText: textToSend, overrideImage: imgToSend },
+            pending: {
+              quickAction,
+              customText: textToSend,
+              overrideImage: manualImg,
+              explicitSnapshot,
+              modeOverride,
+            },
           });
           return;
         }
       }
     }
 
+    // Automatically read the live browser (DOM + Vision JPEG) whenever connected!
+    let snapshot: LiveBrowserSnapshot | null = explicitSnapshot ?? null;
+    if (!snapshot && liveBrowserReader && tutorMode === "biology") {
+      setReadingBrowser(true);
+      try {
+        snapshot = await liveBrowserReader();
+      } catch {
+        snapshot = null;
+      } finally {
+        setReadingBrowser(false);
+      }
+    }
+
+    const imgToSend = manualImg || snapshot?.imageDataUrl || null;
+    const browserCtxToSend = snapshot?.browserContext || undefined;
+    const browserBadge =
+      snapshot?.pageLabel ||
+      (browserCtxToSend ? "נקרא חי מעמוד קמפוס IL הפתוח" : snapshot?.imageDataUrl ? "צילום חי מהחלון הפתוח" : undefined);
+
     const displayUserText =
       textToSend ||
       (quickAction === "graph"
-        ? "📊 פצח גרף"
+        ? "📊 פצח גרף / מפה"
         : quickAction === "simplify"
           ? "🗣️ פשט ניסוח שאלה"
           : quickAction === "compare"
             ? "📋 צור טבלת השוואה"
-            : "צורף צילום מסך לפתרון");
+            : "פתור והסבר את מה שמופיע במסך");
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: "user",
       text: displayUserText,
       imageDataUrl: imgToSend || undefined,
+      browserReadBadge: browserBadge,
     };
 
     const historyForApi = messages
@@ -348,17 +414,18 @@ export default function TutorModule({
     setLastFailedSend(null);
     setSending(true);
 
-    // Local MiniSearch RAG retrieval (80 summaries, 59 traps, 11+ exams)
+    // Local MiniSearch RAG retrieval (use both user question & page heading if available)
+    const ragQuery = snapshot?.pageLabel ? `${displayUserText} ${snapshot.pageLabel}` : displayUserText;
     const ragResult =
-      tutorMode === "biology" && displayUserText
-        ? retrieveRagContext(displayUserText, { exams: examsList, limit: 3 })
+      tutorMode === "biology" && ragQuery
+        ? retrieveRagContext(ragQuery, { exams: examsList, limit: 3 })
         : { citations: [], promptBlock: "" };
 
     try {
       const effectiveMessage =
         ragResult.promptBlock && textToSend
           ? `${textToSend}\n\n${ragResult.promptBlock}`
-          : textToSend || ragResult.promptBlock;
+          : textToSend || ragResult.promptBlock || displayUserText;
 
       const res = await aiFetch("/api/ai", {
         method: "POST",
@@ -368,9 +435,10 @@ export default function TutorModule({
           tutorMode,
           playerName: player,
           playerStageText: playerStage?.stageText || undefined,
-          mode,
+          mode: modeOverride || mode,
           quickAction: quickAction || "",
           message: effectiveMessage,
+          browserContext: browserCtxToSend,
           imageDataUrl: imgToSend,
           history: historyForApi,
           examId: tutorMode === "biology" && selectedExamId ? selectedExamId : undefined,
@@ -399,7 +467,13 @@ export default function TutorModule({
       });
     } catch (err) {
       setErrorMsg(friendlyErrorHe(err, "לא הצלחנו לקבל תשובה כרגע. נסה שוב בעוד רגע."));
-      setLastFailedSend({ quickAction, text: textToSend, image: imgToSend });
+      setLastFailedSend({
+        quickAction,
+        text: textToSend,
+        image: manualImg,
+        browserSnapshot: snapshot,
+        modeOverride,
+      });
     } finally {
       setSending(false);
     }
@@ -421,6 +495,28 @@ export default function TutorModule({
       dataUrl
     );
   }, [incomingImage?.id, incomingImage?.dataUrl, onConsumeIncomingImage]);
+
+  useEffect(() => {
+    if (!incomingPrompt?.id) return;
+    if (lastIncomingPromptIdRef.current === incomingPrompt.id) return;
+    lastIncomingPromptIdRef.current = incomingPrompt.id;
+    const payload = incomingPrompt;
+    onConsumeIncomingPrompt?.();
+    setTutorMode("biology");
+    if (payload.mode) setMode(payload.mode);
+    void sendMessageRef.current(
+      payload.quickAction,
+      payload.text,
+      payload.imageDataUrl ?? undefined,
+      false,
+      {
+        browserContext: payload.browserContext,
+        imageDataUrl: payload.imageDataUrl,
+        pageLabel: payload.pageLabel,
+      },
+      payload.mode
+    );
+  }, [incomingPrompt, onConsumeIncomingPrompt]);
 
   const handleSaveToDatabase = async (msg: ChatMessage, unitId: number) => {
     setSavingMsgId(msg.id);
@@ -458,7 +554,9 @@ export default function TutorModule({
       {
         id: "welcome",
         role: "assistant",
-        text: "שיחה חדשה נפתחה! בחר כובע למעלה (ביולוגיה / אסטרטגיה / עזרה טכנית) ושאל כל שאלה או הדבק צילום מסך.",
+        text: compactBrowserMode
+          ? "שיחה חדשה נפתחה! שאל כל שאלה על העמוד הפתוח בקמפוס IL — ה-AI קורא אוטומטית את התוכן והתמונה מהדפדפן 🟢"
+          : "שיחה חדשה נפתחה! בחר כובע למעלה (ביולוגיה / אסטרטגיה / עזרה טכנית) ושאל כל שאלה או הדבק צילום מסך.",
       },
     ]);
     setPendingImage(null);
@@ -466,7 +564,7 @@ export default function TutorModule({
   };
 
   return (
-    <div className="flex flex-col gap-3 lg:flex-row">
+    <div className={compactBrowserMode ? "flex h-full min-h-0 flex-col gap-2 lg:flex-row" : "flex flex-col gap-3 lg:flex-row"}>
       {sidebarOpen && (
         <TutorChatsSidebar
           threads={threads}
@@ -477,13 +575,23 @@ export default function TutorModule({
           onDeleteThread={(id) => void handleDeleteThread(id)}
         />
       )}
-      <div className="flex h-[calc(100vh-8.5rem)] min-h-[580px] min-w-0 flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
+      <div
+        className={`flex min-w-0 flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#111c2e] ${
+          compactBrowserMode ? "h-full min-h-0" : "h-[calc(100vh-8.5rem)] min-h-[580px]"
+        }`}
+      >
       {/* Compact Top Control Header (collapsed extra tools by default for max chat height) */}
       <div className="space-y-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h1 className="truncate text-sm font-black text-slate-900 sm:text-base dark:text-white">
-              מורה AI חכם (<span dir="ltr" className="inline-block tabular-nums">043381</span>)
+              {compactBrowserMode ? (
+                <span>עוזר AI לדפדפן קמפוס IL</span>
+              ) : (
+                <>
+                  מורה AI חכם (<span dir="ltr" className="inline-block tabular-nums">043381</span>)
+                </>
+              )}
             </h1>
             {activeModelLabel && (
               <span
@@ -656,12 +764,18 @@ export default function TutorModule({
                   : "rounded-tl-sm border border-slate-200 bg-slate-50 text-slate-800 dark:border-slate-700/80 dark:bg-slate-900/70 dark:text-slate-100"
               }`}
             >
+              {msg.role === "user" && msg.browserReadBadge && (
+                <div className="mb-1.5 inline-flex max-w-full items-center gap-1 rounded-lg bg-white/15 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-100">
+                  <Globe className="h-3 w-3 shrink-0" />
+                  <span className="truncate">נקרא חי מהדפדפן: {msg.browserReadBadge}</span>
+                </div>
+              )}
               {msg.role === "user" && msg.imageDataUrl && (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src={msg.imageDataUrl}
                   alt="צילום מסך שצורף"
-                  className="mb-2.5 max-h-60 rounded-xl border border-white/20 object-contain"
+                  className="mb-2.5 max-h-44 rounded-xl border border-white/20 object-contain"
                 />
               )}
               {msg.role === "assistant" ? (
@@ -862,11 +976,15 @@ export default function TutorModule({
           </div>
         ))}
 
-        {sending && (
+        {(sending || readingBrowser) && (
           <div className="flex justify-end">
             <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
               <Loader2 className="h-4 w-4 animate-spin text-teal-600" />
-              <span>מעבד את השאלה ומנסח תשובה מדויקת...</span>
+              <span>
+                {readingBrowser
+                  ? "קורא את העמוד הפתוח בדפדפן קמפוס IL..."
+                  : "מעבד את השאלה מהעמוד ומנסח תשובה מדויקת..."}
+              </span>
             </div>
           </div>
         )}
@@ -881,7 +999,14 @@ export default function TutorModule({
             forceShow
             onConnected={() => {
               if (lastFailedSend) {
-                void sendMessage(lastFailedSend.quickAction, lastFailedSend.text, lastFailedSend.image);
+                void sendMessage(
+                  lastFailedSend.quickAction,
+                  lastFailedSend.text,
+                  lastFailedSend.image,
+                  true,
+                  lastFailedSend.browserSnapshot,
+                  lastFailedSend.modeOverride
+                );
               }
             }}
           />
@@ -1080,7 +1205,9 @@ export default function TutorModule({
             }}
             placeholder={
               tutorMode === "biology"
-                ? "שאל שאלה בביולוגיה או הדבק צילום מסך עם Ctrl+V..."
+                ? compactBrowserMode
+                  ? "שאל כל דבר על העמוד הפתוח בדפדפן (ה-AI קורא אוטומטית!)..."
+                  : "שאל שאלה בביולוגיה או הדבק צילום מסך עם Ctrl+V..."
                 : tutorMode === "strategy"
                   ? "שאל על חלוקת זמן, בחירת נושא העמקה או אסטרטגיית בגרות..."
                   : "שאל כל שאלה טכנית פשוטה (התקנה, גיבוי, שגיאות, אפליקציה)..."
@@ -1097,10 +1224,10 @@ export default function TutorModule({
 
           <button
             type="submit"
-            disabled={sending || (!inputText.trim() && !pendingImage)}
+            disabled={sending || readingBrowser || (!inputText.trim() && !pendingImage)}
             className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50 dark:bg-teal-600 dark:hover:bg-teal-500 cursor-pointer"
           >
-            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            {sending || readingBrowser ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             <span className="hidden sm:inline">שלח</span>
           </button>
         </form>
@@ -1135,7 +1262,14 @@ export default function TutorModule({
               }
               setPuterPrompt({ open: false, connecting: false, error: "" });
               if (pending) {
-                await sendMessage(pending.quickAction, pending.customText, pending.overrideImage, true);
+                await sendMessage(
+                  pending.quickAction,
+                  pending.customText,
+                  pending.overrideImage,
+                  true,
+                  pending.explicitSnapshot,
+                  pending.modeOverride
+                );
               }
             } catch (err) {
               setSending(false);

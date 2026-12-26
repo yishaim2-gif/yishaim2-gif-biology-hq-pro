@@ -28,7 +28,7 @@ const HIGHLIGHTS_370 = [
   },
 ];
 
-/** One-time "What's New in v3.7.0" modal (controlled by localStorage key biohq_seen_3_7_0). */
+/** One-time "What's New in v3.7.5" modal (controlled by localStorage key biohq_seen_3_7_5). */
 export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNewModal349Props) {
   if (!open) return null;
 
@@ -36,7 +36,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="מה חדש בגרסה 3.7.0"
+      aria-label="מה חדש בגרסה 3.7.5"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -47,7 +47,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-black text-brand">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>מהדורת דגל v3.7.0</span>
+              <span>מהדורת דגל v3.7.5</span>
             </span>
             <h2 className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               מה חדש במפקדת הביולוגיה PRO?

@@ -6,7 +6,7 @@ const { contextBridge, ipcRenderer } = require("electron");
  * No Node.js APIs, raw ipcRenderer, or arbitrary channel access are exposed.
  */
 contextBridge.exposeInMainWorld("bioDesktop", {
-  appVersion: "3.7.1",
+  appVersion: "3.7.5",
   getConfig: () => ipcRenderer.invoke("bio:get-config"),
   saveUrl: (appUrl) => ipcRenderer.invoke("bio:save-url", typeof appUrl === "string" ? appUrl : ""),
   resetDefault: () => ipcRenderer.invoke("bio:reset-default"),
@@ -38,7 +38,11 @@ contextBridge.exposeInMainWorld("bioDesktop", {
     goBack: () => ipcRenderer.invoke("bio:campus-back"),
     goForward: () => ipcRenderer.invoke("bio:campus-forward"),
     reload: () => ipcRenderer.invoke("bio:campus-reload"),
+    setZoom: (action) =>
+      ipcRenderer.invoke("bio:campus-zoom", typeof action === "string" ? action : "reset"),
     capture: () => ipcRenderer.invoke("bio:campus-capture"),
+    readPage: (includeScreenshot = true) =>
+      ipcRenderer.invoke("bio:campus-read-page", Boolean(includeScreenshot)),
     getState: () => ipcRenderer.invoke("bio:campus-state"),
     onState: (cb) => {
       if (typeof cb !== "function") return () => undefined;

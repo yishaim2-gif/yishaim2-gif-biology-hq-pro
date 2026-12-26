@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Dna, Lock, Loader2, ArrowLeft, MapPin, CheckCircle2 } from "lucide-react";
+import { Lock, Loader2, ArrowLeft, MapPin, CheckCircle2 } from "lucide-react";
 import type { PlayerStageEntry } from "@/types/app";
 import StagePickerInput, { StageUnitRef } from "./StagePickerInput";
 
@@ -120,16 +120,23 @@ export default function GroupLoginScreen({
     <div className="app-canvas flex min-h-screen items-center justify-center p-4 text-slate-900 dark:text-slate-100">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md space-y-5 rounded-3xl border border-white/80 bg-white/95 p-7 shadow-2xl backdrop-blur-xl dark:border-slate-800 dark:bg-[#0f172a]/95"
+        className="w-full max-w-md overflow-hidden rounded-3xl border border-white/80 bg-white/95 shadow-2xl backdrop-blur-xl dark:border-slate-800 dark:bg-[#0f172a]/95"
       >
-        <div className="text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl btn-brand shadow-lg">
-            <Dna className="h-7 w-7" />
-          </div>
-          <h1 className="mt-4 text-2xl font-black tracking-tight">{title}</h1>
-          <p className="mt-0.5 text-xs font-bold text-brand">{subtitle}</p>
-          <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{welcomeMessage}</p>
+        <div className="relative h-44 w-full overflow-hidden bg-[#071320]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand-banner.webp"
+            alt="Biology HQ PRO — ביולוגיה נהורא"
+            className="h-full w-full object-cover"
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#071320]/90 to-transparent" />
         </div>
+        <div className="space-y-5 p-7 pt-5">
+          <div className="text-center">
+            <h1 className="text-2xl font-black tracking-tight">{title}</h1>
+            <p className="mt-0.5 text-xs font-bold text-brand">{subtitle}</p>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{welcomeMessage}</p>
+          </div>
 
         <div className="space-y-2">
           <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-200">
@@ -235,14 +242,15 @@ export default function GroupLoginScreen({
           </div>
         )}
 
-        <button
-          type="submit"
-          disabled={checking || !selectedPlayer || (pinEnabled && pin.trim().length < 4)}
-          className="btn-brand flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold shadow-md disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
-        >
-          {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowLeft className="h-4 w-4" />}
-          <span>{selectedPlayer ? `כניסה למפקדה כ-${selectedPlayer}` : "בחר/י שם כדי להיכנס"}</span>
-        </button>
+          <button
+            type="submit"
+            disabled={checking || !selectedPlayer || (pinEnabled && pin.trim().length < 4)}
+            className="btn-brand flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold shadow-md disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+          >
+            {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowLeft className="h-4 w-4" />}
+            <span>{selectedPlayer ? `כניסה למפקדה כ-${selectedPlayer}` : "בחר/י שם כדי להיכנס"}</span>
+          </button>
+        </div>
       </form>
     </div>
   );

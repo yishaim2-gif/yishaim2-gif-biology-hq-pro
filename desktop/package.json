@@ -1,7 +1,7 @@
 {
   "name": "biology-hq-desktop",
-  "version": "3.7.1",
-  "description": "מפקדת הביולוגיה PRO - אפליקציית שולחן עבודה ל-Windows",
+  "version": "3.7.5",
+  "description": "מפקדת הביולוגיה PRO - ביולוגיה נהורא (אפליקציית שולחן עבודה ל-Windows)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -35,7 +35,9 @@
       "offline.html",
       "config.html",
       "default-url.json",
-      "icon.png"
+      "icon.png",
+      "icon.ico",
+      "banner.png"
     ],
     "win": {
       "target": [
@@ -46,7 +48,7 @@
           ]
         }
       ],
-      "icon": "icon.png",
+      "icon": "icon.ico",
       "artifactName": "Biology-HQ-Setup.exe"
     },
     "nsis": {
@@ -55,6 +57,9 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "runAfterFinish": true,
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico",
+      "installerHeaderIcon": "icon.ico",
       "shortcutName": "מפקדת הביולוגיה PRO"
     }
   }

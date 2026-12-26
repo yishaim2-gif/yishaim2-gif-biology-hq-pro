@@ -11,7 +11,7 @@ import type {
 
 export type { CourseId, DeepeningTrackId };
 
-export type NavTab = "home" | "practice" | "summaries" | "tutor" | "chat";
+export type NavTab = "home" | "browser" | "practice" | "summaries" | "tutor" | "chat";
 
 export type AccentPalette = "teal" | "indigo" | "emerald" | "sky" | "rose";
 

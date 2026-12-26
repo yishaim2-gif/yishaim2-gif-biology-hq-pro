@@ -104,7 +104,10 @@ export default function FloatingToolbox({ player }: { player: string }) {
       </div>
 
       {activeTool && (
-        <div className="no-print fixed top-1/2 left-3 z-50 flex max-h-[82vh] w-84 max-w-[92vw] -translate-y-1/2 flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#111b2e]">
+        <div
+          data-overlay-open="true"
+          className="no-print fixed top-1/2 left-3 z-50 flex max-h-[82vh] w-84 max-w-[92vw] -translate-y-1/2 flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#111b2e]"
+        >
           <div className="flex items-center justify-between border-b border-slate-200 bg-brand-soft px-4 py-2.5 dark:border-slate-700">
             <span className="flex items-center gap-1.5 text-xs font-black text-brand">
               {activeTool === "notes" && <NotebookPen className="h-4 w-4" />}

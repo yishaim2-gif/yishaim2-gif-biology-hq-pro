@@ -9,7 +9,6 @@ import {
   ArrowRight,
   CheckCircle2,
   AlertTriangle,
-  Monitor,
   Globe,
   Sparkles,
   ExternalLink,
@@ -163,17 +162,23 @@ export default function DownloadProjectPage() {
       className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
     >
       <div className="mx-auto w-full max-w-2xl space-y-6">
-        <div className="rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-xl dark:border-slate-800 dark:bg-[#111b2e]">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-600 text-white shadow-lg">
-            <Monitor className="h-8 w-8" />
+        <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white text-center shadow-xl dark:border-slate-800 dark:bg-[#111b2e]">
+          <div className="relative h-52 w-full overflow-hidden bg-[#071320]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/brand-banner.webp"
+              alt="Biology HQ PRO — ביולוגיה נהורא"
+              className="h-full w-full object-cover"
+            />
           </div>
-          <span className="mt-4 inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-3 py-1 text-xs font-extrabold text-teal-800 dark:text-teal-300">
+          <div className="p-8 pt-6">
+          <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-3 py-1 text-xs font-extrabold text-teal-800 dark:text-teal-300">
             <Sparkles className="h-3.5 w-3.5" />
-            <span>התקנה פשוטה ב-3 שלבים • גרסה 3.7.0</span>
+            <span>התקנה פשוטה ב-3 שלבים • גרסה 3.7.5</span>
           </span>
           <h1 className="mt-3 text-2xl font-black sm:text-3xl">הורדת מפקדת הביולוגיה PRO למחשב</h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            הגרסה למחשב (Windows) כוללת <strong>דפדפן קמפוס IL מובנה</strong> ליד מורה ה-AI — לחיצה אחת וה-AI רואה את השאלה שעל המסך ועוזר מיד!
+            הגרסה למחשב (Windows) כוללת <strong>דפדפן קמפוס IL מובנה כלשונית ראשית</strong> — מורה ה-AI קורא ישירות את העמוד והשאלה שעל המסך ועוזר מיד!
           </p>
 
           {inIframe && (
@@ -232,6 +237,7 @@ export default function DownloadProjectPage() {
               <ArrowRight className="h-3.5 w-3.5" />
               <span>חזרה לאתר</span>
             </Link>
+          </div>
           </div>
         </div>
 

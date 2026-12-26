@@ -137,8 +137,9 @@ async function handlePost(req: NextRequest): Promise<Response> {
       parsedEnv.data.playerName || parsedEnv.data.player || "אורח";
 
     // Sanitize free-text user inputs against prompt injection & XSS
-    if (typeof body.message === "string") body.message = neutralizePromptInjection(body.message, 4000);
-    if (typeof body.prompt === "string") body.prompt = neutralizePromptInjection(body.prompt, 4000);
+    if (typeof body.message === "string") body.message = neutralizePromptInjection(body.message, 7500);
+    if (typeof body.browserContext === "string") body.browserContext = neutralizePromptInjection(body.browserContext, 12000);
+    if (typeof body.prompt === "string") body.prompt = neutralizePromptInjection(body.prompt, 5500);
     if (typeof body.studentAnswer === "string") body.studentAnswer = neutralizePromptInjection(body.studentAnswer, 6000);
     if (typeof body.focusTopic === "string") body.focusTopic = neutralizePromptInjection(body.focusTopic, 300);
 
@@ -326,6 +327,7 @@ ${diffInstruction}${cellKnowledgeBlock}
       const mode: "full" | "socratic" = body.mode === "socratic" ? "socratic" : "full";
       const quickAction = typeof body.quickAction === "string" ? body.quickAction : "";
       const userMessage = typeof body.message === "string" ? body.message.trim() : "";
+      const browserContext = typeof body.browserContext === "string" ? body.browserContext.trim() : "";
       const imageAttachment = parseDataUrl(body.imageDataUrl);
       const history: TutorHistoryItem[] = Array.isArray(body.history) ? body.history.slice(-8) : [];
       const examId = typeof body.examId === "string" ? body.examId.trim() : "";
@@ -348,7 +350,7 @@ ${diffInstruction}${cellKnowledgeBlock}
         }
       }
 
-      if (!userMessage && !imageAttachment) {
+      if (!userMessage && !imageAttachment && !browserContext) {
         return NextResponse.json({ error: "יש להזין שאלה או לצרף תמונה / צילום מסך." }, { status: 400 });
       }
 
@@ -407,6 +409,11 @@ ${recentLogs ? `• תיעוד לימוד אחרון: ${recentLogs}` : ""}`;
         quickInstruction = `\nמשימה מיוחדת (טבלת השוואה): צור טבלת השוואה מסודרת בפורמט Markdown בין המושגים/תהליכים הרלוונטיים לפי קריטריונים מדויקים לבגרות.`;
       }
 
+      const browserSystemHint =
+        browserContext || imageAttachment
+          ? `\n\n[חיבור חי לדפדפן של התלמיד]\nיש לך גישה ישירה לתוכן העמוד הפתוח כרגע בדפדפן של התלמיד (טקסט חי מה-DOM ו/או צילום מסך מצורף). לעולם אל תאמר "אין לי גישה למסך שלך"! התייחס ישירות לשאלות, למפות המושגים, לאפשרויות הבחירה, לטבלאות ולגרפים שמופיעים בדפדפן.`
+          : "";
+
       const contents: GeminiMessage[] = history
         .filter((h) => h.text && h.text.trim())
         .map((h) => ({
@@ -418,16 +425,20 @@ ${recentLogs ? `• תיעוד לימוד אחרון: ${recentLogs}` : ""}`;
       if (imageAttachment) {
         currentParts.push({ inlineData: imageAttachment });
       }
+      const basePromptText =
+        userMessage ||
+        (quickAction === "graph"
+          ? "פצח את הגרף או האיור שבעמוד לפי שלבי הבגרות."
+          : quickAction === "simplify"
+            ? "פשט את ניסוח השאלה שבעמוד בלי לגלות לי את התשובה."
+            : quickAction === "compare"
+              ? "צור טבלת השוואה מדויקת לנושא המופיע בעמוד."
+              : "עזור לי בשאלה המופיעה כרגע בדפדפן / בצילום המסך.");
+
       currentParts.push({
-        text:
-          userMessage ||
-          (quickAction === "graph"
-            ? "פצח את הגרף שבתמונה לפי שלבי הבגרות."
-            : quickAction === "simplify"
-              ? "פשט את ניסוח השאלה שבתמונה בלי לגלות לי את התשובה."
-              : quickAction === "compare"
-                ? "צור טבלת השוואה מדויקת לנושא המופיע בתמונה."
-                : "עזור לי בשאלה המופיעה בצילום המסך."),
+        text: browserContext
+          ? `${basePromptText}\n\n---\n[תוכן חי שנקרא אוטומטית מתוך הדפדפן הפתוח (קמפוס IL)]:\n${browserContext}`
+          : basePromptText,
       });
 
       contents.push({ role: "user", parts: currentParts });
@@ -435,10 +446,11 @@ ${recentLogs ? `• תיעוד לימוד אחרון: ${recentLogs}` : ""}`;
       const baseSys = buildKnowledgeSystemPrompt(tutorMode, dbNow.siteConfig?.customTechFaq);
       const summaryCtx = tutorMode === "tech" ? "" : await summaryContext();
 
-      // Inject official Campus IL Cell course knowledge when the student's question or saved stage belongs to Course 1 (units 1–12)
+      // Inject official Campus IL Cell course knowledge when the student's question, browser page, or saved stage belongs to Course 1 (units 1–12)
       let cellKnowledgeBlock = "";
       if (tutorMode !== "tech") {
-        const msgStageMatch = userMessage ? resolveStageMatch(userMessage, orderedUnits) : null;
+        const combinedHint = `${userMessage} ${browserContext.slice(0, 600)}`.trim();
+        const msgStageMatch = combinedHint ? resolveStageMatch(combinedHint, orderedUnits) : null;
         const explicitUnitRaw = Number(body.unitId);
         const explicitSub = typeof body.subchapterId === "string" ? body.subchapterId.trim() : "";
         const effUnitId =
@@ -457,16 +469,16 @@ ${recentLogs ? `• תיעוד לימוד אחרון: ${recentLogs}` : ""}`;
             : undefined);
 
         if (effUnitId) {
-          cellKnowledgeBlock = buildCellKnowledgeBlock(effUnitId, effSubId, userMessage);
+          cellKnowledgeBlock = buildCellKnowledgeBlock(effUnitId, effSubId, combinedHint);
         }
       }
 
       const aiRes = await callGemini({
         apiKeyOverride,
-        systemInstruction: `${baseSys}${modeInstruction}${quickInstruction}${liveContextBlock}${cellKnowledgeBlock}${summaryCtx}${examContextBlock}`,
+        systemInstruction: `${baseSys}${browserSystemHint}${modeInstruction}${quickInstruction}${liveContextBlock}${cellKnowledgeBlock}${summaryCtx}${examContextBlock}`,
         contents,
         jsonMode: false,
-        temperature: 0.4,
+        temperature: 0.35,
       });
 
       return NextResponse.json({

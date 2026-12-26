@@ -3,6 +3,14 @@ const { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, session, scre
 const fs = require("fs");
 const path = require("path");
 
+// Critical fix for Hebrew/RTL Windows: keep Chromium Aura views::View coordinate system LTR
+// so WebContentsView.setBounds({ x, y, width, height }) never mirrors x from the right edge.
+try {
+  app.commandLine.appendSwitch("lang", "en-US");
+} catch {
+  // ignore
+}
+
 let autoUpdater = null;
 try {
   autoUpdater = require("electron-updater").autoUpdater;
@@ -10,12 +18,19 @@ try {
   autoUpdater = null;
 }
 
-const APP_VERSION = "3.7.1";
+const APP_VERSION = "3.7.5";
+const ACCEPT_LANG_HE = "he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7";
 const SESSION_PARTITION = "persist:biohq";
 const CAMPUS_PARTITION = "persist:campus-il";
 const CAMPUS_HOME_URL = "https://campus.gov.il/";
 const DIRECT_EXE_FALLBACK_URL =
   "https://github.com/yishaim2-gif/yishaim2-gif-biology-hq-pro/releases/latest/download/Biology-HQ-Setup.exe";
+
+function getAppIconPath() {
+  const ico = path.join(__dirname, "icon.ico");
+  if (process.platform === "win32" && fs.existsSync(ico)) return ico;
+  return path.join(__dirname, "icon.png");
+}
 
 let mainWindow = null;
 let campusView = null;
@@ -497,17 +512,17 @@ function createSplashWindow() {
   destroySplash();
   splashClosed = false;
   splashWindow = new BrowserWindow({
-    width: 420,
-    height: 310,
+    width: 480,
+    height: 320,
     frame: false,
     resizable: false,
     movable: true,
     center: true,
     alwaysOnTop: false,
     skipTaskbar: false,
-    title: "מפקדת הביולוגיה PRO",
-    backgroundColor: "#0f172a",
-    icon: path.join(__dirname, "icon.png"),
+    title: "מפקדת הביולוגיה PRO — ביולוגיה נהורא",
+    backgroundColor: "#071320",
+    icon: getAppIconPath(),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -534,7 +549,7 @@ function createWindow() {
   hasShownMain = false;
   const cleanUA = buildCleanUserAgent();
   const ses = session.fromPartition(SESSION_PARTITION);
-  ses.setUserAgent(cleanUA);
+  ses.setUserAgent(cleanUA, ACCEPT_LANG_HE);
 
   createSplashWindow();
 
@@ -548,8 +563,8 @@ function createWindow() {
     minHeight: 640,
     show: false,
     center: winState.x === undefined || winState.y === undefined,
-    title: "מפקדת הביולוגיה PRO",
-    icon: path.join(__dirname, "icon.png"),
+    title: "מפקדת הביולוגיה PRO — ביולוגיה נהורא",
+    icon: getAppIconPath(),
     autoHideMenuBar: true,
     backgroundColor: "#f4f7fa",
     webPreferences: {
@@ -750,9 +765,16 @@ function getCampusState() {
       canGoBack: false,
       canGoForward: false,
       loading: false,
+      zoomFactor: 1,
     };
   }
   const wc = campusView.webContents;
+  let zoomFactor = 1;
+  try {
+    zoomFactor = Math.round((wc.getZoomFactor() || 1) * 100) / 100;
+  } catch {
+    zoomFactor = 1;
+  }
   return {
     visible: campusVisible,
     url: wc.getURL() || CAMPUS_HOME_URL,
@@ -760,6 +782,7 @@ function getCampusState() {
     canGoBack: wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack(),
     canGoForward: wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward(),
     loading: wc.isLoading(),
+    zoomFactor,
   };
 }
 
@@ -777,13 +800,211 @@ function clampCampusBounds(bounds) {
   const [cw, ch] = mainWindow.getContentSize();
   const vw = Number(bounds.viewportWidth) || 0;
   const vh = Number(bounds.viewportHeight) || 0;
-  const scaleX = vw > 0 ? cw / vw : 1;
-  const scaleY = vh > 0 ? ch / vh : 1;
+  // Only scale when the main renderer page is zoomed (avoid 1-2px scrollbar rounding drift at 100% zoom)
+  const scaleX = vw > 0 && Math.abs(cw - vw) > 8 ? cw / vw : 1;
+  const scaleY = vh > 0 && Math.abs(ch - vh) > 8 ? ch / vh : 1;
   const x = Math.max(0, Math.min(cw - 10, Math.round((Number(bounds.x) || 0) * scaleX)));
   const y = Math.max(0, Math.min(ch - 10, Math.round((Number(bounds.y) || 0) * scaleY)));
   const width = Math.max(80, Math.min(cw - x, Math.round((Number(bounds.width) || 400) * scaleX)));
   const height = Math.max(80, Math.min(ch - y, Math.round((Number(bounds.height) || 400) * scaleY)));
   return { x, y, width, height };
+}
+
+const CAMPUS_FRAME_READER_SCRIPT = `(() => {
+  try {
+    const clean = (s) => String(s || "").replace(/\\s+/g, " ").trim();
+    const selectedText = clean(window.getSelection ? window.getSelection().toString() : "");
+
+    const headings = [];
+    const seenH = new Set();
+    document.querySelectorAll("nav[aria-label*='breadcrumb'], .breadcrumbs, h1, h2, h3, .page-title, .unit-title, .problem-header").forEach((el) => {
+      const t = clean(el.innerText || el.textContent);
+      if (t && t.length > 1 && t.length < 220 && !seenH.has(t)) {
+        seenH.add(t);
+        headings.push(t);
+      }
+    });
+
+    const problems = [];
+    const seenP = new Set();
+    const probNodes = document.querySelectorAll(
+      ".problems-wrapper, .xblock-student_view-problem, .problem, .xmodule_CapaModule, fieldset, [role='radiogroup'], .drag-and-drop-problem"
+    );
+    probNodes.forEach((node, idx) => {
+      const rawText = clean(node.innerText || node.textContent);
+      if (!rawText || rawText.length < 10) return;
+      const sig = rawText.slice(0, 120);
+      if (seenP.has(sig)) return;
+      seenP.add(sig);
+
+      const choices = [];
+      node.querySelectorAll("label, [role='radio'], [role='checkbox'], .choicegroup label, .field").forEach((lbl) => {
+        const lt = clean(lbl.innerText || lbl.textContent);
+        if (!lt) return;
+        const inp = lbl.querySelector("input") || (lbl.htmlFor ? document.getElementById(lbl.htmlFor) : null);
+        const checked = Boolean((inp && inp.checked) || lbl.getAttribute("aria-checked") === "true");
+        const entry = checked ? "• [מסומן כעת] " + lt : "• " + lt;
+        if (!choices.includes(entry)) choices.push(entry);
+      });
+
+      node.querySelectorAll("select").forEach((sel, sIdx) => {
+        const opts = Array.from(sel.options || [])
+          .map((o) => clean(o.text))
+          .filter(Boolean);
+        if (opts.length > 0) {
+          choices.push("תיבת בחירה " + (sIdx + 1) + ": " + opts.join(" / "));
+        }
+      });
+
+      const draggables = [];
+      node.querySelectorAll("[draggable='true'], .draggable, .drag-item, .bank-item, .option-pill").forEach((d) => {
+        const dt = clean(d.innerText || d.textContent);
+        if (dt && !draggables.includes(dt)) draggables.push(dt);
+      });
+
+      let block = "שאלה/תרגיל #" + (idx + 1) + ":\\n" + rawText.slice(0, 1600);
+      if (choices.length > 0) block += "\\nאפשרויות שזוהו:\\n" + choices.slice(0, 16).join("\\n");
+      if (draggables.length > 0) block += "\\nפריטים לגרירה/שיבוץ במפה: " + draggables.slice(0, 25).join(" | ");
+      problems.push(block);
+    });
+
+    const tables = [];
+    document.querySelectorAll("table").forEach((tbl) => {
+      const rows = [];
+      tbl.querySelectorAll("tr").forEach((tr) => {
+        const cells = Array.from(tr.querySelectorAll("th, td")).map((c) => clean(c.innerText || c.textContent));
+        if (cells.some(Boolean)) rows.push(cells.join(" | "));
+      });
+      if (rows.length > 0) tables.push(rows.slice(0, 20).join("\\n"));
+    });
+
+    const imageAlts = [];
+    document.querySelectorAll("img[alt], figure figcaption, svg title").forEach((im) => {
+      const alt = clean(im.getAttribute ? im.getAttribute("alt") || im.textContent : im.textContent);
+      if (alt && alt.length > 3 && alt.length < 240 && !imageAlts.includes(alt)) imageAlts.push(alt);
+    });
+
+    const mainRoot =
+      document.querySelector("#seq_content, .course-wrapper, main, [role='main'], article") || document.body;
+    const visibleText = clean(mainRoot ? mainRoot.innerText : "").slice(0, 5500);
+
+    return {
+      frameUrl: location.href,
+      frameTitle: clean(document.title),
+      selectedText,
+      headings: headings.slice(0, 14),
+      problems: problems.slice(0, 10),
+      tables: tables.slice(0, 5),
+      imageAlts: imageAlts.slice(0, 12),
+      visibleText,
+    };
+  } catch (e) {
+    return null;
+  }
+})()`;
+
+async function extractCampusPageData(includeScreenshot = true) {
+  if (!campusView || !campusView.webContents || campusView.webContents.isDestroyed()) {
+    return { ok: false, error: "דפדפן קמפוס IL אינו פתוח כרגע." };
+  }
+  const wc = campusView.webContents;
+  const frames = wc.mainFrame && Array.isArray(wc.mainFrame.framesInSubtree)
+    ? wc.mainFrame.framesInSubtree
+    : [wc.mainFrame].filter(Boolean);
+
+  const allHeadings = [];
+  const allProblems = [];
+  const allTables = [];
+  const allAlts = [];
+  const textChunks = [];
+  let selectedText = "";
+
+  for (const frame of frames) {
+    if (!frame || frame.isDestroyed?.()) continue;
+    const fUrl = String(frame.url || "");
+    if (!fUrl || fUrl === "about:blank") continue;
+    try {
+      const snap = await Promise.race([
+        frame.executeJavaScript(CAMPUS_FRAME_READER_SCRIPT, true),
+        new Promise((resolve) => setTimeout(() => resolve(null), 1400)),
+      ]);
+      if (!snap) continue;
+      if (snap.selectedText && !selectedText) selectedText = snap.selectedText;
+      for (const h of snap.headings || []) {
+        if (!allHeadings.includes(h)) allHeadings.push(h);
+      }
+      for (const p of snap.problems || []) {
+        if (!allProblems.includes(p)) allProblems.push(p);
+      }
+      for (const tb of snap.tables || []) {
+        if (!allTables.includes(tb)) allTables.push(tb);
+      }
+      for (const alt of snap.imageAlts || []) {
+        if (!allAlts.includes(alt)) allAlts.push(alt);
+      }
+      if (snap.visibleText && snap.visibleText.length > 25) {
+        textChunks.push(snap.visibleText);
+      }
+    } catch {
+      // skip cross-origin or disposed frame error safely
+    }
+  }
+
+  const url = wc.getURL() || CAMPUS_HOME_URL;
+  const title = wc.getTitle() || allHeadings[0] || "קמפוס IL";
+  const visibleText = textChunks.join("\n---\n").slice(0, 6500);
+
+  const sections = [
+    `כותרת העמוד: ${title}`,
+    `כתובת (URL): ${url}`,
+  ];
+  if (selectedText) {
+    sections.push(`טקסט שהתלמיד סימן עם העכבר:\n"${selectedText.slice(0, 1800)}"`);
+  }
+  if (allHeadings.length > 0) {
+    sections.push(`כותרות ומיקום בקורס:\n${allHeadings.slice(0, 12).join(" • ")}`);
+  }
+  if (allProblems.length > 0) {
+    sections.push(`שאלות ותרגילים שזוהו בעמוד (${allProblems.length}):\n${allProblems.join("\n\n").slice(0, 5500)}`);
+  }
+  if (allTables.length > 0) {
+    sections.push(`טבלאות בעמוד:\n${allTables.join("\n\n").slice(0, 2200)}`);
+  }
+  if (allAlts.length > 0) {
+    sections.push(`תיאורי איורים/תמונות בעמוד: ${allAlts.join(" | ")}`);
+  }
+  if (visibleText) {
+    sections.push(`טקסט גלוי מלא מהעמוד:\n${visibleText.slice(0, 4500)}`);
+  }
+
+  let dataUrl = undefined;
+  if (includeScreenshot) {
+    try {
+      const img = await wc.capturePage();
+      const size = img.getSize();
+      if (size.width > 10 && size.height > 10) {
+        const resized = size.width > 1280 ? img.resize({ width: 1280, quality: "good" }) : img;
+        const jpegBuf = resized.toJPEG(78);
+        dataUrl = `data:image/jpeg;base64,${jpegBuf.toString("base64")}`;
+      }
+    } catch (err) {
+      logDesktop(`readPage screenshot warning: ${String(err)}`);
+    }
+  }
+
+  return {
+    ok: true,
+    url,
+    title,
+    selectedText,
+    headings: allHeadings,
+    problems: allProblems,
+    tables: allTables,
+    visibleText,
+    questionCount: allProblems.length,
+    formattedContext: sections.join("\n\n").slice(0, 11800),
+    dataUrl,
+  };
 }
 
 function ensureCampusView(initialUrl) {
@@ -792,7 +1013,7 @@ function ensureCampusView(initialUrl) {
   }
   const cleanUA = buildCleanUserAgent();
   const campusSession = session.fromPartition(CAMPUS_PARTITION);
-  campusSession.setUserAgent(cleanUA);
+  campusSession.setUserAgent(cleanUA, ACCEPT_LANG_HE);
 
   campusView = new WebContentsView({
     webPreferences: {
@@ -805,7 +1026,7 @@ function ensureCampusView(initialUrl) {
   });
 
   const wc = campusView.webContents;
-  wc.setUserAgent(cleanUA);
+  wc.setUserAgent(cleanUA, ACCEPT_LANG_HE);
 
   // Smooth Google OAuth / Ministry unified SSO popup handling inside persistent Campus IL session
   wc.setWindowOpenHandler(({ url }) => {
@@ -817,7 +1038,7 @@ function ensureCampusView(initialUrl) {
           height: 760,
           autoHideMenuBar: true,
           title: "התחברות לקמפוס IL",
-          icon: path.join(__dirname, "icon.png"),
+          icon: getAppIconPath(),
           webPreferences: {
             partition: CAMPUS_PARTITION,
             contextIsolation: true,
@@ -1140,6 +1361,26 @@ if (!gotSingleInstanceLock) {
       return { ok: true };
     });
 
+    ipcMain.handle("bio:campus-zoom", (event, action) => {
+      if (!isTrustedIpcSender(event) || !campusView || campusView.webContents.isDestroyed()) {
+        return { ok: false, zoomFactor: 1 };
+      }
+      try {
+        const cur = campusView.webContents.getZoomFactor() || 1;
+        const next =
+          action === "in"
+            ? Math.min(1.6, Math.round((cur + 0.1) * 100) / 100)
+            : action === "out"
+              ? Math.max(0.7, Math.round((cur - 0.1) * 100) / 100)
+              : 1;
+        campusView.webContents.setZoomFactor(next);
+        broadcastCampusState();
+        return { ok: true, zoomFactor: next };
+      } catch {
+        return { ok: false, zoomFactor: 1 };
+      }
+    });
+
     ipcMain.handle("bio:campus-capture", async (event) => {
       if (!isTrustedIpcSender(event) || !campusView || campusView.webContents.isDestroyed()) {
         return { ok: false, error: "דפדפן קמפוס IL אינו פתוח כרגע." };
@@ -1154,6 +1395,13 @@ if (!gotSingleInstanceLock) {
         logDesktop(`campus capture failed: ${String(err)}`);
         return { ok: false, error: "לא הצלחנו לצלם את המסך כרגע. נסה לרענן את החלון." };
       }
+    });
+
+    ipcMain.handle("bio:campus-read-page", async (event, includeScreenshot = true) => {
+      if (!isTrustedIpcSender(event)) {
+        return { ok: false, error: "מקור לא מורשה." };
+      }
+      return extractCampusPageData(Boolean(includeScreenshot));
     });
 
     ipcMain.handle("bio:campus-state", (event) => {

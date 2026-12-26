@@ -15,6 +15,22 @@ export interface BioDesktopCampusState {
   canGoBack: boolean;
   canGoForward: boolean;
   loading: boolean;
+  zoomFactor?: number;
+}
+
+export interface BioDesktopPageReadResult {
+  ok: boolean;
+  url?: string;
+  title?: string;
+  selectedText?: string;
+  headings?: string[];
+  problems?: string[];
+  tables?: string[];
+  visibleText?: string;
+  formattedContext?: string;
+  questionCount?: number;
+  dataUrl?: string;
+  error?: string;
 }
 
 declare global {
@@ -60,7 +76,9 @@ declare global {
         goBack: () => Promise<{ ok: boolean }>;
         goForward: () => Promise<{ ok: boolean }>;
         reload: () => Promise<{ ok: boolean }>;
+        setZoom?: (action: "in" | "out" | "reset") => Promise<{ ok: boolean; zoomFactor?: number }>;
         capture: () => Promise<{ ok: boolean; dataUrl?: string; error?: string }>;
+        readPage?: (includeScreenshot?: boolean) => Promise<BioDesktopPageReadResult>;
         getState: () => Promise<BioDesktopCampusState>;
         onState: (cb: (state: BioDesktopCampusState) => void) => () => void;
       };
