@@ -10,7 +10,7 @@ try {
   autoUpdater = null;
 }
 
-const APP_VERSION = "3.7.0";
+const APP_VERSION = "3.7.1";
 const SESSION_PARTITION = "persist:biohq";
 const CAMPUS_PARTITION = "persist:campus-il";
 const CAMPUS_HOME_URL = "https://campus.gov.il/";

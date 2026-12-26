@@ -6,7 +6,7 @@ const { contextBridge, ipcRenderer } = require("electron");
  * No Node.js APIs, raw ipcRenderer, or arbitrary channel access are exposed.
  */
 contextBridge.exposeInMainWorld("bioDesktop", {
-  appVersion: "3.7.0",
+  appVersion: "3.7.1",
   getConfig: () => ipcRenderer.invoke("bio:get-config"),
   saveUrl: (appUrl) => ipcRenderer.invoke("bio:save-url", typeof appUrl === "string" ? appUrl : ""),
   resetDefault: () => ipcRenderer.invoke("bio:reset-default"),
