@@ -26,6 +26,7 @@ import VoiceDictationButton from "./VoiceDictationButton";
 import MiniMarkdown from "./MiniMarkdown";
 import { retrieveRagContext, type RagCitation } from "@/lib/local-rag";
 import type { NavTab } from "@/types/app";
+import { useUiFeedback } from "./UiFeedback";
 
 interface TutorModuleProps {
   aiConfigured: boolean;
@@ -59,6 +60,7 @@ export default function TutorModule({
   onJumpToContent,
   defaultHideSidebar = false,
 }: TutorModuleProps) {
+  const { toast } = useUiFeedback();
   const [sidebarOpen, setSidebarOpen] = useState(!defaultHideSidebar);
   const [activeModelLabel, setActiveModelLabel] = useState<string>("");
   useEffect(() => {
@@ -81,7 +83,7 @@ export default function TutorModule({
     {
       id: "welcome",
       role: "assistant",
-      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.6.1) — כעת עם רינדור Markdown, נוסחאות נקיות וציטוט ישיר מהסיכומים, המוקשים והבגרויות (RAG מקומי).${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה טכנית ידידותית (הפעלה, גיבוי וסנכרון בענן)`,
+      text: `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.6.5) — כעת עם רינדור Markdown, נוסחאות נקיות, RAG מקומי וכפתורי ״+ כרטיסיית FSRS״ / ״שמור למוקשים״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך Ctrl+V)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה טכנית ידידותית (הפעלה, גיבוי וסנכרון בענן)`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -715,15 +717,70 @@ export default function TutorModule({
                       </button>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveSavePicker(msg.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 transition hover:bg-teal-50 dark:border-teal-800 dark:bg-slate-800 dark:text-teal-300 dark:hover:bg-teal-950/60 cursor-pointer"
-                      >
-                        <Database className="h-3.5 w-3.5" />
-                        <span>שמור שאלה זו למאגר</span>
-                      </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setActiveSavePicker(msg.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-white px-2 py-1 text-[10.5px] font-bold text-teal-800 transition hover:bg-teal-50 dark:border-teal-800 dark:bg-slate-800 dark:text-teal-300 cursor-pointer"
+                        >
+                          <Database className="h-3 w-3" />
+                          <span>למאגר שאלות</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            try {
+                              const key = `biohq_ai_fsrs_cards_${player}`;
+                              const existing = JSON.parse(localStorage.getItem(key) || "[]");
+                              const list = Array.isArray(existing) ? existing : [];
+                              const firstLine = msg.text.replace(/[#*`]/g, "").split("\n").find((l) => l.trim().length > 4) || "מושג ממורה AI";
+                              list.unshift({
+                                id: `ai-fc-${Date.now()}`,
+                                unitId: playerStage?.unitId || 5,
+                                term: firstLine.trim().slice(0, 80),
+                                definition: msg.text.replace(/[#*`]/g, "").trim().slice(0, 320),
+                                createdAt: new Date().toISOString(),
+                              });
+                              localStorage.setItem(key, JSON.stringify(list.slice(0, 50)));
+                              toast("נשמר ככרטיסיית FSRS אישית!", "success");
+                            } catch {
+                              toast("לא ניתן לשמור כרגע בדפדפן", "error");
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-50/70 px-2 py-1 text-[10.5px] font-bold text-sky-800 transition hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200 cursor-pointer"
+                        >
+                          <span>+ כרטיסיית FSRS</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            try {
+                              const key = `biohq_personal_traps_${player}`;
+                              const existing = JSON.parse(localStorage.getItem(key) || "[]");
+                              const list = Array.isArray(existing) ? existing : [];
+                              const snippet = msg.text.replace(/[#*`]/g, "").trim().slice(0, 220);
+                              list.unshift(snippet);
+                              localStorage.setItem(key, JSON.stringify(list.slice(0, 40)));
+                              toast("נשמר למוקשים שלי (מופיע גם במצב 24 שע׳ לפני בגרות)!", "success");
+                            } catch {
+                              toast("לא ניתן לשמור מוקש כרגע", "error");
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50/70 px-2 py-1 text-[10.5px] font-bold text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer"
+                        >
+                          <span>שמור למוקשים שלי</span>
+                        </button>
+                        {onJumpToContent && (
+                          <button
+                            type="button"
+                            onClick={() => onJumpToContent("practice", playerStage?.unitId || 5, playerStage?.subchapterId)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50/70 px-2 py-1 text-[10.5px] font-bold text-indigo-800 transition hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-200 cursor-pointer"
+                          >
+                            <span>בחן אותי על זה עכשיו</span>
+                          </button>
+                        )}
+                      </div>
                       {msg.modelUsed && (
                         <span className="text-[10px] text-slate-400">{msg.modelUsed}</span>
                       )}

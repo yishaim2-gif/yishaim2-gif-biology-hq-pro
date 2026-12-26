@@ -148,11 +148,36 @@ export default function PracticeHub({
     const key = `${player}|${data.playerStage?.stageText || ""}|${data.playerStage?.updatedAt || ""}`;
     if (lastStageSyncRef.current === key) return;
     lastStageSyncRef.current = key;
+    try {
+      const saved = sessionStorage.getItem(`biohq_practice_filter_${player}`);
+      if (saved) {
+        const parsed = JSON.parse(saved) as { unitId?: number; sub?: string; skill?: string };
+        if (parsed.unitId) {
+          setFilterUnit(parsed.unitId);
+          setFilterSub(parsed.sub || "");
+          setFilterSkill(parsed.skill || "");
+          return;
+        }
+      }
+    } catch {
+      // ignore
+    }
     if (data.playerStage?.unitId) {
       setFilterUnit(data.playerStage.unitId);
       setFilterSub(data.playerStage.subchapterId || "");
     }
   }, [player, data.playerStage]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        `biohq_practice_filter_${player}`,
+        JSON.stringify({ unitId: filterUnit, sub: filterSub, skill: filterSkill })
+      );
+    } catch {
+      // ignore
+    }
+  }, [player, filterUnit, filterSub, filterSkill]);
 
   // Quiz runner state
   const [running, setRunning] = useState(false);
@@ -927,7 +952,19 @@ export default function PracticeHub({
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
+          <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
+            {quizPaused && (
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-white/75 backdrop-blur-md dark:bg-[#0b1322]/75">
+                <div className="text-base font-black text-slate-900 dark:text-white">התרגול מושהה — השאלה מוסתרת</div>
+                <button
+                  type="button"
+                  onClick={() => setQuizPaused(false)}
+                  className="btn-brand rounded-xl px-5 py-2 text-xs font-extrabold shadow-sm cursor-pointer"
+                >
+                  המשך תרגול עכשיו
+                </button>
+              </div>
+            )}
             {/* Flush Animated Top Progress Bar (h-1.5) */}
             <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800">
               <div
@@ -936,7 +973,7 @@ export default function PracticeHub({
               />
             </div>
 
-            <div className="p-6">
+            <div className={`p-6 transition ${quizPaused ? "select-none blur-sm" : ""}`}>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
                 <div className="flex flex-wrap gap-1.5">
                   <span className="rounded-md bg-slate-100 px-2 py-0.5 dark:bg-slate-800">יחידה {currentQ.unitId}</span>
@@ -1072,31 +1109,39 @@ export default function PracticeHub({
 
               {selectedOrig !== null && (
                 <div className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm dark:border-white/10 dark:bg-[#172338]">
-                  <p className="font-extrabold">
-                    {selectedOrig === currentQ.correctIndex
-                      ? confidence === "guess"
-                        ? "✅ צדקת בניחוש! השאלה נשמרה לחזרה כדי לוודא שליטה מלאה."
-                        : "✅ תשובה נכונה!"
-                      : confidence === "sure"
-                        ? "❌ טעות בביטחון גבוה — השאלה הוקפצה לראש בנק הטעויות שלך!"
-                        : "❌ טעות — השאלה נוספה לבנק הטעויות לחזרה."}
+                  <p className="flex flex-wrap items-center gap-2 font-extrabold">
+                    <span>
+                      {selectedOrig === currentQ.correctIndex
+                        ? confidence === "guess"
+                          ? "✅ צדקת בניחוש! השאלה נשמרה לחזרה כדי לוודא שליטה מלאה."
+                          : "✅ תשובה נכונה!"
+                        : confidence === "sure"
+                          ? "❌ טעות בביטחון גבוה — השאלה הוקפצה לראש בנק הטעויות שלך!"
+                          : "❌ טעות — השאלה נוספה לבנק הטעויות לחזרה."}
+                    </span>
+                    {selectedOrig === currentQ.correctIndex && confidence === "sure" && quizMode === "wrong_bank" && (
+                      <span className="animate-bounce rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300">
+                        🎉 צעד לשחרור מבנק הטעויות!
+                      </span>
+                    )}
                   </p>
                   <div className="max-w-[72ch] text-xs leading-7 text-slate-700 dark:text-slate-300">
                     <BioText text={currentQ.explanation} />
                   </div>
 
-                  {/* Upgrade 5: Optional 1-tap Error-Tagging Diagnostics ("Why Did I Miss?") */}
+                  {/* 4 Quick Error-Tagging Chips ("טעיתי כי...") */}
                   {selectedOrig !== currentQ.correctIndex && (
                     <div className="rounded-xl border border-amber-300/60 bg-amber-500/10 p-3 text-xs">
                       <div className="mb-1.5 font-extrabold text-amber-900 dark:text-amber-200">
-                        למה התבלבלת? (עוזר למערכת לזהות את החולשה שלך):
+                        טעיתי כי... (תובנה שבועית אוטומטית):
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {(
                           [
-                            { id: "trap", label: "👀 פספסתי מילת מוקש" },
+                            { id: "rushed", label: "⏱️ לא קראתי עד הסוף" },
+                            { id: "trap", label: "⚠️ מוקש מילולי" },
                             { id: "concept", label: "🧠 שכחתי מושג" },
-                            { id: "graph", label: "📊 התבלבלתי בגרף/ניסוי" },
+                            { id: "graph", label: "📊 בלבול בהבנה / גרף" },
                           ] as const
                         ).map((chip) => {
                           const pickedTag = taggedReason[currentQ.id] === chip.id;
@@ -1349,20 +1394,23 @@ export default function PracticeHub({
           </div>
 
           {bagrutSub === "simulator" && (
-            <BagrutSimulator
-              player={player}
-              playerStage={data.playerStage}
-              autoStartAdaptive={autoStartAdaptive}
-              onClearAutoStartAdaptive={() => setAutoStartAdaptive(false)}
-              onDataChanged={async () => {
-                await onDataChanged();
-              }}
-              onJumpToSubchapter={(unitId, subchapterId) => {
-                setFilterUnit(unitId);
-                setFilterSub(subchapterId || "");
-                setSection("smart");
-              }}
-            />
+            <div className="space-y-5">
+              <BagrutSimulator
+                player={player}
+                playerStage={data.playerStage}
+                autoStartAdaptive={autoStartAdaptive}
+                onClearAutoStartAdaptive={() => setAutoStartAdaptive(false)}
+                onDataChanged={async () => {
+                  await onDataChanged();
+                }}
+                onJumpToSubchapter={(unitId, subchapterId) => {
+                  setFilterUnit(unitId);
+                  setFilterSub(subchapterId || "");
+                  setSection("smart");
+                }}
+              />
+              <BagrutScoreSimulator />
+            </div>
           )}
           {bagrutSub === "traps" && <BagrutTrapsCenter player={player} />}
           {bagrutSub === "unseen_lab" && <UnseenGraphsLab />}
@@ -1379,7 +1427,6 @@ export default function PracticeHub({
           {bagrutSub === "research" && (
             <TrainingModule data={data} player={player} initialSubTab="experiment" onDataChanged={() => void onDataChanged()} />
           )}
-          <BagrutScoreSimulator />
         </div>
       )}
 

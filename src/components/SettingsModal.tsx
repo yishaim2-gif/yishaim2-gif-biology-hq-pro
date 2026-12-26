@@ -43,10 +43,11 @@ interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
   onSettingsChanged: () => Promise<void>;
+  onOpenAdmin?: () => void;
   player?: string;
 }
 
-export default function SettingsModal({ open, onClose, onSettingsChanged, player }: SettingsModalProps) {
+export default function SettingsModal({ open, onClose, onSettingsChanged, onOpenAdmin, player }: SettingsModalProps) {
   const [geminiKeyInput, setGeminiKeyInput] = useState("");
   const [groqKeyInput, setGroqKeyInput] = useState("");
   const [serverMaskedKey, setServerMaskedKey] = useState("");
@@ -55,6 +56,7 @@ export default function SettingsModal({ open, onClose, onSettingsChanged, player
   const [personalMaskedGroqKey, setPersonalMaskedGroqKey] = useState("");
   const [hasAdminToken, setHasAdminToken] = useState(false);
   const [saveAsShared, setSaveAsShared] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const [engine, setEngine] = useState<AiEngine>("puter");
   const [model, setModel] = useState<string>(PUTER_MODELS[0].id);
@@ -570,46 +572,79 @@ export default function SettingsModal({ open, onClose, onSettingsChanged, player
           </div>
 
           {player && <HeaderPrefsToggles player={player} open={open} />}
-          {player && <PrivacyPrefsSection player={player} open={open} />}
 
-          {/* Backup & Restore Questions */}
-          <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">גיבוי ושחזור מאגר השאלות</h3>
-            <div className="flex flex-wrap gap-2 pt-1">
+          {/* Progressive Disclosure: Advanced Settings (Privacy, Encryption, Backups, Technical) */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40">
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="flex w-full items-center justify-between px-4 py-3 text-xs font-extrabold text-slate-700 hover:text-brand dark:text-slate-200 cursor-pointer"
+            >
+              <span>הגדרות מתקדמות (פרטיות, הצפנה, גיבוי ואבטחה)</span>
+              <span className="text-[11px] font-bold text-slate-400">{showAdvanced ? "הסתר ▲" : "הצג ▼"}</span>
+            </button>
+            {showAdvanced && (
+              <div className="space-y-4 border-t border-slate-200 p-4 dark:border-slate-800">
+                {player && <PrivacyPrefsSection player={player} open={open} />}
+
+                {/* Backup & Restore Questions */}
+                <div className="space-y-2 rounded-2xl border border-slate-200 bg-white/80 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">גיבוי ושחזור מאגר השאלות</h3>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.location.href = "/api/questions/export";
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-800 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" /> שמור קובץ גיבוי
+                    </button>
+                    <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer">
+                      {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                      <span>טען קובץ גיבוי</span>
+                      <input type="file" accept=".json,application/json" onChange={handleImportJson} className="hidden" />
+                    </label>
+                  </div>
+                  {importStatus && <p className="text-xs font-semibold text-brand">{importStatus}</p>}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+            {onOpenAdmin ? (
               <button
                 type="button"
                 onClick={() => {
-                  window.location.href = "/api/questions/export";
+                  onClose();
+                  onOpenAdmin();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-slate-800 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/35 dark:text-indigo-200 cursor-pointer"
               >
-                <Download className="h-3.5 w-3.5" /> שמור קובץ גיבוי
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>כניסת מנהל (Ctrl+M)</span>
               </button>
-              <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer">
-                {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-                <span>טען קובץ גיבוי</span>
-                <input type="file" accept=".json,application/json" onChange={handleImportJson} className="hidden" />
-              </label>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+              >
+                סגור
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold disabled:opacity-60 cursor-pointer"
+              >
+                {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>שמור הגדרות</span>
+              </button>
             </div>
-            {importStatus && <p className="text-xs font-semibold text-brand">{importStatus}</p>}
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
-            >
-              סגור
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="btn-brand inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold disabled:opacity-60 cursor-pointer"
-            >
-              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>שמור הגדרות</span>
-            </button>
           </div>
         </form>
       </div>

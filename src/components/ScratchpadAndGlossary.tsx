@@ -182,7 +182,15 @@ export function FloatingScratchpad({ player }: { player: string }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleChange("")}
+                    onClick={() => {
+                      if (!notes.trim()) return;
+                      const prev = notes;
+                      handleChange("");
+                      toast("הפנקס נוקה", "warning", {
+                        undoLabel: "בטל",
+                        onUndo: () => handleChange(prev),
+                      });
+                    }}
                     className="inline-flex items-center gap-1 font-bold text-rose-500 hover:underline cursor-pointer"
                   >
                     <Trash2 className="h-3 w-3" /> נקה
@@ -373,7 +381,7 @@ export function ChangelogAndHelpModal({
         <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 dark:text-white">
             <Sparkles className="h-5 w-5 text-brand" />
-            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.6.1</span>
+            <span>קיצורי מקלדת, מדריך ומה חדש ב-v3.6.5</span>
           </h2>
           <button type="button" onClick={onClose} aria-label="סגור חלון" className="rounded-xl p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
             <X className="h-5 w-5" />
@@ -422,13 +430,13 @@ export function ChangelogAndHelpModal({
           <div className="rounded-2xl border border-teal-200 bg-brand-soft/60 p-4 dark:border-teal-800/70">
             <h3 className="flex items-center gap-1.5 text-sm font-black text-brand">
               <HelpCircle className="h-4 w-4" />
-              <span>חידושי גרסה 3.6.1</span>
+              <span>חידושי גרסה 3.6.5</span>
             </h3>
             <ul className="mt-2 list-disc space-y-1.5 pr-5">
-              <li><strong>רינדור Markdown ונוסחאות נקיות ב-Unicode:</strong> תצוגת טבלאות, כותרות ורשימות ב-RTL במורה AI ובמחולל הסיכומים, ללא LaTeX שבור וללא מזהים פנימיים באנגלית + כפתור הדפסה נקי.</li>
-              <li><strong>עמדת בגרויות 2018–2026 מתוקנת:</strong> תצוגת שאלות מובנית במקום iframe חסום של משרד החינוך + כפתור ברור לפתיחת PDF רשמי בחלון חדש.</li>
-              <li><strong>תיקוני פריסה, גלילה ו-BiDi:</strong> סרגל עליון מאוורר ברוחב 1280px, גלילה אוטומטית לראש המסך במעבר לשוניות, הסתרת סרגל שיחות במסך מפוצל, ציון חזוי דטרמיניסטי ואבטחת PIN עם PBKDF2 + Salt.</li>
-              <li><strong>ליטוש מעבדות, X-Ray וכרטיסיות FSRS:</strong> הסרת איור כפול בגרמנית מאטלס האוסמוזה, כותרות מלאות במאמן 043386, גרף אלודאה מוגדל ומניעת שכפול ציטוטים ב-X-Ray.</li>
+              <li><strong>הפשטת ממשק (50% פחות עומס):</strong> סרגל עליון בן 4 פריטים, מסך בית לפי כלל 3 הכרטיסים, 4 לשוניות מאוחדות בסיכומים, חשיפה הדרגתית בהגדרות ומעבר כניסת מנהל לתחתית ההגדרות.</li>
+              <li><strong>מצב הפסקה בישיבה (3 דק׳), זוגות מבלבלים (30 שנ׳) ו-24 שע׳ לפני בגרות:</strong> חזרה ממוקדת ורגועה על כרטיסיות FSRS, נוסחאות, 8 טבלאות השוואה ומוקשים אישיים.</li>
+              <li><strong>סגירת לולאת AI לתרגול + קריאה אקטיבית:</strong> כפתורי ״+ כרטיסיית FSRS״, ״שמור למוקשים שלי״ ו״בחן אותי עכשיו״ במורה AI; קריאה רגועה, Cloze והדגשים בכוכב צהוב בסיכומי קמפוס IL.</li>
+              <li><strong>מאמן 043386 + מיקרו-UX של מוצר דגל:</strong> גרף SVG אוטומטי מהטבלה, סרגלון נוסחאות, 4 צ׳יפים לטעיתי כי..., טשטוש בהשהיה ו-Toast עם ״בטל״ ל-5 שניות.</li>
             </ul>
           </div>
         </div>

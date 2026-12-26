@@ -72,7 +72,7 @@ function buildBootstrap(db: DbSchema, playerInput?: string): BootstrapData {
   const rawWeeklyGoal = Number(db.settings.weekly_goal_target || 0);
   const weeklyGoalTarget = rawWeeklyGoal > 0 ? Math.round(rawWeeklyGoal) : Math.max(20, players.length * 7);
 
-  const playerErrReasons = db.errorReasons?.[player] || { trap: 0, concept: 0, graph: 0 };
+  const playerErrReasons = db.errorReasons?.[player] || { trap: 0, concept: 0, graph: 0, rushed: 0 };
   const activeStudy =
     db.studySession && db.studySession.active
       ? (() => {
@@ -104,6 +104,7 @@ function buildBootstrap(db: DbSchema, playerInput?: string): BootstrapData {
       trap: playerErrReasons.trap || 0,
       concept: playerErrReasons.concept || 0,
       graph: playerErrReasons.graph || 0,
+      rushed: playerErrReasons.rushed || 0,
     },
     studySession: activeStudy,
     stats: {

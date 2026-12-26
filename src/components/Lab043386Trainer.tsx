@@ -11,6 +11,7 @@ import {
   BarChart3,
   LineChart,
 } from "lucide-react";
+import FormulaToolbar from "./FormulaToolbar";
 
 interface LabDataset {
   id: string;
@@ -450,8 +451,15 @@ export default function Lab043386Trainer() {
         </label>
       </div>
 
-      <label className="block space-y-1.5 rounded-2xl border border-slate-200 p-4 text-xs font-extrabold dark:border-slate-800">
-        <span>5. הסבר ביולוגי לתוצאות (גורם ← מנגנון ← תוצאה)</span>
+      <div className="space-y-2 rounded-2xl border border-slate-200 p-4 text-xs font-extrabold dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>5. הסבר ביולוגי לתוצאות (גורם ← מנגנון ← תוצאה)</span>
+          <FormulaToolbar
+            onInsert={(sym) =>
+              setBioExplanation((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}${sym}`)
+            }
+          />
+        </div>
         <textarea
           rows={3}
           value={bioExplanation}
@@ -459,7 +467,7 @@ export default function Lab043386Trainer() {
           placeholder="הסבר את המגמות בטבלה בעזרת מושגים ביולוגיים מדויקים..."
           className="w-full rounded-xl border border-slate-300 bg-white p-3 text-xs font-normal dark:border-slate-700 dark:bg-slate-950"
         />
-      </label>
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -514,6 +522,124 @@ export default function Lab043386Trainer() {
               );
             })}
           </div>
+
+          {/* Classic Lab Error Detector */}
+          {(() => {
+            const classicErrors: string[] = [];
+            if (ds.correctGraph === "line" && graphType === "bar") {
+              classicErrors.push("שגיאה קלאסית: נבחר גרף עמודות למשתנה בלתי תלוי רציף! במקרה זה חובה לשרטט גרף רציף (קו).");
+            }
+            if (!xUnitInput.trim() || !yUnitInput.trim()) {
+              classicErrors.push(`חסרות יחידות מידה על אחד הצירים (${ds.xUnit} / ${ds.yUnit}) — מוריד ניקוד בטוח במעבדה 043386.`);
+            }
+            if (titleInput.trim().length > 0 && titleInput.trim().split(/\s+/).length < 4) {
+              classicErrors.push("כותרת חלקית מדי — הקפד לכלול: השפעת [משתנה בלתי תלוי] על [משתנה תלוי] ב-[אורגניזם/מערכת].");
+            }
+            if (classicErrors.length === 0) return null;
+            return (
+              <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-3 text-xs text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/35 dark:text-amber-100">
+                <div className="mb-1 font-black">⚠️ התראות שגיאות מעבדה קלאסיות:</div>
+                <ul className="list-disc space-y-1 pr-4">
+                  {classicErrors.map((e, i) => (
+                    <li key={i}>{e}</li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })()}
+
+          {/* Auto-generated SVG Graph from Dataset Rows */}
+          {(() => {
+            const W = 500;
+            const H = 220;
+            const pL = 56;
+            const pR = 24;
+            const pT = 26;
+            const pB = 42;
+            const iW = W - pL - pR;
+            const iH = H - pT - pB;
+            const xs = ds.rows.map((r) => Number(r.x));
+            const ys = ds.rows.map((r) => Number(r.y));
+            const numericX = xs.every((n) => Number.isFinite(n));
+            const minX = numericX ? Math.min(...xs) : 0;
+            const maxX = numericX ? Math.max(...xs) : Math.max(1, ds.rows.length - 1);
+            const maxY = Math.max(1, ...ys) * 1.15;
+            const mapX = (val: number, idx: number) =>
+              ds.correctGraph === "bar" || !numericX
+                ? pL + ((idx + 0.5) / Math.max(1, ds.rows.length)) * iW
+                : pL + ((val - minX) / (maxX - minX || 1)) * iW;
+            const mapY = (val: number) => pT + (1 - val / maxY) * iH;
+
+            return (
+              <div className="rounded-2xl border border-violet-200 bg-white p-3.5 dark:border-violet-900/50 dark:bg-slate-950/80">
+                <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-violet-800 dark:text-violet-300">
+                  <span>גרף SVG אוטומטי מהנתונים להשוואה ({ds.correctGraph === "bar" ? "עמודות" : "רציף"})</span>
+                  <span className="font-bold text-slate-500">{ds.modelTitle}</span>
+                </div>
+                <div dir="ltr" className="overflow-x-auto">
+                  <svg viewBox={`0 0 ${W} ${H}`} className="h-52 w-full min-w-[340px]" role="img" aria-label={ds.modelTitle}>
+                    {[0, 0.5, 1].map((t) => {
+                      const y = pT + t * iH;
+                      return (
+                        <g key={t}>
+                          <line x1={pL} y1={y} x2={W - pR} y2={y} className="stroke-slate-200 dark:stroke-slate-800" />
+                          <text x={pL - 6} y={y + 3} textAnchor="end" fontSize="10" className="fill-slate-500">
+                            {Math.round(maxY * (1 - t))}
+                          </text>
+                        </g>
+                      );
+                    })}
+                    <line x1={pL} y1={pT} x2={pL} y2={H - pB} className="stroke-slate-500" strokeWidth="1.5" />
+                    <line x1={pL} y1={H - pB} x2={W - pR} y2={H - pB} className="stroke-slate-500" strokeWidth="1.5" />
+                    {ds.correctGraph === "bar" ? (
+                      ds.rows.map((r, idx) => {
+                        const cx = mapX(Number(r.x), idx);
+                        const bw = Math.min(38, iW / Math.max(1, ds.rows.length) - 10);
+                        const y = mapY(Number(r.y));
+                        return (
+                          <g key={idx}>
+                            <rect x={cx - bw / 2} y={y} width={bw} height={Math.max(2, H - pB - y)} rx={4} fill="#7c3aed" opacity="0.85" />
+                            <text x={cx} y={H - pB + 14} textAnchor="middle" fontSize="9.5" className="fill-slate-600 dark:fill-slate-300">
+                              {r.x}
+                            </text>
+                          </g>
+                        );
+                      })
+                    ) : (
+                      <>
+                        <polyline
+                          fill="none"
+                          stroke="#7c3aed"
+                          strokeWidth="2.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={ds.rows.map((r, idx) => `${mapX(Number(r.x), idx)},${mapY(Number(r.y))}`).join(" ")}
+                        />
+                        {ds.rows.map((r, idx) => {
+                          const cx = mapX(Number(r.x), idx);
+                          const cy = mapY(Number(r.y));
+                          return (
+                            <g key={idx}>
+                              <circle cx={cx} cy={cy} r="4.5" fill="#7c3aed" stroke="#fff" strokeWidth="1.5" />
+                              <text x={cx} y={H - pB + 14} textAnchor="middle" fontSize="9.5" className="fill-slate-600 dark:fill-slate-300">
+                                {r.x}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </>
+                    )}
+                    <text x={pL + iW / 2} y={H - 8} textAnchor="middle" direction="rtl" fontSize="10.5" fontWeight="700" className="fill-slate-700 dark:fill-slate-200">
+                      {ds.xLabel} ({ds.xUnit})
+                    </text>
+                    <text x={pL} y={14} textAnchor="start" direction="rtl" fontSize="10" fontWeight="700" className="fill-slate-700 dark:fill-slate-200">
+                      {ds.yLabel} ({ds.yUnit})
+                    </text>
+                  </svg>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

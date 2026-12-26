@@ -1,36 +1,41 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# מפקדת הביולוגיה PRO — Biology HQ PRO
 
-## Getting Started
+פלטפורמת למידה חכמה, קבוצתית ומסונכרנת בענן להכנה לבגרות בביולוגיה **5 יח״ל** (שאלון עיוני `043381` + מעבדה `043386`, מותאמת לקורס **התא** בקמפוס IL — כל 12 היחידות ו-80 תתי-הפרקים).
 
-First, run the development server:
+> **English Summary:** Biology HQ PRO is a Next.js 15 + Supabase + Electron study platform for Israel's 5-unit Biology Bagrut (`043381` / `043386`). It combines offline-first IndexedDB caching, FSRS/SM-2 spaced repetition, a local Hebrew MiniSearch RAG AI tutor, Bagrut 2018–2026 exam bank, virtual labs, Lab 043386 graphing trainer, and Chavruta live study rooms.
+
+---
+
+## יכולות מרכזיות (v3.6.5)
+
+- **ממשק נקי ומופחת עומס:** סרגל עליון בן 4 פריטים, מסך בית לפי „כלל 3 הכרטיסים”, חשיפה הדרגתית בהגדרות, ו-4 לשוניות מאוחדות בספריית הסיכומים.
+- **מצב הפסקה בישיבה (3 דקות) + זוגות מבלבלים (30 שניות):** חזרה מהירה ללא הסחות על כרטיסיות FSRS, מוקשי בגרות והבחנות קלאסיות.
+- **מצב רגוע — 24 שעות לפני בגרות (Calm Cram Mode):** דף נוסחאות, 8 טבלאות השוואה ומוקשים אישיים בלבד.
+- **סגירת לולאת AI לתרגול:** מתחת לכל תשובת מורה AI — הפיכה לכרטיסיית FSRS, שמירה למוקשים שלי וקפיצה ישירה לבוחן.
+- **קריאה אקטיבית בסיכומי קמפוס IL:** מצב קריאה רגועה עם פס התקדמות, הסתרת מילות מפתח (Cloze) וסימון הדגשים בכוכב לדף חזרה לפני המבחן.
+- **מאמן מעבדה 043386 + X-Ray Grader:** גרף SVG אוטומטי מהנתונים להשוואה, זיהוי שגיאות מעבדה קלאסיות וסרגלון „צרף נוסחה” (`C₆H₁₂O₆`, `CO₂`, `O₂`, `H₂O`, `ATP`, `NAD⁺`, `°C`, `←`).
+- **אבטחה ואופליין:** גיבוב `PBKDF2 + Salt`, עוגיות סשן `HMAC`, הגנת CSP/Zod, תקרת שימוש יומית ל-AI, Electron sandboxed, ו-PWA + IndexedDB.
+
+## הרצה מקומית (Development)
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+לבניית ייצור (ללא `--turbopack`):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npx tsc --noEmit
+npm run lint
+npm run build
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## משתני סביבה (אופציונלי)
 
-## Learn More
+- `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` — לסנכרון ענן מלא.
+- `GEMINI_API_KEY` — אופציונלי להפעלת Gemini בצד השרת (קיים גם חיבור Puter חינמי ובודק X-Ray מקומי מיידי).
 
-To learn more about Next.js, take a look at the following resources:
+## שחרור גרסאות ושולחן עבודה (Windows EXE)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+יצירת תגית ו-Release ב-GitHub מפעילה אוטומטית את GitHub Actions לבניית `Biology-HQ-Setup.exe` עם Electron מוקשח (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`).

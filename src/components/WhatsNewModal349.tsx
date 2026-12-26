@@ -9,30 +9,30 @@ interface WhatsNewModal349Props {
   onOpenGuide?: () => void;
 }
 
-const HIGHLIGHTS_361 = [
+const HIGHLIGHTS_365 = [
   {
-    title: "רינדור Markdown ונוסחאות נקיות ב-Unicode במורה AI ובמחולל הסיכומים",
-    desc: "כותרות, טבלאות, הדגשות ורשימות ב-RTL ללא LaTeX שבור וללא מזהי קוד פנימיים באנגלית, עם שדה קלט צומח אוטומטית, הצגת שם המודל הפעיל, כפתור הדפסה נקי במחולל וציטוטי RAG מדויקים יותר.",
+    title: "ממשק נקי ב-50% פחות עומס: סרגל עליון בן 4 פריטים וכלל 3 הכרטיסים",
+    desc: "סרגל עליון רגוע (כותרת ותאריך, חיפוש Ctrl+K, פרופיל מרכזי, נקודת סנכרון ירוקה). מסך בית עם 3 כרטיסים ממוקדים בלבד ויתר הנתונים מאורגנים מתחת לקיפול, פלוס חשיפה הדרגתית ב״הגדרות מתקדמות״ ואיחוד ספריית הסיכומים ל-4 לשוניות.",
   },
   {
-    title: "עמדת בגרויות 2018–2026 מתוקנת ונקייה",
-    desc: "החלפת ה-iframe החסום של משרד החינוך בתצוגת שאלות מובנית ישירות מהמאגר המאוגד + כפתור ברור לפתיחת PDF רשמי בחלון חדש, סנכרון מספר השאלות ותיקון שורת הקלט.",
+    title: "מצב הפסקה בישיבה (3 דקות), זוגות מבלבלים (30 שניות) ו-24 שע׳ לפני בגרות",
+    desc: "סשן מהיר של 3 כרטיסיות FSRS ומוקש אחד, דו-קרב ממוקד על 5 ההבחנות הקלאסיות בבגרות, ומצב רגוע (Calm Cram Mode) שמשאיר רק נוסחאות, 8 טבלאות השוואה ומוקשים אישיים.",
   },
   {
-    title: "תיקוני פריסה, גלילה ומסך מפוצל",
-    desc: "סרגל עליון מאוורר ללא גלישה אופקית ברוחב 1280px, גלילה אוטומטית לראש העמוד בכל מעבר לשונית, והסתרת סרגל השיחות כברירת מחדל בחלונית מפוצלת.",
+    title: "סגירת לולאת AI לתרגול וקריאה אקטיבית בסיכומי קמפוס IL",
+    desc: "מתחת לכל תשובת מורה AI נוספו כפתורים: ״+ כרטיסיית FSRS״, ״שמור למוקשים שלי״ ו״בחן אותי על זה עכשיו״. בסיכומים נוספו קריאה רגועה, הסתרת מילות מפתח (Cloze) וסימון הדגשים בכוכב צהוב.",
   },
   {
-    title: "תאריך עברי, ציון חזוי דטרמיניסטי וניתוב חכם",
-    desc: "שנה עברית מדויקת באזור הזמן Asia/Jerusalem (תשפ״ז), ציון חזוי יציב ללא תנודות ברינדור, ופתיחה ישירה של מאמן ניתוח הניסויים מכרטיס פרק ג׳.",
+    title: "מאמן מעבדה 043386 עם גרף SVG אוטומטי + סרגלון נוסחאות",
+    desc: "שרטוט גרף SVG אוטומטי מנתוני הניסוי להשוואה, זיהוי שגיאות מעבדה קלאסיות (גרף עמודות למשתנה רציף, חוסר יחידות, כותרת חלקית) וסרגלון ״צרף נוסחה״ ב-X-Ray ובמאמן 043386.",
   },
   {
-    title: "ליטוש BiDi, מעבדות, X-Ray וכרטיסיות FSRS",
-    desc: "קומפוננטת LtrSpan למספרים ונוסחאות, תוויות עבריות לתרגולים אחרונים בקבוצה, הסרת האיור הכפול בגרמנית ממעבדת האוסמוזה, גרף אלודאה מוגדל, מניעת שכפול ציטוטים ב-X-Ray ויישור טקסטים ל-FSRS ו-PBKDF2 + Salt.",
+    title: "מיקרו-UX של מוצר דגל: Toast עם ״בטל״, טשטוש בהשהיה, יומן טעיתי כי... ו-README מעודכן",
+    desc: "שמירת סינון אחרון, 4 צ׳יפים מהירים לטעות, חגיגת שחרור מבנק הטעויות, ו-Toast ביטול ל-5 שניות בסגירת תרגול שמור או ניקוי פנקס טיוטה.",
   },
 ];
 
-/** One-time "What's New in v3.6.1" modal (controlled by localStorage key biohq_seen_3_6_1). */
+/** One-time "What's New in v3.6.5" modal (controlled by localStorage key biohq_seen_3_6_5). */
 export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNewModal349Props) {
   if (!open) return null;
 
@@ -40,7 +40,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="מה חדש בגרסה 3.6.1"
+      aria-label="מה חדש בגרסה 3.6.5"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -51,7 +51,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-black text-brand">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>עדכון ייצוב v3.6.1</span>
+              <span>מהדורת דגל נקייה v3.6.5</span>
             </span>
             <h2 className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               מה חדש במפקדת הביולוגיה PRO?
@@ -68,7 +68,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
         </div>
 
         <ul className="mt-4 space-y-2.5">
-          {HIGHLIGHTS_361.map((item) => (
+          {HIGHLIGHTS_365.map((item) => (
             <li
               key={item.title}
               className="flex items-start gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50"

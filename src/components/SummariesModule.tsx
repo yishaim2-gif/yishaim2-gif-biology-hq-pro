@@ -82,7 +82,14 @@ export default function SummariesModule({
   const [subTab, setSubTabRaw] = useState<"campus_cell" | "comparisons" | "library" | "cheatsheet" | "generator" | "phrasing">("campus_cell");
   const setSubTab = (next: "campus_cell" | "comparisons" | "library" | "cheatsheet" | "generator" | "phrasing") => {
     startSubTabTransition(() => setSubTabRaw(next));
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   };
+  const [tablesSubMode, setTablesSubMode] = useState<"eight" | "cheatsheet">("eight");
+  const [calmReading, setCalmReading] = useState(false);
+  const [clozeOn, setClozeOn] = useState(false);
+  const [revealedCloze, setRevealedCloze] = useState<Record<string, boolean>>({});
+  const [highlights, setHighlights] = useState<Array<{ key: string; subId: string; text: string }>>([]);
+  const [showHighlightsBox, setShowHighlightsBox] = useState(false);
   const [cellUnitId, setCellUnitId] = useState<number>(initialPos.unitId);
   const [cellSubId, setCellSubId] = useState<string>(initialPos.subId);
   const [cellSearch, setCellSearch] = useState<string>("");
@@ -98,6 +105,34 @@ export default function SummariesModule({
   const [genUnits, setGenUnits] = useState<number[]>([playerStage?.unitId || 4]);
   const [genSubchapterId, setGenSubchapterId] = useState<string>(playerStage?.subchapterId || "");
   const [genTopic, setGenTopic] = useState(playerStage && !playerStage.unitId ? playerStage.stageText : "");
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`biohq_highlights_${player}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setHighlights(parsed);
+      } else {
+        setHighlights([]);
+      }
+    } catch {
+      setHighlights([]);
+    }
+  }, [player]);
+
+  const toggleHighlight = (subId: string, idx: number, text: string) => {
+    const key = `${subId}:${idx}`;
+    setHighlights((prev) => {
+      const exists = prev.some((h) => h.key === key);
+      const next = exists ? prev.filter((h) => h.key !== key) : [{ key, subId, text }, ...prev].slice(0, 60);
+      try {
+        localStorage.setItem(`biohq_highlights_${player}`, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [genStyle, setGenStyle] = useState<"full" | "cheatsheet" | "compare" | "qa">("full");
   const [genMarkdown, setGenMarkdown] = useState("");
   const [genBusy, setGenBusy] = useState(false);
@@ -385,20 +420,20 @@ export default function SummariesModule({
             }`}
           >
             <BookOpen className="h-4 w-4" />
-            <span>סיכומי קמפוס IL — התא (80)</span>
+            <span>סיכומי קמפוס IL (80)</span>
           </button>
           <button
             id="tab-summaries-library"
             type="button"
             onClick={() => setSubTab("library")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-              subTab === "library"
+              subTab === "library" || subTab === "generator"
                 ? "btn-brand shadow-xs"
                 : "text-slate-600 dark:text-slate-300"
             }`}
           >
             <FileText className="h-4 w-4" />
-            <span>ספריית סיכומים ({summaries.length})</span>
+            <span>סיכומים אישיים ({summaries.length})</span>
           </button>
           <button
             id="tab-phrasing-bank"
@@ -414,43 +449,17 @@ export default function SummariesModule({
             <span>בנק הניסוחים (25)</span>
           </button>
           <button
-            id="tab-summary-generator"
-            type="button"
-            onClick={() => setSubTab("generator")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-              subTab === "generator"
-                ? "btn-brand shadow-xs"
-                : "text-slate-600 dark:text-slate-300"
-            }`}
-          >
-            <Sparkles className="h-4 w-4" />
-            <span>מחולל סיכומים (AI)</span>
-          </button>
-          <button
             id="tab-bagrut-cheatsheet"
             type="button"
             onClick={() => setSubTab("cheatsheet")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-              subTab === "cheatsheet"
+              subTab === "cheatsheet" || subTab === "comparisons"
                 ? "btn-brand shadow-xs"
                 : "text-slate-600 dark:text-slate-300"
             }`}
           >
             <Layers className="h-4 w-4" />
-            <span>טבלאות וגרפים</span>
-          </button>
-          <button
-            id="tab-bagrut-comparisons"
-            type="button"
-            onClick={() => setSubTab("comparisons")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-              subTab === "comparisons"
-                ? "btn-brand shadow-xs"
-                : "text-slate-600 dark:text-slate-300"
-            }`}
-          >
-            <Layers className="h-4 w-4" />
-            <span>8 טבלאות השוואה</span>
+            <span>טבלאות השוואה וגרפים</span>
           </button>
         </div>
       </div>
@@ -468,7 +477,6 @@ export default function SummariesModule({
         </div>
       )}
 
-      {subTab === "comparisons" && <ComparisonTablesLibrary />}
 
       {/* ================================================================= */}
       {/* TAB 0 (DEFAULT): CAMPUS IL CELL COURSE — 12 UNITS, 80 SUBCHAPTERS */}
@@ -696,7 +704,15 @@ export default function SummariesModule({
           </div>
 
           {/* Focused Subchapter Summary Card */}
-          <section className="rounded-2xl border-2 border-teal-500/30 bg-white p-6 shadow-xs dark:border-teal-500/30 dark:bg-[#111b2e]">
+          <section className={`relative overflow-hidden rounded-2xl border-2 border-teal-500/30 bg-white shadow-xs transition-all dark:border-teal-500/30 dark:bg-[#111b2e] ${calmReading ? "mx-auto max-w-2xl p-8" : "p-6"}`}>
+            {calmReading && (
+              <div className="absolute top-0 right-0 left-0 h-1 bg-slate-100 dark:bg-slate-800">
+                <div
+                  className="h-full bg-teal-500 transition-all"
+                  style={{ width: `${Math.min(100, Math.round((activeCellUnit.unitId / 12) * 100))}%` }}
+                />
+              </div>
+            )}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -783,18 +799,127 @@ export default function SummariesModule({
               </div>
             </div>
 
+            {/* Active Reading Toolbar */}
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-y border-slate-100 py-2.5 text-[11px] dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setCalmReading((v) => !v)}
+                className={`rounded-lg border px-2.5 py-1 font-extrabold transition cursor-pointer ${
+                  calmReading ? "border-teal-500 bg-teal-600 text-white" : "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                }`}
+              >
+                {calmReading ? "קריאה רגועה: פעיל" : "קריאה רגועה"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setClozeOn((v) => !v);
+                  setRevealedCloze({});
+                }}
+                className={`rounded-lg border px-2.5 py-1 font-extrabold transition cursor-pointer ${
+                  clozeOn ? "border-indigo-500 bg-indigo-600 text-white" : "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                }`}
+              >
+                {clozeOn ? "הצג מילות מפתח" : "הסתר מילות מפתח (Cloze)"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowHighlightsBox((v) => !v)}
+                className={`rounded-lg border px-2.5 py-1 font-extrabold transition cursor-pointer ${
+                  showHighlightsBox ? "border-amber-400 bg-amber-500 text-white" : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-200"
+                }`}
+              >
+                ★ הדגשים שלי לפני המבחן ({highlights.length})
+              </button>
+            </div>
+
+            {showHighlightsBox && (
+              <div className="mt-3 rounded-xl border border-amber-300/80 bg-amber-50/70 p-3.5 text-xs dark:border-amber-800/60 dark:bg-amber-950/25">
+                <div className="mb-1.5 font-black text-amber-900 dark:text-amber-200">הדגשים שלי לפני המבחן:</div>
+                {highlights.length === 0 ? (
+                  <p className="text-slate-600 dark:text-slate-300">עדיין לא סימנת משפטים. לחץ על ★ ליד כל נקודה חשובה בסיכום!</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {highlights.map((h) => (
+                      <li key={h.key} className="flex items-start justify-between gap-2 rounded-lg bg-white/85 px-2.5 py-1.5 dark:bg-slate-900/70">
+                        <span>
+                          <strong className="ml-1 text-teal-700 dark:text-teal-300">[{h.subId}]</strong>
+                          {h.text}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleHighlight(h.subId, Number(h.key.split(":")[1] || 0), h.text)}
+                          className="shrink-0 text-amber-500 hover:text-rose-500 cursor-pointer"
+                          title="הסר הדגשה"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
             <ul className="mt-4 space-y-2.5">
-              {activeCellSub.keyPoints.map((kp, idx) => (
-                <li
-                  key={idx}
-                  className="flex items-start gap-2.5 rounded-xl bg-slate-50/90 px-3.5 py-2.5 text-sm leading-relaxed text-slate-800 dark:bg-slate-900/60 dark:text-slate-100"
-                >
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
-                  <span>
-                    <BioText text={kp} />
-                  </span>
-                </li>
-              ))}
+              {activeCellSub.keyPoints.map((kp, idx) => {
+                const hKey = `${activeCellSub.id}:${idx}`;
+                const isStarred = highlights.some((h) => h.key === hKey);
+                const isRevealed = Boolean(revealedCloze[hKey]);
+                const words = kp.split(" ");
+                const splitAt = kp.indexOf(":");
+                return (
+                  <li
+                    key={idx}
+                    className={`flex items-start justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-sm leading-relaxed transition ${
+                      isStarred
+                        ? "border border-amber-300 bg-amber-100/70 text-slate-900 dark:border-amber-700 dark:bg-amber-950/35 dark:text-amber-50"
+                        : "bg-slate-50/90 text-slate-800 dark:bg-slate-900/60 dark:text-slate-100"
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
+                      <span className="min-w-0 flex-1">
+                        {clozeOn && !isRevealed ? (
+                          <button
+                            type="button"
+                            onClick={() => setRevealedCloze((prev) => ({ ...prev, [hKey]: true }))}
+                            className="text-right cursor-pointer"
+                          >
+                            {splitAt > 0 && splitAt < 38 ? (
+                              <>
+                                <strong className="font-black text-teal-800 dark:text-teal-300">{kp.slice(0, splitAt + 1)}</strong>{" "}
+                                <span className="inline-block rounded bg-indigo-200/80 px-2 py-0.5 text-xs font-bold text-indigo-900 dark:bg-indigo-900/70 dark:text-indigo-200">
+                                  לחץ לחשיפת ההסבר...
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <span>{words.slice(0, Math.max(2, Math.floor(words.length / 2))).join(" ")} </span>
+                                <span className="inline-block rounded bg-indigo-200/80 px-2 py-0.5 text-xs font-bold text-indigo-900 dark:bg-indigo-900/70 dark:text-indigo-200">
+                                  לחץ לחשיפת ההמשך...
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        ) : (
+                          <BioText text={kp} />
+                        )}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleHighlight(activeCellSub.id, idx, kp)}
+                      title={isStarred ? "הסר הדגשה צהובה" : "סמן בכוכב להדגשה לפני המבחן"}
+                      className={`shrink-0 rounded-lg px-1.5 py-0.5 text-sm leading-none transition cursor-pointer ${
+                        isStarred ? "text-amber-500 scale-110" : "text-slate-300 hover:text-amber-400 dark:text-slate-600"
+                      }`}
+                    >
+                      {isStarred ? "★" : "☆"}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
 
             <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/80 px-4 py-3 text-xs leading-relaxed text-indigo-950 dark:border-indigo-800/70 dark:bg-indigo-950/40 dark:text-indigo-100">
@@ -1262,6 +1387,21 @@ export default function SummariesModule({
       {/* ================================================================= */}
       {subTab === "library" && (
         <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50/70 px-5 py-3.5 dark:border-sky-900/50 dark:bg-sky-950/25">
+            <div className="text-xs">
+              <div className="font-black text-sky-900 dark:text-sky-200">סיכומים אישיים ויצירה עם AI</div>
+              <div className="text-sky-700/85 dark:text-sky-300/85">העלה סיכום מהמחשב או הפק סיכום חדש בעברית מבוסס קמפוס IL.</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSubTab("generator")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-black text-white shadow-xs transition hover:bg-sky-700 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>+ צור סיכום AI</span>
+            </button>
+          </div>
+
           {/* Upload Box */}
           <form
             onSubmit={handleUpload}
@@ -1468,8 +1608,33 @@ export default function SummariesModule({
       {/* ================================================================= */}
       {/* TAB 2: BUILT-IN BAGRUT CHEAT SHEETS                               */}
       {/* ================================================================= */}
-      {subTab === "cheatsheet" && (
-        <div className="space-y-6">
+      {(subTab === "cheatsheet" || subTab === "comparisons") && (
+        <div className="space-y-5">
+          <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs dark:border-slate-700 dark:bg-[#111b2e]">
+            <button
+              type="button"
+              onClick={() => setTablesSubMode("eight")}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition cursor-pointer ${
+                tablesSubMode === "eight" ? "btn-brand" : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              8 טבלאות השוואה בגרותיות
+            </button>
+            <button
+              type="button"
+              onClick={() => setTablesSubMode("cheatsheet")}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition cursor-pointer ${
+                tablesSubMode === "cheatsheet" ? "btn-brand" : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              אינדיקטורים, מעבר חומרים וגרפים
+            </button>
+          </div>
+
+          {tablesSubMode === "eight" ? (
+            <ComparisonTablesLibrary />
+          ) : (
+            <div className="space-y-6">
           {/* Table 1: Lab Indicators */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#111c2e]">
             <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-white">
@@ -1602,6 +1767,8 @@ export default function SummariesModule({
               </div>
             </div>
           </section>
+            </div>
+          )}
         </div>
       )}
 

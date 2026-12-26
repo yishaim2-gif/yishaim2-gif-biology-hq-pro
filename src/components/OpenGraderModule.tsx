@@ -38,6 +38,7 @@ import BioText from "./BioText";
 import { evaluateAnswerLocally } from "@/lib/local-xray";
 import { clearSession, loadSession, saveSession } from "@/lib/session-store";
 import VoiceDictationButton from "./VoiceDictationButton";
+import FormulaToolbar from "./FormulaToolbar";
 
 interface OpenGraderModuleProps {
   player?: string;
@@ -925,6 +926,12 @@ export default function OpenGraderModule({
                 </span>
               </span>
             </label>
+            <FormulaToolbar
+              className="mb-2"
+              onInsert={(sym) =>
+                setStudentAnswer((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}${sym}`)
+              }
+            />
             <textarea
               rows={7}
               value={studentAnswer}

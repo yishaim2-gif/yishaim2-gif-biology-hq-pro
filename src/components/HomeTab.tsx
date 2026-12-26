@@ -57,6 +57,12 @@ const DailyLogAndQuizModal = dynamic(() => import("./DailyLogAndQuizModal"), {
 const ConceptWebModal = dynamic(() => import("./ConceptWebModal"), {
   loading: () => <ModalLoadingSkeleton label="טוען קורי הביולוגיה..." />,
 });
+const BreakAndPairsModal = dynamic(() => import("./BreakAndPairsModal"), {
+  loading: () => <ModalLoadingSkeleton label="טוען מצב הפסקה..." />,
+});
+const CalmCramModal = dynamic(() => import("./CalmCramModal"), {
+  loading: () => <ModalLoadingSkeleton label="טוען מצב רגוע..." />,
+});
 
 interface HomeTabProps {
   data: BootstrapData;
@@ -106,6 +112,9 @@ export default function HomeTab({
   const [conceptWebOpen, setConceptWebOpen] = useState(false);
   const [dailyModalOpen, setDailyModalOpen] = useState(false);
   const [showDeepeningCompare, setShowDeepeningCompare] = useState(false);
+  const [breakPairsMode, setBreakPairsMode] = useState<"break" | "pairs" | null>(null);
+  const [calmCramOpen, setCalmCramOpen] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
 
   // Inline personal stage editor (saved permanently to server + localStorage)
   const [stageEditorOpen, setStageEditorOpen] = useState(false);
@@ -357,13 +366,15 @@ export default function HomeTab({
   }, [data.schedule, player]);
 
   const errorInsight = useMemo(() => {
-    const er = data.errorReasons || { trap: 0, concept: 0, graph: 0 };
-    const total = er.trap + er.concept + er.graph;
+    const er = data.errorReasons || { trap: 0, concept: 0, graph: 0, rushed: 0 };
+    const rushedCount = er.rushed || 0;
+    const total = er.trap + er.concept + er.graph + rushedCount;
     if (total < 2) return null;
-    const entries: Array<{ key: "trap" | "concept" | "graph"; count: number; msg: string }> = [
+    const entries: Array<{ key: "trap" | "concept" | "graph" | "rushed"; count: number; msg: string }> = [
+      { key: "rushed", count: rushedCount, msg: "מקריאה מהירה מדי — עצור לשנייה וקרא את כל השאלה עד הסוף!" },
       { key: "trap", count: er.trap, msg: "ממילות מוקש ('רק', 'אינו', 'תמיד') — האט בקריאת מילים מודגשות!" },
-      { key: "concept", count: er.concept, msg: "משכחת מושגים — מומלץ לחזק עם כרטיסיות המושגים!" },
-      { key: "graph", count: er.graph, msg: "מפיענוח גרפים וניסויים — תרגל במעבדות ובמאמן פרק ג׳!" },
+      { key: "concept", count: er.concept, msg: "משכחת מושגים — מומלץ לחזק עם כרטיסיות FSRS!" },
+      { key: "graph", count: er.graph, msg: "מבלבול בהבנה / גרפים — תרגל במעבדות ובמאמן פרק ג׳!" },
     ];
     entries.sort((a, b) => b.count - a.count);
     const top = entries[0];
@@ -586,91 +597,69 @@ export default function HomeTab({
     <div className="space-y-6">
       <PwaInstallBanner />
 
-      {/* FOCUSED HERO: "המשימה שלך עכשיו" — Start learning in 3 seconds */}
+      {/* CARD 1: "התחל את הסשן של היום" — Clean 20-min guided flow + 3-min Yeshiva Break Mode */}
       <section
         className="rounded-3xl p-5 text-white shadow-lg sm:p-6"
-        style={{
-          backgroundImage: "var(--hero-gradient)",
-        }}
+        style={{ backgroundImage: "var(--hero-gradient)" }}
       >
-        {/* Top Meta Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold backdrop-blur-xs">
               <Calendar className="h-3.5 w-3.5" />
               <span>{hebrewDate}</span>
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-3 py-1 text-[11px] font-extrabold text-amber-100 tabular-nums">
-              🎯 בגרות {data.curriculumConfig?.targetBagrutYear || "תשפ״ח"} • בעוד {bagrutCountdownDays} ימים
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => (onOpenWrongBank ? onOpenWrongBank() : onNavigateTab("practice"))}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold tabular-nums backdrop-blur-xs transition hover:bg-white/25 cursor-pointer"
-              title="מעבר ישיר לבנק השגיאות"
+              onClick={() => {
+                setStageDraft(data.playerStage?.stageText || "");
+                setStageEditorOpen((v) => !v);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/15 px-3 py-1 text-[11px] font-extrabold text-white backdrop-blur-xs transition hover:bg-white/25 cursor-pointer"
+              title="השלב האישי שלך נשמר בענן — לחץ כדי לעדכן"
             >
-              <span>🎯 בנק שגיאות: {data.stats.wrongBankCount}</span>
+              <MapPin className="h-3 w-3 text-amber-200" />
+              <span>{data.playerStage ? `שלב ${data.playerStage.stageText}` : "בחר שלב (לדוג׳ 3.4)"}</span>
+              <Pencil className="h-3 w-3 opacity-80" />
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setCalmCramOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-3 py-1 text-[11px] font-extrabold text-white transition hover:bg-white/25 cursor-pointer"
+          >
+            <span>24 שע׳ לפני בגרות</span>
+          </button>
         </div>
 
-        {/* Core Mission Content */}
-        <div className="mt-4 grid gap-4 lg:grid-cols-[1.25fr_1fr] lg:items-center">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-white/85">
-                <Target className="h-4 w-4" />
-                <span>המשימה שלך עכשיו • שלום {player}!</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setStageDraft(data.playerStage?.stageText || "");
-                  setStageEditorOpen((v) => !v);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/15 px-3 py-1 text-[11px] font-extrabold text-white backdrop-blur-xs transition hover:bg-white/25 cursor-pointer"
-                title="השלב האישי שלך נשמר בענן — לחץ כדי לעדכן"
-              >
-                <MapPin className="h-3 w-3 text-amber-200" />
-                <span>
-                  {data.playerStage
-                    ? `שלב ${data.playerStage.stageText}`
-                    : "בחר שלב (לדוג׳ 3.4)"}
-                </span>
-                <Pencil className="h-3 w-3 opacity-80" />
-              </button>
+        <div className="mt-4 grid gap-4 lg:grid-cols-[1.35fr_1fr] lg:items-center">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-white/85">
+              <Target className="h-4 w-4" />
+              <span>התחל את הסשן של היום • שלום {player}</span>
             </div>
-            <h1 className="text-xl font-black leading-snug tracking-tight sm:text-2xl">
+            <h1 className="text-xl font-black leading-snug sm:text-2xl">
               {nextUncompleted.label}: {nextUncompleted.title}
             </h1>
             <p className="text-xs leading-relaxed text-white/90 sm:text-sm">
-              {activeCourseObj ? `${activeCourseObj.title}` : "מסלול 5 יח״ל"}
-              {nextUncompleted.unitTitle ? ` • ${nextUncompleted.unitTitle}` : ""}
-              {currentMilestone ? ` — יעד השלב: ${currentMilestone.goal}` : ""}
+              המלצה ל-20 דקות: כרטיסיות FSRS ← {nextUncompleted.label} ← שאלת מוקש אחת.
             </p>
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+            <div className="flex flex-wrap items-center gap-2 pt-1.5 text-xs">
               <button
                 type="button"
-                onClick={() =>
-                  handleStartWithMemory(nextUncompleted.unitId, nextUncompleted.subchapterId, nextUncompleted.label)
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 font-extrabold text-white transition hover:bg-white/25 cursor-pointer"
+                onClick={() => setBreakPairsMode("pairs")}
+                className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-3 py-1.5 font-extrabold text-white transition hover:bg-white/25 cursor-pointer"
               >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>תרגל את {nextUncompleted.label}</span>
+                <Flame className="h-3.5 w-3.5 text-amber-300" />
+                <span>זוגות מבלבלים (30 שנ׳)</span>
               </button>
-              {lastVisited && lastVisited.subchapterId !== nextUncompleted.subchapterId && (
-                <button
-                  type="button"
-                  onClick={() => handleStartWithMemory(lastVisited.unitId, lastVisited.subchapterId, lastVisited.label)}
-                  className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 font-bold text-white/90 transition hover:bg-white/20 cursor-pointer"
-                >
-                  <span>או המשך מ-{lastVisited.label}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setConceptWebOpen(true)}
+                className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 font-bold text-white/90 transition hover:bg-white/20 cursor-pointer"
+              >
+                <Network className="h-3.5 w-3.5" />
+                <span>קורי הביולוגיה</span>
+              </button>
               {activeCourseObj?.campusIlUrl && (
                 <a
                   href={activeCourseObj.campusIlUrl}
@@ -679,60 +668,33 @@ export default function HomeTab({
                   className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 font-bold text-white/90 transition hover:bg-white/20"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
-                  <span>פתח קמפוס IL</span>
+                  <span>קמפוס IL</span>
                 </a>
               )}
             </div>
           </div>
 
-          {/* 2 Primary 3-Second Action Buttons */}
-          <div className="flex flex-col gap-2.5 sm:flex-row lg:flex-col">
+          <div className="flex flex-col gap-2">
             <button
               type="button"
-              onClick={() => setDailyModalOpen(true)}
-              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-teal-900 shadow-lg transition hover:bg-slate-50 dark:bg-amber-300 dark:text-slate-950 dark:hover:bg-amber-200 cursor-pointer"
+              onClick={() =>
+                handleStartWithMemory(nextUncompleted.unitId, nextUncompleted.subchapterId, nextUncompleted.label)
+              }
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-teal-900 shadow-lg transition hover:bg-slate-50 dark:bg-amber-300 dark:text-slate-950 cursor-pointer"
             >
-              <Sparkles className="h-4 w-4" />
-              <span>למדתי היום ← בוחן מיידי</span>
+              <Play className="h-4 w-4 fill-current" />
+              <span>המשך מאיפה שעצרתי ({nextUncompleted.label})</span>
             </button>
-
-            <div className="flex flex-1 gap-2">
-              <button
-                type="button"
-                onClick={onStartSprint}
-                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-2xl border border-white/35 bg-white/15 px-4 py-2.5 text-sm font-extrabold text-white backdrop-blur-xs transition hover:bg-white/25 cursor-pointer"
-              >
-                <Zap className="h-4 w-4 fill-amber-300 text-amber-300" />
-                <span>ספרינט הפסקה (5 דקות)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setConceptWebOpen(true)}
-                title="מפת קשרי מושגים — קורי הביולוגיה"
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-2xl border border-white/30 bg-white/10 px-3.5 py-2.5 text-xs font-extrabold text-white backdrop-blur-xs transition hover:bg-white/25 cursor-pointer"
-              >
-                <Network className="h-4 w-4" />
-                <span className="hidden sm:inline">קורי הביולוגיה</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setBreakPairsMode("break")}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-white/35 bg-white/15 px-4 py-2.5 text-sm font-extrabold text-white backdrop-blur-xs transition hover:bg-white/25 cursor-pointer"
+            >
+              <Zap className="h-4 w-4 fill-amber-300 text-amber-300" />
+              <span>מצב הפסקה בישיבה — 3 דקות</span>
+            </button>
           </div>
         </div>
-
-        <HeroProgressAndTip
-          percent={cellProgress.percent}
-          stageLabel={data.playerStage?.stageText || ""}
-          doneCount={cellProgress.done}
-          totalCount={cellProgress.total}
-          streakDays={studyDayStreak}
-          continueLabel={
-            lastVisited ? lastVisited.label : `${nextUncompleted.label}: ${nextUncompleted.title}`
-          }
-          onContinue={() =>
-            lastVisited
-              ? handleStartWithMemory(lastVisited.unitId, lastVisited.subchapterId, lastVisited.label)
-              : handleStartWithMemory(nextUncompleted.unitId, nextUncompleted.subchapterId, nextUncompleted.label)
-          }
-        />
 
         {/* Inline Permanent Stage Editor */}
         {stageEditorOpen && (
@@ -784,7 +746,7 @@ export default function HomeTab({
         )}
       </section>
 
-      {/* Saved / Paused Session Resume Banner */}
+      {/* CARD 2: "המשך תרגול שמור" (only renders when saved sessions exist; max 2 visible) */}
       <ResumeSessionBanner
         player={player}
         onResume={(kind) => {
@@ -793,67 +755,145 @@ export default function HomeTab({
         }}
       />
 
-      {/* Flagship Live Predicted Bagrut Score Card + Adaptive Mock + Printable Revision Sheet */}
-      <PredictedScoreCard
-        player={player}
-        stageText={data.playerStage?.stageText}
-        cellPercent={cellProgress.percent}
-        accuracyPct={(() => {
-          const studied = data.units.filter((u) => u.courseId === "cell" && u.mastery > 0);
-          return studied.length > 0
-            ? Math.round(studied.reduce((acc, u) => acc + u.mastery, 0) / studied.length)
-            : 0;
-        })()}
-        wrongBankCount={data.stats.wrongBankCount}
-        onStartAdaptiveMock={() => {
-          if (onStartAdaptiveMock) onStartAdaptiveMock();
-          else onNavigateTab("practice");
-        }}
-      />
-
-      {/* Personal Smart Study Path & Today's Task Card (Units 3-12, Tue/Wed/Thu proportional) */}
-      <MyStudyPathModule
-        player={player}
-        playerStage={data.playerStage}
-        onStartSubchapter={(unitId, subchapterId) => handleStartWithMemory(unitId, subchapterId, `תת-פרק ${subchapterId}`)}
-      />
-
-      {/* Personal Error-Tagging Diagnostic Insight Banner (only shown when relevant) */}
-      {errorInsight && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-500/10 px-4 py-3 text-xs text-amber-950 dark:border-amber-800/70 dark:text-amber-200">
-          <div className="flex items-center gap-2 font-bold">
-            <Brain className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
-            <span>
-              מאבחן הטעויות שלך ({errorInsight.total} תיוגים): <strong className="tabular-nums">{errorInsight.pct}%</strong>{" "}
-              מהטעויות השבוע הן {errorInsight.msg}
-            </span>
+      {/* CARD 3: Single Compact Progress & Countdown Card */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs dark:border-white/10 dark:bg-[#111b2e]">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-teal-500/15 text-base font-black text-teal-800 tabular-nums dark:text-teal-300">
+            {cellProgress.percent}%
           </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-black text-slate-900 dark:text-white">
+              <span>התקדמות בקורס התא</span>
+              <span className="text-xs font-bold text-slate-500 tabular-nums" dir="ltr">
+                {cellProgress.done}/{cellProgress.total}
+              </span>
+              {studyDayStreak > 0 && (
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-extrabold text-amber-800 tabular-nums dark:text-amber-300">
+                  רצף {studyDayStreak} ימים
+                </span>
+              )}
+            </div>
+            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className="h-full rounded-full bg-teal-600 transition-all duration-300"
+                style={{ width: `${Math.max(2, Math.min(100, cellProgress.percent))}%` }}
+              />
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              <span>יעד קרוב: {currentMilestone?.hebrewMonth || "ר״ח אדר א׳ (תשפ״ז)"}</span>
+              <span>•</span>
+              <span className="tabular-nums">בגרות {data.curriculumConfig?.targetBagrutYear || "תשפ״ח"} בעוד {bagrutCountdownDays} ימים</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => onNavigateTab("practice")}
-            className="rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-amber-700 cursor-pointer"
+            onClick={() => (onOpenWrongBank ? onOpenWrongBank() : onNavigateTab("practice"))}
+            className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-900 hover:bg-amber-100 tabular-nums dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-200 cursor-pointer"
           >
-            תרגל חכם
+            בנק שגיאות: {data.stats.wrongBankCount}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDailyModalOpen(true)}
+            className="btn-brand rounded-xl px-3.5 py-2 text-xs font-extrabold cursor-pointer"
+          >
+            בוחן יומי מהיר
+          </button>
+          <button
+            type="button"
+            onClick={onStartSprint}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:border-teal-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+          >
+            ספרינט 5 דק׳
           </button>
         </div>
-      )}
+      </section>
 
-      {/* Single Central Study Path Widget above (MyStudyPathModule) */}
+      {/* Collapsible Secondary Area: Full Progress, Planning, 4 Courses, Heatmap & Hebrew Schedule */}
+      <button
+        type="button"
+        onClick={() => setShowDetails((v) => !v)}
+        className="flex w-full items-center justify-between rounded-2xl border border-slate-200 bg-white/80 px-5 py-3 text-sm font-black text-slate-800 shadow-2xs transition hover:border-teal-500 dark:border-white/10 dark:bg-[#111b2e] dark:text-white cursor-pointer"
+      >
+        <span>התקדמות ותכנון מפורט (ציון חזוי, מסלול עבודה, 4 קורסים, מפת 12 שבועות ולוח זמנים עברי)</span>
+        {showDetails ? <ChevronUp className="h-4 w-4 text-teal-600" /> : <ChevronDown className="h-4 w-4 text-teal-600" />}
+      </button>
 
-      {/* SUB-VIEW SWITCHER */}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setSubView("curriculum")}
-          className={`inline-flex min-h-11 items-center gap-2 rounded-2xl px-5 py-2.5 text-sm font-extrabold transition cursor-pointer ${
-            subView === "curriculum"
-              ? "btn-brand shadow-sm"
-              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111b2e] dark:text-slate-200"
-          }`}
-        >
-          <BookOpen className="h-4 w-4" />
-          <span>4 קורסי הבגרות ({data.units.length} יחידות)</span>
-        </button>
+      {showDetails && (
+        <div className="space-y-6">
+          <HeroProgressAndTip
+            percent={cellProgress.percent}
+            stageLabel={data.playerStage?.stageText || ""}
+            doneCount={cellProgress.done}
+            totalCount={cellProgress.total}
+            streakDays={studyDayStreak}
+            continueLabel={lastVisited ? lastVisited.label : `${nextUncompleted.label}: ${nextUncompleted.title}`}
+            onContinue={() =>
+              lastVisited
+                ? handleStartWithMemory(lastVisited.unitId, lastVisited.subchapterId, lastVisited.label)
+                : handleStartWithMemory(nextUncompleted.unitId, nextUncompleted.subchapterId, nextUncompleted.label)
+            }
+          />
+
+          <PredictedScoreCard
+            player={player}
+            stageText={data.playerStage?.stageText}
+            cellPercent={cellProgress.percent}
+            accuracyPct={(() => {
+              const studied = data.units.filter((u) => u.courseId === "cell" && u.mastery > 0);
+              return studied.length > 0
+                ? Math.round(studied.reduce((acc, u) => acc + u.mastery, 0) / studied.length)
+                : 0;
+            })()}
+            wrongBankCount={data.stats.wrongBankCount}
+            onStartAdaptiveMock={() => {
+              if (onStartAdaptiveMock) onStartAdaptiveMock();
+              else onNavigateTab("practice");
+            }}
+          />
+
+          <MyStudyPathModule
+            player={player}
+            playerStage={data.playerStage}
+            onStartSubchapter={(unitId, subchapterId) => handleStartWithMemory(unitId, subchapterId, `תת-פרק ${subchapterId}`)}
+          />
+
+          {errorInsight && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-500/10 px-4 py-3 text-xs text-amber-950 dark:border-amber-800/70 dark:text-amber-200">
+              <div className="flex items-center gap-2 font-bold">
+                <Brain className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
+                <span>
+                  מאבחן הטעויות שלך ({errorInsight.total} תיוגים): <strong className="tabular-nums">{errorInsight.pct}%</strong>{" "}
+                  מהטעויות השבוע הן {errorInsight.msg}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab("practice")}
+                className="rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-amber-700 cursor-pointer"
+              >
+                תרגל חכם
+              </button>
+            </div>
+          )}
+
+          {/* SUB-VIEW SWITCHER */}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setSubView("curriculum")}
+              className={`inline-flex min-h-11 items-center gap-2 rounded-2xl px-5 py-2.5 text-sm font-extrabold transition cursor-pointer ${
+                subView === "curriculum"
+                  ? "btn-brand shadow-sm"
+                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111b2e] dark:text-slate-200"
+              }`}
+            >
+              <BookOpen className="h-4 w-4" />
+              <span>4 קורסי הבגרות ({data.units.length} יחידות)</span>
+            </button>
         <button
           type="button"
           onClick={() => setSubView("schedule")}
@@ -1247,7 +1287,7 @@ export default function HomeTab({
                   type="button"
                   onClick={() =>
                     printScheduleHtml(
-                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.6.1",
+                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.6.5",
                       data.schedule.map((m) => ({
                         month: `${m.hebrewMonth} (${m.gregorianHint})`,
                         goal: m.goal,
@@ -1484,11 +1524,25 @@ export default function HomeTab({
           </form>
         </div>
       )}
+        </div>
+      )}
 
       <ConceptWebModal
         open={conceptWebOpen}
         onClose={() => setConceptWebOpen(false)}
         onPracticeUnits={(unitId) => handleStartWithMemory(unitId, undefined, `יחידה ${unitId}`)}
+      />
+
+      <BreakAndPairsModal
+        mode={breakPairsMode}
+        onClose={() => setBreakPairsMode(null)}
+        playerUnitId={data.playerStage?.unitId || 5}
+      />
+
+      <CalmCramModal
+        open={calmCramOpen}
+        player={player}
+        onClose={() => setCalmCramOpen(false)}
       />
 
       <DailyLogAndQuizModal

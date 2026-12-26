@@ -50,7 +50,7 @@ export function UiFeedbackProvider({ children }: { children: React.ReactNode }) 
       setToasts((prev) => [...prev.slice(-3), { id, message, variant, ...opts }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 2800);
+      }, opts?.onUndo ? 5200 : 2800);
     },
     []
   );

@@ -6,10 +6,12 @@ import {
   clearSession,
   formatRemainingClock,
   listSavedSessions,
+  saveSession,
   SESSION_CHANGED_EVENT,
   type SavedSessionKind,
   type SavedSessionMeta,
 } from "@/lib/session-store";
+import { useUiFeedback } from "./UiFeedback";
 
 interface ResumeSessionBannerProps {
   player: string;
@@ -22,7 +24,7 @@ const KIND_LABELS: Record<SavedSessionKind, string> = {
   simulator: "סימולטור בגרות",
   practice: "תרגול / ספרינט",
   xray: "X-Ray פתוחות",
-  flashcards: "כרטיסיות SM-2",
+  flashcards: "כרטיסיות FSRS",
 };
 
 export default function ResumeSessionBanner({
@@ -31,7 +33,9 @@ export default function ResumeSessionBanner({
   onResume,
   compact = false,
 }: ResumeSessionBannerProps) {
+  const { toast } = useUiFeedback();
   const [sessions, setSessions] = useState<SavedSessionMeta[]>([]);
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     const refresh = () => {
@@ -49,6 +53,9 @@ export default function ResumeSessionBanner({
 
   if (sessions.length === 0) return null;
 
+  const visibleSessions = showAll ? sessions : sessions.slice(0, 2);
+  const hiddenCount = Math.max(0, sessions.length - 2);
+
   return (
     <section
       className={`rounded-2xl border border-amber-300/80 bg-gradient-to-l from-amber-50/90 via-white to-teal-50/70 shadow-xs dark:border-amber-700/60 dark:from-amber-950/35 dark:via-[#111b2e] dark:to-teal-950/25 ${
@@ -60,13 +67,19 @@ export default function ResumeSessionBanner({
           <Pause className="h-3.5 w-3.5" />
           <span>המשך תרגול שמור ({sessions.length})</span>
         </div>
-        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-          המצב, השאלה, הסימונים והטיימר נשמרו אוטומטית בדפדפן
-        </span>
+        {hiddenCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
+            className="text-[11px] font-extrabold text-amber-800 hover:underline dark:text-amber-300 cursor-pointer"
+          >
+            {showAll ? "הצג פחות" : `עוד שמורים (${hiddenCount})`}
+          </button>
+        )}
       </div>
 
-      <div className={`grid gap-2 ${sessions.length > 1 ? "sm:grid-cols-2" : "grid-cols-1"}`}>
-        {sessions.slice(0, 4).map((s) => {
+      <div className={`grid gap-2 ${visibleSessions.length > 1 ? "sm:grid-cols-2" : "grid-cols-1"}`}>
+        {visibleSessions.map((s) => {
           const clock = formatRemainingClock(s.secondsLeft);
           return (
             <div
@@ -115,7 +128,14 @@ export default function ResumeSessionBanner({
                 </button>
                 <button
                   type="button"
-                  onClick={() => clearSession(player, s.kind)}
+                  onClick={() => {
+                    const snapshot = { ...s };
+                    clearSession(player, s.kind);
+                    toast(`התרגול "${s.label}" נמחק`, "warning", {
+                      undoLabel: "בטל",
+                      onUndo: () => saveSession(snapshot),
+                    });
+                  }}
                   title="מחק סשן שמור"
                   aria-label="מחק סשן שמור"
                   className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800 cursor-pointer"

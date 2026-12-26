@@ -15,7 +15,7 @@ export type NavTab = "home" | "practice" | "summaries" | "tutor" | "chat";
 
 export type AccentPalette = "teal" | "indigo" | "emerald" | "sky" | "rose";
 
-export type ErrorReasonKey = "trap" | "concept" | "graph";
+export type ErrorReasonKey = "trap" | "concept" | "graph" | "rushed";
 
 export interface StudySessionState {
   active: boolean;
