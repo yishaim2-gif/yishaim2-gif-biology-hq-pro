@@ -373,6 +373,100 @@ function saveWindowState() {
   }
 }
 
+function isSafeExternalUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ""));
+    return parsed.protocol === "https:" || parsed.protocol === "http:" || parsed.protocol === "mailto:";
+  } catch {
+    return false;
+  }
+}
+
+function openExternalSafe(rawUrl) {
+  if (!isSafeExternalUrl(rawUrl)) return false;
+  shell.openExternal(String(rawUrl)).catch(() => undefined);
+  return true;
+}
+
+function parseSemverParts(raw) {
+  const m = String(raw || "").replace(/^v/i, "").match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function isNewerVersion(remoteVer, localVer) {
+  const r = parseSemverParts(remoteVer);
+  const l = parseSemverParts(localVer);
+  if (!r || !l) return false;
+  for (let i = 0; i < 3; i++) {
+    if (r[i] > l[i]) return true;
+    if (r[i] < l[i]) return false;
+  }
+  return false;
+}
+
+let pendingUpdateInfo = null;
+const GITHUB_RELEASE_API = "https://api.github.com/repos/yishaim2-gif/yishaim2-gif-biology-hq-pro/releases/latest";
+
+function injectUpdateBannerIfNeeded() {
+  if (!pendingUpdateInfo || !mainWindow || mainWindow.isDestroyed()) return;
+  const safeTag = String(pendingUpdateInfo.version || "").replace(/[^0-9A-Za-z._-]/g, "");
+  const safeUrl = isSafeExternalUrl(pendingUpdateInfo.url)
+    ? pendingUpdateInfo.url
+    : "https://github.com/yishaim2-gif/yishaim2-gif-biology-hq-pro/releases/latest";
+  try {
+    mainWindow.webContents.send("bio:update-available", pendingUpdateInfo);
+  } catch {
+    // ignore
+  }
+  // Subtle non-blocking RTL banner injected without needing web redeployment
+  const script = `(() => {
+    try {
+      if (document.getElementById("biohq-update-banner")) return;
+      const bar = document.createElement("div");
+      bar.id = "biohq-update-banner";
+      bar.dir = "rtl";
+      bar.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:10px;background:#0f172a;color:#fff;border:1px solid #14b8a6;border-radius:14px;padding:8px 14px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:700;box-shadow:0 12px 30px rgba(0,0,0,.35);";
+      const link = document.createElement("a");
+      link.href = ${JSON.stringify(safeUrl)};
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "יצאה גרסה חדשה (v${safeTag}) — לחץ להורדה";
+      link.style.cssText = "color:#5eead4;text-decoration:underline;cursor:pointer;";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "✕";
+      btn.setAttribute("aria-label", "סגור הודעת עדכון");
+      btn.style.cssText = "background:transparent;border:none;color:#94a3b8;font-size:13px;cursor:pointer;padding:0 4px;";
+      btn.onclick = () => bar.remove();
+      bar.appendChild(link);
+      bar.appendChild(btn);
+      document.body.appendChild(bar);
+    } catch {}
+  })();`;
+  mainWindow.webContents.executeJavaScript(script, true).catch(() => undefined);
+}
+
+function checkForUpdatesInBackground() {
+  setTimeout(async () => {
+    try {
+      const res = await fetch(GITHUB_RELEASE_API, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": `biology-hq-desktop/${APP_VERSION}` },
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      const tag = String(json && json.tag_name ? json.tag_name : "").trim();
+      const htmlUrl = String(json && json.html_url ? json.html_url : "").trim();
+      if (tag && isNewerVersion(tag, APP_VERSION) && isSafeExternalUrl(htmlUrl)) {
+        pendingUpdateInfo = { version: tag.replace(/^v/i, ""), url: htmlUrl };
+        injectUpdateBannerIfNeeded();
+      }
+    } catch {
+      // silent background check — never disrupts startup or offline mode
+    }
+  }, 5000).unref?.();
+}
+
 function createSplashWindow() {
   destroySplash();
   splashClosed = false;
@@ -391,6 +485,7 @@ function createSplashWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
   splashWindow.on("closed", () => {
@@ -436,6 +531,7 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       spellcheck: false,
     },
   };
@@ -455,6 +551,7 @@ function createWindow() {
 
   mainWindow.webContents.on("did-finish-load", () => {
     revealMainAndCloseSplash();
+    injectUpdateBannerIfNeeded();
   });
 
   // Safety timeout so splash NEVER blocks indefinitely
@@ -559,11 +656,12 @@ function createWindow() {
             partition: SESSION_PARTITION,
             contextIsolation: true,
             nodeIntegration: false,
+            sandbox: true,
           },
         },
       };
     }
-    shell.openExternal(url);
+    openExternalSafe(url);
     return { action: "deny" };
   });
 
@@ -576,7 +674,7 @@ function createWindow() {
     const effectiveUrl = resolveEffectiveUrl();
     if (!isAllowedInternalNavigation(url, effectiveUrl)) {
       event.preventDefault();
-      shell.openExternal(url);
+      openExternalSafe(url);
     }
   });
 
@@ -593,6 +691,16 @@ function createWindow() {
   );
 
   loadAppOrConfig();
+}
+
+function isTrustedIpcSender(event) {
+  try {
+    const senderUrl = event?.senderFrame?.url || event?.sender?.getURL?.() || "";
+    if (!senderUrl) return false;
+    return isAllowedInternalNavigation(senderUrl, resolveEffectiveUrl());
+  } catch {
+    return false;
+  }
 }
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -617,19 +725,27 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
-    ipcMain.handle("bio:get-config", () => ({
-      appUrl: resolveEffectiveUrl(),
-      userUrl: readUserConfig().appUrl,
-      bundledUrl: readBundledDefaultUrl(),
-    }));
+    ipcMain.handle("bio:get-config", (event) => {
+      if (!isTrustedIpcSender(event)) return { appUrl: "", userUrl: "", bundledUrl: "" };
+      return {
+        appUrl: resolveEffectiveUrl(),
+        userUrl: readUserConfig().appUrl,
+        bundledUrl: readBundledDefaultUrl(),
+      };
+    });
 
-    ipcMain.handle("bio:save-url", (_event, rawUrl) => {
+    ipcMain.handle("bio:save-url", (event, rawUrl) => {
+      if (!isTrustedIpcSender(event)) return { ok: false, error: "מקור לא מורשה" };
       const normalized = normalizeUrl(rawUrl);
       if (!normalized) {
         return { ok: false, error: "נא להזין כתובת תקינה" };
       }
       try {
-        new URL(normalized);
+        const parsed = new URL(normalized);
+        const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+        if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal)) {
+          return { ok: false, error: "יש להשתמש בכתובת HTTPS מאובטחת (או localhost לפיתוח)." };
+        }
       } catch {
         return { ok: false, error: "פורמט כתובת לא תקין (למשל https://bio.vercel.app)" };
       }
@@ -638,7 +754,8 @@ if (!gotSingleInstanceLock) {
       return { ok: true, appUrl: normalized };
     });
 
-    ipcMain.handle("bio:reset-default", () => {
+    ipcMain.handle("bio:reset-default", (event) => {
+      if (!isTrustedIpcSender(event)) return { ok: false };
       writeUserConfig({ appUrl: "" });
       const effective = resolveEffectiveUrl();
       if (effective) {
@@ -647,18 +764,32 @@ if (!gotSingleInstanceLock) {
       return { ok: true, appUrl: effective };
     });
 
-    ipcMain.handle("bio:retry-load", () => {
+    ipcMain.handle("bio:retry-load", (event) => {
+      if (!isTrustedIpcSender(event)) return { ok: false };
       loadAppOrConfig();
       return { ok: true };
     });
 
-    ipcMain.handle("bio:open-config", () => {
+    ipcMain.handle("bio:open-config", (event) => {
+      if (!isTrustedIpcSender(event)) return { ok: false };
       openConfigPage();
       return { ok: true };
     });
 
+    ipcMain.handle("bio:get-pending-update", (event) => {
+      if (!isTrustedIpcSender(event)) return null;
+      return pendingUpdateInfo;
+    });
+
+    ipcMain.handle("bio:open-external-update", (event, rawUrl) => {
+      if (!isTrustedIpcSender(event)) return { ok: false };
+      const ok = openExternalSafe(rawUrl || (pendingUpdateInfo && pendingUpdateInfo.url));
+      return { ok };
+    });
+
     buildAppMenu();
     createWindow();
+    checkForUpdatesInBackground();
 
     app.on("activate", () => {
       if (!mainWindow || mainWindow.isDestroyed()) {

@@ -3,7 +3,9 @@ import crypto from "crypto";
 import { getPlayersList, readDbAsync, updateDbAsync } from "@/lib/db";
 import { getSupabaseServer, insertChatRow, loadChatFromSupabase, logSupabaseError } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/admin";
+import { appendAuditLog } from "@/lib/audit-log";
 import { CAMPUS_IL_UNITS } from "@/lib/curriculum";
+import { chatMessageSchema, formatZodError, sanitizeTextInput } from "@/lib/validation";
 import type { ChatMessage, StudySessionState } from "@/types/app";
 
 export const runtime = "nodejs";
@@ -220,7 +222,11 @@ export async function POST(req: NextRequest) {
     }
 
     // 5. Standard chat message (never allow raw huge base64 data URIs inside DB!)
-    const text = typeof body?.text === "string" ? body.text.trim().slice(0, 1500) : "";
+    const parsedMsg = chatMessageSchema.safeParse(body);
+    if (!parsedMsg.success) {
+      return NextResponse.json({ error: formatZodError(parsedMsg.error) }, { status: 400 });
+    }
+    const text = typeof body?.text === "string" ? sanitizeTextInput(body.text, 1200) : "";
     const sharedQuestion =
       body?.sharedQuestion && typeof body.sharedQuestion === "object" ? body.sharedQuestion : undefined;
     const rawAttachmentUrl = typeof body?.attachmentUrl === "string" ? body.attachmentUrl : undefined;
@@ -231,7 +237,7 @@ export async function POST(req: NextRequest) {
       );
     }
     const attachmentName =
-      typeof body?.attachmentName === "string" ? body.attachmentName.slice(0, 120) : undefined;
+      typeof body?.attachmentName === "string" ? sanitizeTextInput(body.attachmentName, 120) : undefined;
 
     if (!text && !sharedQuestion && !rawAttachmentUrl) {
       return NextResponse.json({ error: "הודעה ריקה." }, { status: 400 });
@@ -247,7 +253,8 @@ export async function POST(req: NextRequest) {
         playerName,
         text,
         replyToId: typeof body?.replyToId === "string" ? body.replyToId : undefined,
-        replyPreview: typeof body?.replyPreview === "string" ? body.replyPreview.slice(0, 120) : undefined,
+        replyPreview:
+          typeof body?.replyPreview === "string" ? sanitizeTextInput(body.replyPreview, 120) : undefined,
         attachmentUrl: rawAttachmentUrl,
         attachmentName,
         sharedQuestion,
@@ -321,6 +328,13 @@ export async function DELETE(req: NextRequest) {
     if (!isAdmin && target.playerName !== requester) return;
     db.chatMessages = db.chatMessages.filter((m) => m.id !== id);
     removed = true;
+    if (isAdmin) {
+      appendAuditLog(db, {
+        action: "delete_chat_message",
+        target: target.playerName,
+        summary: "מחיקת הודעה בצ׳אט המגמה ע״י המנהל",
+      });
+    }
   });
 
   if (!removed) return NextResponse.json({ error: "אין הרשאה למחוק הודעה זו." }, { status: 403 });

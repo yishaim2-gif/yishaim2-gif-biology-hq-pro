@@ -626,6 +626,68 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     setLoggedIn(false);
   };
 
+  // Shared PC Mode: auto-lock profile & admin after 15 minutes of inactivity (preserving all drafts & active practice)
+  useEffect(() => {
+    if (!loggedIn || !player) return;
+    let enabled = false;
+    try {
+      enabled = localStorage.getItem(`biohq_shared_pc_${player}`) === "1";
+    } catch {
+      enabled = false;
+    }
+
+    const syncFromEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ player?: string; sharedPcMode?: boolean }>).detail;
+      if (detail?.player === player && typeof detail.sharedPcMode === "boolean") {
+        enabled = detail.sharedPcMode;
+        resetTimer();
+      }
+    };
+
+    const IDLE_MS = 15 * 60 * 1000;
+    let timer: number | undefined;
+
+    const performLock = async () => {
+      if (!enabled) return;
+      try {
+        const { flushAllCloudSaves } = await import("@/lib/cloud-sync");
+        await flushAllCloudSaves();
+      } catch {
+        // ignore
+      }
+      try {
+        sessionStorage.removeItem("biohq_admin_token");
+      } catch {
+        // ignore
+      }
+      void fetch("/api/admin/login", { method: "DELETE" }).catch(() => undefined);
+      void fetch("/api/user-pin", { method: "DELETE" }).catch(() => undefined);
+      setAdminOpen(false);
+      setSettingsOpen(false);
+      setProfileMenuOpen(false);
+      setLoggedIn(false);
+      toast("הפרופיל ננעל אוטומטית (מצב מחשב משותף — כל הטיוטות והתרגול נשמרו!).", "info");
+    };
+
+    const resetTimer = () => {
+      if (timer) window.clearTimeout(timer);
+      if (enabled) {
+        timer = window.setTimeout(() => void performLock(), IDLE_MS);
+      }
+    };
+
+    const events = ["pointerdown", "keydown", "scroll"];
+    for (const ev of events) window.addEventListener(ev, resetTimer, { passive: true });
+    window.addEventListener("biohq-privacy-changed", syncFromEvent);
+    resetTimer();
+
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      for (const ev of events) window.removeEventListener(ev, resetTimer);
+      window.removeEventListener("biohq-privacy-changed", syncFromEvent);
+    };
+  }, [loggedIn, player, toast]);
+
   const handleJoinLiveRoom = (room: LiveRoom) => {
     setPracticeLaunch({
       section: "smart",

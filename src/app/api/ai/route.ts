@@ -24,6 +24,8 @@ import {
   InlineAttachment,
   validateGeneratedQuestions,
 } from "@/lib/gemini";
+import { checkDailyAiQuota, estimateTokens, recordAiTokenUsage } from "@/lib/ai-quota";
+import { aiEnvelopeSchema, formatZodError, neutralizePromptInjection } from "@/lib/validation";
 
 export const runtime = "nodejs";
 
@@ -125,8 +127,41 @@ export async function POST(req: NextRequest) {
 async function handlePost(req: NextRequest): Promise<Response> {
   try {
     const body = await req.json();
-    const action = body?.action as string;
+    const parsedEnv = aiEnvelopeSchema.safeParse(body);
+    if (!parsedEnv.success) {
+      return NextResponse.json({ error: formatZodError(parsedEnv.error) }, { status: 400 });
+    }
+    const action = parsedEnv.data.action;
     const apiKeyOverride = typeof body?.apiKeyOverride === "string" ? body.apiKeyOverride : undefined;
+    const quotaPlayer =
+      parsedEnv.data.playerName || parsedEnv.data.player || "אורח";
+
+    // Sanitize free-text user inputs against prompt injection & XSS
+    if (typeof body.message === "string") body.message = neutralizePromptInjection(body.message, 4000);
+    if (typeof body.prompt === "string") body.prompt = neutralizePromptInjection(body.prompt, 4000);
+    if (typeof body.studentAnswer === "string") body.studentAnswer = neutralizePromptInjection(body.studentAnswer, 6000);
+    if (typeof body.focusTopic === "string") body.focusTopic = neutralizePromptInjection(body.focusTopic, 300);
+
+    // Enforce daily server-side AI token quota (only when using server/API quota — local rubric checker always works!)
+    const quota = await checkDailyAiQuota(quotaPlayer);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        {
+          error: `הגעת לתקרת ה-AI היומית שלך (${quota.limit.toLocaleString("he-IL")} טוקנים ליום). הבודק המקומי, התרגולים, הכרטיסיות והסיכומים ממשיכים לעבוד כרגיל — התקרה תתאפס מחר!`,
+          quotaExceeded: true,
+          used: quota.used,
+          limit: quota.limit,
+        },
+        { status: 429 }
+      );
+    }
+
+    // Track conservative input token usage (runs non-blockingly)
+    const approxInputText = [body.message, body.prompt, body.studentAnswer, body.focusTopic]
+      .filter((x): x is string => typeof x === "string")
+      .join(" ");
+    const estTokens = Math.max(120, estimateTokens(approxInputText) + 220);
+    void recordAiTokenUsage(quotaPlayer, estTokens).catch(() => undefined);
 
     if (!action) {
       return NextResponse.json({ error: "חסרה פעולה (action)." }, { status: 400 });

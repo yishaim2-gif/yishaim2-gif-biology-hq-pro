@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { AccentPalette, ChatMessage, CourseId, DailyStudyLog, DeepeningTrackId, GuyAiResource, SiteConfig } from "@/types/app";
 import { CORE_AND_DEEPENING_COURSES, CurriculumConfig, DEEPENING_TRACK_LABELS, ScheduleMilestone, WeeklyRoutineConfig } from "@/lib/curriculum";
+import type { AdminAuditEntry } from "@/lib/audit-log";
+import { decryptJsonBackup, encryptJsonBackup, isEncryptedBackupEnvelope } from "@/lib/web-crypto";
 import { useUiFeedback } from "../UiFeedback";
 
 export interface CmsData {
@@ -34,6 +36,7 @@ export interface CmsData {
   guyAiLinks: GuyAiResource[];
   chatMessages: ChatMessage[];
   leaderboardCount: number;
+  auditLog?: AdminAuditEntry[];
 }
 
 interface CmsSectionProps {
@@ -858,6 +861,8 @@ export function ScheduleAndLinksSection({ cms, setCms, adminFetch, notify, onCha
 export function AiAndBackupSection({ cms, setCms, adminFetch, notify, onChanged, reload }: CmsSectionProps) {
   const [groqKey, setGroqKey] = useState("");
   const [geminiKey, setGeminiKey] = useState("");
+  const [backupPassword, setBackupPassword] = useState("");
+  const [clearingAudit, setClearingAudit] = useState(false);
 
   const saveAi = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -881,11 +886,49 @@ export function AiAndBackupSection({ cms, setCms, adminFetch, notify, onChanged,
     onChanged();
   };
 
+  const handleExportBackup = async (encrypt: boolean) => {
+    if (encrypt && backupPassword.trim().length < 4) {
+      notify(false, "להצפנה בסיסמה הזן לפחות 4 תווים.");
+      return;
+    }
+    const res = await adminFetch("/api/admin/cms?action=export_all");
+    if (!res.ok) {
+      notify(false, "ייצוא הגיבוי נכשל.");
+      return;
+    }
+    const rawJson = await res.json();
+    let payload: unknown = rawJson;
+    let filename = `biology-hq-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    if (encrypt) {
+      payload = await encryptJsonBackup(rawJson, backupPassword.trim());
+      filename = `biology-hq-backup-encrypted-${new Date().toISOString().slice(0, 10)}.json`;
+      notify(true, "הגיבוי הוצפן ב-AES-256-GCM והורד!");
+    } else {
+      notify(true, "הגיבוי הורד בהצלחה!");
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleFullImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
     try {
-      const parsed = JSON.parse(await f.text());
+      let parsed: unknown = JSON.parse(await f.text());
+      if (isEncryptedBackupEnvelope(parsed)) {
+        const pw = backupPassword.trim() || window.prompt("הגיבוי מוצפן ב-AES-GCM. הזן את סיסמת הפענוח:") || "";
+        if (!pw) {
+          notify(false, "בוטל — נדרשת סיסמה לפענוח הגיבוי המוצפן.");
+          e.target.value = "";
+          return;
+        }
+        parsed = await decryptJsonBackup(parsed, pw);
+      }
       const res = await adminFetch("/api/admin/cms", {
         method: "POST",
         body: JSON.stringify({ action: "import_full_db", db: parsed }),
@@ -897,10 +940,26 @@ export function AiAndBackupSection({ cms, setCms, adminFetch, notify, onChanged,
       } else {
         notify(false, "קובץ הגיבוי אינו תקין.");
       }
-    } catch {
-      notify(false, "שגיאה בקריאת קובץ JSON.");
+    } catch (err) {
+      notify(false, err instanceof Error ? err.message : "שגיאה בקריאת קובץ JSON.");
     }
     e.target.value = "";
+  };
+
+  const handleClearAudit = async () => {
+    setClearingAudit(true);
+    try {
+      const res = await adminFetch("/api/admin/cms", {
+        method: "POST",
+        body: JSON.stringify({ action: "clear_audit_log" }),
+      });
+      if (res.ok) {
+        setCms((p) => (p ? { ...p, auditLog: [] } : p));
+        notify(true, "יומן הביקורת נוקה.");
+      }
+    } finally {
+      setClearingAudit(false);
+    }
   };
 
   return (
@@ -990,30 +1049,39 @@ export function AiAndBackupSection({ cms, setCms, adminFetch, notify, onChanged,
         </button>
       </form>
 
-      {/* Full DB Backup & Restore */}
-      <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4 dark:border-teal-900 dark:bg-teal-950/25">
-        <h4 className="text-sm font-extrabold text-teal-900 dark:text-teal-200">גיבוי ושחזור מלא של מסד הנתונים (JSON)</h4>
-        <div className="mt-3 flex flex-wrap gap-2">
+      {/* Full DB Backup & Restore (with optional AES-256-GCM encryption) */}
+      <div className="space-y-3 rounded-2xl border border-teal-200 bg-teal-50/50 p-4 dark:border-teal-900 dark:bg-teal-950/25">
+        <h4 className="text-sm font-extrabold text-teal-900 dark:text-teal-200">
+          גיבוי ושחזור מלא של מסד הנתונים (JSON + הצפנת AES-GCM אופציונלית)
+        </h4>
+        <div className="max-w-sm">
+          <input
+            type="password"
+            value={backupPassword}
+            onChange={(e) => setBackupPassword(e.target.value)}
+            placeholder="סיסמת הצפנה/פענוח (אופציונלי, 4+ תווים)..."
+            className="w-full rounded-xl border border-teal-300 bg-white px-3 py-2 text-xs dark:border-teal-800 dark:bg-slate-900"
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={async () => {
-              const res = await adminFetch("/api/admin/cms?action=export_all");
-              if (!res.ok) return;
-              const blob = await res.blob();
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = `biology-hq-backup-${new Date().toISOString().slice(0, 10)}.json`;
-              a.click();
-              URL.revokeObjectURL(url);
-            }}
+            onClick={() => void handleExportBackup(false)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-extrabold text-white cursor-pointer"
           >
             <Download className="h-4 w-4" /> הורד גיבוי מלא (JSON)
           </button>
 
+          <button
+            type="button"
+            onClick={() => void handleExportBackup(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white cursor-pointer"
+          >
+            <Download className="h-4 w-4" /> הורד גיבוי מוצפן (AES-GCM)
+          </button>
+
           <label className="inline-flex items-center gap-1.5 rounded-xl border border-teal-400 bg-white px-4 py-2 text-xs font-extrabold text-teal-800 dark:bg-slate-900 dark:text-teal-200 cursor-pointer">
-            <Upload className="h-4 w-4" /> שחזר מגיבוי JSON
+            <Upload className="h-4 w-4" /> שחזר מגיבוי (רגיל / מוצפן)
             <input type="file" accept=".json" className="hidden" onChange={handleFullImport} />
           </label>
 
@@ -1024,9 +1092,62 @@ export function AiAndBackupSection({ cms, setCms, adminFetch, notify, onChanged,
             }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-extrabold text-white dark:bg-slate-700 cursor-pointer"
           >
-            <RotateCcw className="h-4 w-4" /> הורד את כל האתר עם העריכות (ZIP)
+            <RotateCcw className="h-4 w-4" /> הורד את כל האתר (ZIP)
           </button>
         </div>
+      </div>
+
+      {/* Lightweight Admin Audit Log (up to 100 latest sensitive actions) */}
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/60">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+            יומן ביקורת מנהל ({cms.auditLog?.length || 0}/100 פעולות אחרונות)
+          </h4>
+          {(cms.auditLog?.length || 0) > 0 && (
+            <button
+              type="button"
+              disabled={clearingAudit}
+              onClick={() => void handleClearAudit()}
+              className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+            >
+              נקה יומן
+            </button>
+          )}
+        </div>
+        <p className="text-[11px] text-slate-500">
+          מתעד רק פעולות רגישות (כניסת מנהל, איפוס PIN, ייצוא/שחזור גיבוי, שינויי אבטחה) — ללא סיסמאות או תוכן פרטי.
+        </p>
+        {!cms.auditLog || cms.auditLog.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400 dark:border-slate-800">
+            אין עדיין רשומות ביומן הביקורת.
+          </div>
+        ) : (
+          <ul className="max-h-60 space-y-1.5 overflow-y-auto pl-1 text-xs">
+            {cms.auditLog.map((entry) => (
+              <li
+                key={entry.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60"
+              >
+                <span className="font-bold text-slate-800 dark:text-slate-100">
+                  {entry.summary}
+                  {entry.target ? (
+                    <span className="mr-1.5 rounded bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      {entry.target}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="font-mono text-[10px] text-slate-400" dir="ltr">
+                  {new Date(entry.at).toLocaleString("he-IL", {
+                    day: "2-digit",
+                    month: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

@@ -1,18 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
-import { issueAdminToken, verifyAdminPassword } from "@/lib/admin";
+import { ADMIN_COOKIE_NAME, issueAdminToken, verifyAdminPassword } from "@/lib/admin";
+import { appendAuditLog } from "@/lib/audit-log";
+import { updateDbAsync } from "@/lib/db";
+import { adminLoginSchema, formatZodError } from "@/lib/validation";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const password = typeof body?.password === "string" ? body.password : "";
-    const result = await verifyAdminPassword(password);
+    const raw = await req.json();
+    const parsed = adminLoginSchema.safeParse(raw);
+    if (!parsed.success) {
+      return NextResponse.json({ error: formatZodError(parsed.error) }, { status: 400 });
+    }
+
+    const result = await verifyAdminPassword(parsed.data.password);
 
     if (!result.ok) {
+      await updateDbAsync((db) => {
+        appendAuditLog(db, {
+          action: "admin_login_failed",
+          summary: result.lockedSeconds
+            ? `ניסיון התחברות מנהל שנחסם ל-${Math.ceil(result.lockedSeconds / 60)} דקות`
+            : "ניסיון התחברות מנהל עם סיסמה שגויה",
+        });
+      }).catch(() => undefined);
+
       if (result.lockedSeconds) {
+        const mins = Math.ceil(result.lockedSeconds / 60);
         return NextResponse.json(
-          { error: `יותר מדי ניסיונות שגויים. נסה שוב בעוד ${result.lockedSeconds} שניות.` },
+          { error: `יותר מדי ניסיונות שגויים. הגישה ננעלה ל-${mins} דקות (${result.lockedSeconds} שניות).` },
           { status: 429 }
         );
       }
@@ -20,8 +37,36 @@ export async function POST(req: NextRequest) {
     }
 
     const token = await issueAdminToken();
-    return NextResponse.json({ ok: true, token });
+    await updateDbAsync((db) => {
+      appendAuditLog(db, { action: "admin_login", summary: "כניסה מוצלחת לפאנל המנהל" });
+    }).catch(() => undefined);
+
+    const res = NextResponse.json({ ok: true, token });
+    res.cookies.set({
+      name: ADMIN_COOKIE_NAME,
+      value: token,
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 12 * 60 * 60,
+    });
+    return res;
   } catch {
     return NextResponse.json({ error: "בקשה לא תקינה." }, { status: 400 });
   }
+}
+
+export async function DELETE() {
+  const res = NextResponse.json({ ok: true });
+  res.cookies.set({
+    name: ADMIN_COOKIE_NAME,
+    value: "",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
+  return res;
 }

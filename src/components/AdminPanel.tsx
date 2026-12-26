@@ -210,6 +210,7 @@ export default function AdminPanel({ open, onClose, onChanged }: AdminPanelProps
 
   const handleLogout = () => {
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    void fetch("/api/admin/login", { method: "DELETE" }).catch(() => undefined);
     setToken("");
     setEditingQ(null);
     setEditingFc(null);

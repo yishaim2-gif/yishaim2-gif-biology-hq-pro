@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "prebuild": "node scripts/extract-exams.mjs",
+    "prebuild": "node scripts/extract-exams.mjs && node scripts/check-client-secrets.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"
@@ -16,7 +16,8 @@
     "next": "15.5.29",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "unpdf": "^2.2.3"
+    "unpdf": "^2.2.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",

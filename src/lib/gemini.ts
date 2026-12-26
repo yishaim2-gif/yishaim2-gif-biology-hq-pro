@@ -135,7 +135,7 @@ async function callGroq(options: GeminiCallOptions, modelOverride?: string): Pro
         model: chosenModel,
         messages,
         temperature: options.temperature ?? (options.jsonMode ? 0.3 : 0.45),
-        max_tokens: Math.min(options.maxOutputTokens ?? 4096, 8192),
+        max_tokens: Math.min(options.maxOutputTokens ?? 1536, 2048),
       }),
       signal: controller.signal,
     });
@@ -229,7 +229,7 @@ export async function callGemini(options: GeminiCallOptions): Promise<GeminiCall
         contents: options.contents,
         generationConfig: {
           temperature: options.temperature ?? (options.jsonMode ? 0.35 : 0.45),
-          maxOutputTokens: options.maxOutputTokens ?? 8192,
+          maxOutputTokens: Math.min(options.maxOutputTokens ?? 1536, 2048),
           ...(options.jsonMode ? { responseMimeType: "application/json" } : {}),
         },
       };

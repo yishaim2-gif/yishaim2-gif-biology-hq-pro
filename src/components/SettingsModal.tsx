@@ -37,6 +37,7 @@ import {
 } from "@/lib/ai-client";
 
 import HeaderPrefsToggles from "./HeaderPrefsToggles";
+import PrivacyPrefsSection from "./PrivacyPrefsSection";
 
 interface SettingsModalProps {
   open: boolean;
@@ -569,6 +570,7 @@ export default function SettingsModal({ open, onClose, onSettingsChanged, player
           </div>
 
           {player && <HeaderPrefsToggles player={player} open={open} />}
+          {player && <PrivacyPrefsSection player={player} open={open} />}
 
           {/* Backup & Restore Questions */}
           <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">

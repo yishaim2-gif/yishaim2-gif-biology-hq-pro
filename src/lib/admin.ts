@@ -1,63 +1,124 @@
-import crypto from "crypto";
 import { readDbAsync, updateDbAsync } from "./db";
+import {
+  constantTimeEqualBytes,
+  hashWithPbkdf2,
+  isPbkdf2Hash,
+  randomHex,
+  sha256Hex,
+  signHmacSha256,
+  verifyHmacSha256,
+  verifyPbkdf2,
+} from "./web-crypto";
 
-// Default SHA-256 hex of the developer mode password (can be changed in Super-Admin CMS).
+// Default legacy SHA-256 hex of the developer mode password (auto-upgraded to PBKDF2 on login).
 const DEFAULT_ADMIN_PW_HASH = "23a295c8389a93948d4bafd43e8d7854a6ab13c7d15f86a6f972869fc246daa0";
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+export const ADMIN_COOKIE_NAME = "biohq_admin_session";
 
-let failedAttempts = 0;
-let lockedUntil = 0;
+interface LockoutState {
+  attempts: number;
+  lockedUntil: number;
+}
 
-export function getLockoutRemainingSeconds(): number {
-  const diff = lockedUntil - Date.now();
+function parseLockout(raw?: string): LockoutState {
+  if (!raw) return { attempts: 0, lockedUntil: 0 };
+  try {
+    const parsed = JSON.parse(raw) as Partial<LockoutState>;
+    return {
+      attempts: Number.isFinite(parsed.attempts) ? Math.max(0, Number(parsed.attempts)) : 0,
+      lockedUntil: Number.isFinite(parsed.lockedUntil) ? Math.max(0, Number(parsed.lockedUntil)) : 0,
+    };
+  } catch {
+    return { attempts: 0, lockedUntil: 0 };
+  }
+}
+
+function hexToBytesSimple(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+export async function getLockoutRemainingSeconds(): Promise<number> {
+  const db = await readDbAsync();
+  const state = parseLockout(db.settings.admin_lockout);
+  const diff = state.lockedUntil - Date.now();
   return diff > 0 ? Math.ceil(diff / 1000) : 0;
 }
 
 async function getActivePasswordHash(): Promise<string> {
   const db = await readDbAsync();
   const saved = db.settings.admin_pw_hash?.trim();
-  return saved && /^[a-f0-9]{64}$/i.test(saved) ? saved : DEFAULT_ADMIN_PW_HASH;
+  if (saved && (isPbkdf2Hash(saved) || /^[a-f0-9]{64}$/i.test(saved))) {
+    return saved;
+  }
+  return DEFAULT_ADMIN_PW_HASH;
 }
 
 export async function setAdminPassword(newPassword: string): Promise<void> {
-  const hash = crypto.createHash("sha256").update(newPassword, "utf-8").digest("hex");
+  const hash = await hashWithPbkdf2(newPassword);
   await updateDbAsync((db) => {
     db.settings.admin_pw_hash = hash;
+    db.settings.admin_lockout = JSON.stringify({ attempts: 0, lockedUntil: 0 });
   });
 }
 
 export async function verifyAdminPassword(
   password: string
 ): Promise<{ ok: boolean; lockedSeconds?: number }> {
-  const rem = getLockoutRemainingSeconds();
-  if (rem > 0) return { ok: false, lockedSeconds: rem };
+  const db = await readDbAsync();
+  const lock = parseLockout(db.settings.admin_lockout);
+  const remMs = lock.lockedUntil - Date.now();
+  if (remMs > 0) {
+    return { ok: false, lockedSeconds: Math.ceil(remMs / 1000) };
+  }
 
-  const hash = crypto.createHash("sha256").update(password, "utf-8").digest("hex");
-  const expectedHex = await getActivePasswordHash();
-  const a = Buffer.from(hash, "hex");
-  const b = Buffer.from(expectedHex, "hex");
-  const match = a.length === b.length && crypto.timingSafeEqual(a, b);
+  const expected = await getActivePasswordHash();
+  let match = false;
+  let shouldUpgrade = false;
+
+  if (isPbkdf2Hash(expected)) {
+    match = await verifyPbkdf2(password, expected);
+  } else {
+    // Legacy SHA-256 verification + transparent PBKDF2 upgrade on success
+    const legacyHex = await sha256Hex(password);
+    match = constantTimeEqualBytes(hexToBytesSimple(legacyHex), hexToBytesSimple(expected));
+    shouldUpgrade = match;
+  }
 
   if (match) {
-    failedAttempts = 0;
-    lockedUntil = 0;
+    const upgradedHash = shouldUpgrade ? await hashWithPbkdf2(password) : "";
+    await updateDbAsync((d) => {
+      d.settings.admin_lockout = JSON.stringify({ attempts: 0, lockedUntil: 0 });
+      if (upgradedHash) d.settings.admin_pw_hash = upgradedHash;
+    });
     return { ok: true };
   }
 
-  failedAttempts += 1;
-  if (failedAttempts >= 5) {
-    lockedUntil = Date.now() + 60_000;
-    failedAttempts = 0;
-    return { ok: false, lockedSeconds: 60 };
+  const nextAttempts = lock.attempts + 1;
+  let nextLockedUntil = 0;
+  let lockedSeconds: number | undefined;
+  if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
+    nextLockedUntil = Date.now() + LOCKOUT_DURATION_MS;
+    lockedSeconds = Math.ceil(LOCKOUT_DURATION_MS / 1000);
   }
-  return { ok: false };
+  await updateDbAsync((d) => {
+    d.settings.admin_lockout = JSON.stringify({
+      attempts: nextLockedUntil ? 0 : nextAttempts,
+      lockedUntil: nextLockedUntil,
+    });
+  });
+
+  return lockedSeconds ? { ok: false, lockedSeconds } : { ok: false };
 }
 
-async function getSigningSecret(): Promise<string> {
+export async function getSigningSecret(): Promise<string> {
   const db = await readDbAsync();
   const existing = db.settings.admin_hmac_secret;
   if (existing && existing.length >= 32) return existing;
-  const created = crypto.randomBytes(32).toString("hex");
+  const created = randomHex(32);
   await updateDbAsync((d) => {
     d.settings.admin_hmac_secret = created;
   });
@@ -66,7 +127,7 @@ async function getSigningSecret(): Promise<string> {
 
 export async function issueAdminToken(): Promise<string> {
   const exp = String(Date.now() + TOKEN_TTL_MS);
-  const sig = crypto.createHmac("sha256", await getSigningSecret()).update(exp).digest("hex");
+  const sig = await signHmacSha256(await getSigningSecret(), `admin:${exp}`);
   return `${exp}.${sig}`;
 }
 
@@ -77,17 +138,28 @@ export async function verifyAdminToken(token: string | null | undefined): Promis
   const [expStr, sigHex] = parts;
   const exp = Number(expStr);
   if (!Number.isFinite(exp) || exp < Date.now()) return false;
-  const expected = crypto.createHmac("sha256", await getSigningSecret()).update(expStr).digest("hex");
-  try {
-    const a = Buffer.from(sigHex, "hex");
-    const b = Buffer.from(expected, "hex");
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  } catch {
-    return false;
+  const secret = await getSigningSecret();
+  // Accept v3.6 scoped `admin:<exp>` signature and legacy `<exp>` signature during transition
+  if (await verifyHmacSha256(secret, `admin:${expStr}`, sigHex)) return true;
+  return verifyHmacSha256(secret, expStr, sigHex);
+}
+
+function readCookieFromHeader(req: Request, name: string): string | null {
+  const header = req.headers.get("cookie");
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
   }
+  return null;
 }
 
 export async function requireAdmin(req: Request): Promise<boolean> {
-  const token = req.headers.get("x-admin-token");
-  return verifyAdminToken(token);
+  const headerToken = req.headers.get("x-admin-token");
+  if (headerToken && (await verifyAdminToken(headerToken))) return true;
+  const cookieToken = readCookieFromHeader(req, ADMIN_COOKIE_NAME);
+  if (cookieToken && (await verifyAdminToken(cookieToken))) return true;
+  return false;
 }

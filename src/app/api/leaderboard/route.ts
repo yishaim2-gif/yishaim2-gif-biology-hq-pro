@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurriculumUnits, getPlayersList, readDbAsync, updateDbAsync } from "@/lib/db";
 import { CELL_COURSE_UNIT_LIST } from "@/lib/cell-course-data";
 import { computeStudentProgress } from "@/lib/progress";
+import { getPlayerPrivacy } from "@/lib/privacy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -103,6 +104,8 @@ export async function GET() {
 
     const playerSummaries = Array.from(playerAgg.values())
       .map((p) => {
+        const privacy = getPlayerPrivacy(db, p.playerName);
+        if (privacy.quietLeaderboard) return null;
         const accuracy = p.totalAnswered > 0 ? Math.round((p.totalCorrect / p.totalAnswered) * 100) : 0;
         const stageEntry = db.playerStages?.[p.playerName] || null;
         const stageText = stageEntry?.stageText || "";
@@ -128,9 +131,13 @@ export async function GET() {
           playerName: p.playerName,
           totalAnswered: p.totalAnswered,
           totalCorrect: p.totalCorrect,
-          accuracy,
+          accuracy: privacy.hidePredictedScore ? 0 : accuracy,
           completedUnits: unifiedCompletedUnits,
-          masteryPct: Math.min(100, Math.round((accuracy * 0.6) + Math.min(40, Math.round((globalProg.percent / 100) * 40)))),
+          masteryPct: privacy.hidePredictedScore
+            ? 0
+            : Math.min(100, Math.round((accuracy * 0.6) + Math.min(40, Math.round((globalProg.percent / 100) * 40)))),
+          hidePredictedScore: privacy.hidePredictedScore,
+          hideWrongBank: privacy.hideWrongBank,
           bestStreak: p.bestStreak,
           stageText,
           cellPercent: globalProg.percent,
@@ -139,6 +146,7 @@ export async function GET() {
           kudosCount,
         };
       })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort(
         (a, b) =>
           b.totalCorrect - a.totalCorrect ||
@@ -150,8 +158,8 @@ export async function GET() {
       );
 
     return NextResponse.json({
-      survivalTop,
-      recentScores,
+      survivalTop: survivalTop.filter((r) => !getPlayerPrivacy(db, r.playerName).quietLeaderboard),
+      recentScores: recentScores.filter((r) => !getPlayerPrivacy(db, r.playerName).quietLeaderboard),
       playerSummaries,
       totalUnits,
       weeklyGoalTarget,
