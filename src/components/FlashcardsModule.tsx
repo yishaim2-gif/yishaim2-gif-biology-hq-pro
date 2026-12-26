@@ -13,6 +13,14 @@ import {
   type Sm2Rating,
   type Sm2State,
 } from "@/lib/sm2";
+import {
+  computeNextFsrs,
+  DEFAULT_FSRS_RETENTION,
+  formatFsrsRetention,
+  isFsrsDueNow,
+  MARATHON_FSRS_RETENTION,
+  type FsrsState,
+} from "@/lib/fsrs";
 import MiniGuideBanner from "./MiniGuideBanner";
 import { loadSession, saveSession } from "@/lib/session-store";
 import { scheduleDebouncedCloudSave } from "@/lib/cloud-sync";
@@ -38,6 +46,7 @@ interface Card {
   known: boolean;
   seen: boolean;
   sm2?: Sm2State;
+  fsrs?: FsrsState;
 }
 
 export default function FlashcardsModule({
@@ -58,6 +67,8 @@ export default function FlashcardsModule({
   stageLabel?: string;
 }) {
   const [cards, setCards] = useState<Card[]>([]);
+  const [scheduler, setScheduler] = useState<"fsrs" | "sm2">("fsrs");
+  const [targetRetention, setTargetRetention] = useState<number>(DEFAULT_FSRS_RETENTION);
   const [courseId, setCourseId] = useState<CourseId>(defaultCourseId || "cell");
   const [unit, setUnit] = useState<number>(defaultUnitId || 4);
   const [subFilter, setSubFilter] = useState<string>("");
@@ -71,12 +82,39 @@ export default function FlashcardsModule({
   const pendingRestoreIdxRef = useRef<{ idx: number; flipped: boolean } | null>(null);
   const restoredOnceRef = useRef(false);
 
+  useEffect(() => {
+    try {
+      const savedAlgo = localStorage.getItem(`biohq_fc_algo_${player}`);
+      if (savedAlgo === "sm2" || savedAlgo === "fsrs") setScheduler(savedAlgo);
+      const savedRet = Number(localStorage.getItem(`biohq_fc_ret_${player}`));
+      if (Number.isFinite(savedRet) && savedRet >= 0.8 && savedRet <= 0.97) {
+        setTargetRetention(savedRet);
+      }
+    } catch {
+      // ignore
+    }
+  }, [player]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch(`/api/flashcards?player=${encodeURIComponent(player)}`);
       const json = await res.json();
-      setCards(json.cards || []);
+      const loadedCards = Array.isArray(json.cards) ? (json.cards as Card[]) : [];
+      setCards(loadedCards);
+      if (loadedCards.length > 0) {
+        void import("@/lib/offline-db")
+          .then((m) => m.saveOfflineSnapshot(`flashcards:${player}`, loadedCards))
+          .catch(() => undefined);
+      }
+    } catch {
+      try {
+        const { getOfflineSnapshot } = await import("@/lib/offline-db");
+        const cached = await getOfflineSnapshot<Card[]>(`flashcards:${player}`);
+        if (cached) setCards(cached);
+      } catch {
+        // ignore
+      }
     } finally {
       setLoading(false);
     }
@@ -151,11 +189,11 @@ export default function FlashcardsModule({
 
   const hasSubTaggedCardsInUnit = Object.keys(subCardCounts).length > 0;
 
-  // Live count of cards due for SM-2 review today (filtered up to playerStage)
+  // Live count of cards due for review today (FSRS or SM-2, filtered up to playerStage)
   const dueTodayUpToStage = useMemo(() => {
     const maxUnit = defaultUnitId && defaultUnitId >= 1 && defaultUnitId <= 12 ? defaultUnitId : 12;
-    return cards.filter((c) => c.unitId <= maxUnit && isDueNow(c.sm2)).length;
-  }, [cards, defaultUnitId]);
+    return cards.filter((c) => c.unitId <= maxUnit && (scheduler === "fsrs" ? isFsrsDueNow(c.fsrs) : isDueNow(c.sm2))).length;
+  }, [cards, defaultUnitId, scheduler]);
 
   const scopedCards = useMemo(
     () => (subFilter ? unitCards.filter((c) => c.subchapterId === subFilter) : unitCards),
@@ -167,10 +205,10 @@ export default function FlashcardsModule({
       onlyDue
         ? cards.filter((c) => {
             const maxUnit = defaultUnitId && defaultUnitId >= 1 && defaultUnitId <= 12 ? defaultUnitId : 12;
-            return c.unitId <= maxUnit && isDueNow(c.sm2);
+            return c.unitId <= maxUnit && (scheduler === "fsrs" ? isFsrsDueNow(c.fsrs) : isDueNow(c.sm2));
           })
         : scopedCards.filter((c) => !onlyUnknown || !c.known),
-    [scopedCards, onlyUnknown, onlyDue, cards, defaultUnitId]
+    [scopedCards, onlyUnknown, onlyDue, cards, defaultUnitId, scheduler]
   );
 
   const poolKey = pool.map((c) => c.id).join(",");
@@ -186,7 +224,7 @@ export default function FlashcardsModule({
       setFlipped(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unit, subFilter, onlyUnknown, onlyDue, cards.length]);
+  }, [unit, subFilter, onlyUnknown, onlyDue, cards.length, scheduler]);
 
   // Auto-save flashcards position when actively studying
   useEffect(() => {
@@ -195,13 +233,13 @@ export default function FlashcardsModule({
     saveSession<SavedFlashcardSession>({
       kind: "flashcards",
       player,
-      label: onlyDue ? "חזרת SM-2 יומית" : `כרטיסיות יחידה ${unit}${subFilter ? ` (${subFilter})` : ""}`,
+      label: onlyDue ? `חזרת ${scheduler.toUpperCase()} יומית` : `כרטיסיות יחידה ${unit}${subFilter ? ` (${subFilter})` : ""}`,
       subtitle: `כרטיסייה ${idx + 1} מתוך ${order.length}`,
       paused: false,
       progressPct: Math.round(((idx + 1) / Math.max(1, order.length)) * 100),
       payload: { courseId, unit, subFilter, onlyUnknown, onlyDue, idx, flipped },
     });
-  }, [loading, player, courseId, unit, subFilter, onlyUnknown, onlyDue, idx, flipped, order.length]);
+  }, [loading, player, courseId, unit, subFilter, onlyUnknown, onlyDue, idx, flipped, order.length, scheduler]);
 
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const current = order[idx] ? byId.get(order[idx]) : undefined;
@@ -219,19 +257,51 @@ export default function FlashcardsModule({
     setFlipped(false);
   };
 
-  const rateSm2 = async (rating: Sm2Rating) => {
+  const changeScheduler = (next: "fsrs" | "sm2") => {
+    setScheduler(next);
+    try {
+      localStorage.setItem(`biohq_fc_algo_${player}`, next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const changeRetention = (nextRet: number) => {
+    const clamped = Math.max(0.8, Math.min(0.97, nextRet));
+    setTargetRetention(clamped);
+    try {
+      localStorage.setItem(`biohq_fc_ret_${player}`, String(clamped));
+    } catch {
+      // ignore
+    }
+  };
+
+  const rateCard = async (rating: Sm2Rating) => {
     if (!current) return;
     const isKnown = rating === "good" || rating === "easy";
-    const nextSm2 = computeNextSm2(current.sm2, rating);
-    setCards((prev) =>
-      prev.map((c) => (c.id === current.id ? { ...c, known: isKnown, seen: true, sm2: nextSm2 } : c))
-    );
-    void scheduleDebouncedCloudSave(
-      `sm2:${player}:${current.id}`,
-      "/api/flashcards",
-      { action: "rate_sm2", playerName: player, cardId: current.id, rating },
-      { delayMs: 800 }
-    );
+    if (scheduler === "fsrs") {
+      const nextFsrs = computeNextFsrs(current.fsrs, rating, targetRetention);
+      setCards((prev) =>
+        prev.map((c) => (c.id === current.id ? { ...c, known: isKnown, seen: true, fsrs: nextFsrs } : c))
+      );
+      void scheduleDebouncedCloudSave(
+        `fsrs:${player}:${current.id}`,
+        "/api/flashcards",
+        { action: "rate_fsrs", playerName: player, cardId: current.id, rating, targetRetention },
+        { delayMs: 800 }
+      );
+    } else {
+      const nextSm2 = computeNextSm2(current.sm2, rating);
+      setCards((prev) =>
+        prev.map((c) => (c.id === current.id ? { ...c, known: isKnown, seen: true, sm2: nextSm2 } : c))
+      );
+      void scheduleDebouncedCloudSave(
+        `sm2:${player}:${current.id}`,
+        "/api/flashcards",
+        { action: "rate_sm2", playerName: player, cardId: current.id, rating },
+        { delayMs: 800 }
+      );
+    }
     setFlipped(false);
     setTimeout(() => setIdx((i) => Math.min(i + 1, order.length)), 120);
   };
@@ -314,6 +384,73 @@ export default function FlashcardsModule({
               </button>
             )}
           </div>
+        </div>
+
+        {/* FSRS / SM-2 Algorithm Selector & Retention Control */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200/70 bg-indigo-50/50 px-3 py-2 text-xs dark:border-indigo-900/50 dark:bg-indigo-950/25">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-extrabold text-indigo-900 dark:text-indigo-200">מנוע חזרה:</span>
+            <button
+              type="button"
+              onClick={() => changeScheduler("fsrs")}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                scheduler === "fsrs"
+                  ? "bg-indigo-600 text-white shadow-xs"
+                  : "border border-indigo-200 bg-white text-indigo-800 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-200"
+              }`}
+            >
+              FSRS (מומלץ)
+            </button>
+            <button
+              type="button"
+              onClick={() => changeScheduler("sm2")}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                scheduler === "sm2"
+                  ? "bg-teal-600 text-white shadow-xs"
+                  : "border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              SM-2 הקלאסי
+            </button>
+          </div>
+
+          {scheduler === "fsrs" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200">
+                <span>יעד שימור:</span>
+                <input
+                  type="range"
+                  min={0.8}
+                  max={0.97}
+                  step={0.01}
+                  value={targetRetention}
+                  onChange={(e) => changeRetention(Number(e.target.value))}
+                  aria-label="יעד שימור FSRS"
+                  className="w-24 accent-indigo-600"
+                />
+                <span className="w-9 text-left font-mono text-[11px] font-black text-indigo-700 dark:text-indigo-300 tabular-nums">
+                  {formatFsrsRetention(targetRetention)}
+                </span>
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  changeRetention(
+                    Math.abs(targetRetention - MARATHON_FSRS_RETENTION) < 0.005
+                      ? DEFAULT_FSRS_RETENTION
+                      : MARATHON_FSRS_RETENTION
+                  )
+                }
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                  Math.abs(targetRetention - MARATHON_FSRS_RETENTION) < 0.005
+                    ? "border-amber-500 bg-amber-500 text-white"
+                    : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                }`}
+              >
+                🔥 מרתון לפני בגרות (95%)
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Course Pillar Filter */}
@@ -554,26 +691,37 @@ export default function FlashcardsModule({
             {flipped ? (
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
-                  <span>חזרה אקטיבית (SM-2) — שכחתי: 10 דק׳ • קשה: 12 שע׳ • טוב: יומיים • קל: 4 ימים</span>
-                  {current.sm2 && (
+                  <span>
+                    {scheduler === "fsrs"
+                      ? `חזרה חכמה (FSRS • יעד שימור ${formatFsrsRetention(targetRetention)}) — מחשב עקומת שכחה אישית`
+                      : "חזרה אקטיבית (SM-2) — שכחתי: 10 דק׳ • קשה: 12 שע׳ • טוב: יומיים • קל: 4 ימים"}
+                  </span>
+                  {scheduler === "fsrs" && current.fsrs ? (
+                    <span className="tabular-nums">
+                      יציבות זיכרון: {current.fsrs.stability.toFixed(1)} ימים • קושי: {current.fsrs.difficulty.toFixed(1)}/10
+                    </span>
+                  ) : current.sm2 ? (
                     <span className="tabular-nums">
                       חזרה קודמת: {formatIntervalLabel(current.sm2.intervalDays)}
                     </span>
-                  )}
+                  ) : null}
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {SM2_RATINGS.map((r) => {
-                    const preview = computeNextSm2(current.sm2, r.id);
+                    const previewDays =
+                      scheduler === "fsrs"
+                        ? computeNextFsrs(current.fsrs, r.id, targetRetention).intervalDays
+                        : computeNextSm2(current.sm2, r.id).intervalDays;
                     return (
                       <button
                         key={r.id}
                         type="button"
-                        onClick={() => void rateSm2(r.id)}
+                        onClick={() => void rateCard(r.id)}
                         className={`flex flex-col items-center justify-center rounded-2xl border px-3 py-2.5 text-center transition cursor-pointer ${r.tone}`}
                       >
                         <span className="text-sm font-black">{r.label}</span>
                         <span className="mt-0.5 text-[10px] font-bold opacity-80">
-                          {formatIntervalLabel(preview.intervalDays, r.id)}
+                          {formatIntervalLabel(previewDays, r.id)}
                         </span>
                       </button>
                     );

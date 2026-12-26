@@ -13,6 +13,9 @@ const TutorModule = dynamic(() => import("./TutorModule"), {
 const VirtualLabsModule = dynamic(() => import("./VirtualLabsModule"), {
   loading: () => <TabLoadingSkeleton label="טוען מעבדות וירטואליות..." />,
 });
+const Lab043386Trainer = dynamic(() => import("./Lab043386Trainer"), {
+  loading: () => <TabLoadingSkeleton label="טוען מאמן מעבדה 043386..." />,
+});
 const SplitViewModule = dynamic(() => import("./SplitViewModule"), {
   loading: () => <TabLoadingSkeleton label="טוען מסך מפוצל..." />,
 });
@@ -24,6 +27,7 @@ interface TutorAndLabsTabProps {
   player?: string;
   units?: CurriculumUnit[];
   playerStage?: PlayerStageEntry | null;
+  onJumpToContent?: (tab: "home" | "practice" | "summaries" | "tutor" | "chat", unitId?: number, subchapterId?: string) => void;
 }
 
 export default function TutorAndLabsTab({
@@ -33,8 +37,9 @@ export default function TutorAndLabsTab({
   player,
   units,
   playerStage,
+  onJumpToContent,
 }: TutorAndLabsTabProps) {
-  const [view, setView] = useState<"tutor" | "labs" | "split">("tutor");
+  const [view, setView] = useState<"tutor" | "labs" | "lab043386" | "split">("tutor");
   const [, startTransition] = useTransition();
 
   return (
@@ -51,22 +56,36 @@ export default function TutorAndLabsTab({
             }`}
           >
             <MessageSquareCode className="h-4 w-4" />
-            <span>עוזר AI (ביולוגיה + אסטרטגיה + תמיכה)</span>
+            <span>עוזר AI מצטט (RAG + אסטרטגיה)</span>
           </button>
 
           {labsEnabled && (
-            <button
-              type="button"
-              onClick={() => startTransition(() => setView("labs"))}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
-                view === "labs"
-                  ? "bg-teal-600 text-white"
-                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              }`}
-            >
-              <FlaskConical className="h-4 w-4" />
-              <span>מעבדות וירטואליות (אוסמוזה ואנזימים)</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => startTransition(() => setView("labs"))}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
+                  view === "labs"
+                    ? "bg-teal-600 text-white"
+                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                }`}
+              >
+                <FlaskConical className="h-4 w-4" />
+                <span>מעבדות וירטואליות (אוסמוזה ואנזימים)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => startTransition(() => setView("lab043386"))}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition cursor-pointer ${
+                  view === "lab043386"
+                    ? "bg-emerald-600 text-white"
+                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                }`}
+              >
+                <FlaskConical className="h-4 w-4" />
+                <span>מאמן מעבדה 043386 (מחוון מקומי)</span>
+              </button>
+            </>
           )}
 
           <button
@@ -91,9 +110,11 @@ export default function TutorAndLabsTab({
           player={player}
           units={units}
           playerStage={playerStage}
+          onJumpToContent={onJumpToContent}
         />
       )}
       {view === "labs" && labsEnabled && <VirtualLabsModule />}
+      {view === "lab043386" && labsEnabled && <Lab043386Trainer />}
       {view === "split" && <SplitViewModule aiConfigured={aiConfigured} onQuestionSaved={onQuestionSaved} />}
     </div>
   );

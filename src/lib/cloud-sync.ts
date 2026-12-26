@@ -63,13 +63,25 @@ export async function flushCloudSave(key: string): Promise<void> {
   emitSyncState("saving");
   let response: Response | null = null;
   try {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      throw new Error("offline");
+    }
     response = await fetch(entry.url, {
       method: entry.method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(entry.body),
     });
+    if (!response.ok && response.status >= 500) {
+      throw new Error("server_error");
+    }
   } catch {
     response = null;
+    try {
+      const { enqueueOfflineMutation } = await import("./offline-db");
+      await enqueueOfflineMutation(entry.url, entry.method, entry.body);
+    } catch {
+      // ignore if IndexedDB unavailable
+    }
   } finally {
     emitSyncState("synced");
   }

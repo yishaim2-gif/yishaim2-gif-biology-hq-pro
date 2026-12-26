@@ -186,6 +186,7 @@ export interface LiveRoomParticipant {
   score: number;
   answered: number;
   weakUnits: number[];
+  wrongQuestionIds?: string[];
   finished: boolean;
   studyStatus?: ChavrutaStatus;
 }

@@ -26,7 +26,12 @@ import { compressImageFile } from "@/lib/image-compress";
 import TrapText from "./TrapText";
 import LeaderboardModule from "./LeaderboardModule";
 import LiveChavrutaCard from "./LiveChavrutaCard";
+import dynamic from "next/dynamic";
 import { useUiFeedback } from "./UiFeedback";
+
+const ChavrutaMarathonCard = dynamic(() => import("./ChavrutaMarathonCard"), {
+  ssr: false,
+});
 
 interface GroupChatTabProps {
   data: BootstrapData;
@@ -416,6 +421,7 @@ export default function GroupChatTab({ data, player, onJoinLiveRoom }: GroupChat
           sessionRemainingSec={sessionRemainingSec}
           onStudySessionOp={(op) => void handleStudySessionOp(op)}
         />
+        {data.siteConfig.featureFlags.liveRooms && <ChavrutaMarathonCard player={player} />}
         <div className="space-y-4">
           {/* Pinned Daily Trap Question */}
           {data.siteConfig.featureFlags.dailyTrap && dailyTrap && (

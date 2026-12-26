@@ -11,22 +11,44 @@ interface SyncStatusBadgeProps {
   onReconnectSync?: () => void;
 }
 
-/** Subtle Supabase cloud sync indicator in the header. Auto-syncs when returning online. */
+/** Subtle Supabase cloud sync indicator in the header. Auto-flushes IndexedDB queue on reconnect. */
 export default function SyncStatusBadge({ isOffline, storageMode, onReconnectSync }: SyncStatusBadgeProps) {
   const [saving, setSaving] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
 
   useEffect(() => {
+    void import("@/lib/offline-db")
+      .then((m) => m.getPendingQueueCount())
+      .then((c) => setPendingCount(c))
+      .catch(() => undefined);
+
+    const onOfflineEvt = (e: Event) => {
+      const detail = (e as CustomEvent<{ pending?: number }>).detail;
+      if (typeof detail?.pending === "number") setPendingCount(detail.pending);
+    };
+
     const onOnline = () => {
       setSaving(true);
-      Promise.resolve(onReconnectSync?.()).finally(() => {
-        window.setTimeout(() => setSaving(false), 600);
-      });
+      void import("@/lib/offline-db")
+        .then((m) => m.flushOfflineQueue())
+        .then(() => onReconnectSync?.())
+        .finally(() => {
+          void import("@/lib/offline-db")
+            .then((m) => m.getPendingQueueCount())
+            .then((c) => setPendingCount(c))
+            .catch(() => undefined);
+          window.setTimeout(() => setSaving(false), 600);
+        });
     };
     window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
+    window.addEventListener("biohq-offline-status", onOfflineEvt);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("biohq-offline-status", onOfflineEvt);
+    };
   }, [onReconnectSync]);
 
-  // Observe global save/sync hints emitted by fetch calls (optional lightweight hook)
+  // Observe global save/sync hints emitted by fetch calls
   useEffect(() => {
     const onSyncEvt = (e: Event) => {
       const detail = (e as CustomEvent<{ state?: "saving" | "synced" }>).detail;
@@ -37,7 +59,7 @@ export default function SyncStatusBadge({ isOffline, storageMode, onReconnectSyn
     return () => window.removeEventListener("biohq-sync", onSyncEvt);
   }, []);
 
-  const state: SyncState = isOffline
+  const state: SyncState = isOffline || pendingCount > 0
     ? "offline"
     : saving
       ? "saving"
@@ -57,9 +79,12 @@ export default function SyncStatusBadge({ isOffline, storageMode, onReconnectSyn
       title: "מסנכרן שינויים עם השרת...",
     },
     offline: {
-      label: "מצב לא מקוון",
+      label:
+        pendingCount > 0
+          ? `עובד אופליין — ממתינים לסנכרון (${pendingCount})`
+          : "עובד אופליין — ממתינים לסנכרון",
       cls: "border-rose-400/80 bg-rose-50 text-rose-900 dark:border-rose-500/60 dark:bg-rose-950/60 dark:text-rose-200",
-      title: "אין חיבור לאינטרנט — הנתונים יסתנכרנו אוטומטית בחזרת החיבור",
+      title: "אין חיבור לאינטרנט — כל הלמידה והתשובות נשמרות ב-IndexedDB ויסתנכרנו אוטומטית בחזרת החיבור",
     },
     local: {
       label: "שמירה מקומית",
@@ -83,7 +108,7 @@ export default function SyncStatusBadge({ isOffline, storageMode, onReconnectSyn
       ) : (
         <Cloud className="h-3 w-3" />
       )}
-      <span className="hidden xl:inline">{m.label}</span>
+      <span className={state === "offline" ? "inline" : "hidden xl:inline"}>{m.label}</span>
     </span>
   );
 }

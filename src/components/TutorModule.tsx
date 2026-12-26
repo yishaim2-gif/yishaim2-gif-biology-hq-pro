@@ -22,6 +22,8 @@ import type { PlayerStageEntry } from "@/types/app";
 import PuterConnectBanner from "./PuterConnectBanner";
 import TutorChatsSidebar, { type SavedAiThread } from "./TutorChatsSidebar";
 import VoiceDictationButton from "./VoiceDictationButton";
+import { retrieveRagContext, type RagCitation } from "@/lib/local-rag";
+import type { NavTab } from "@/types/app";
 
 interface TutorModuleProps {
   aiConfigured: boolean;
@@ -29,6 +31,7 @@ interface TutorModuleProps {
   player?: string;
   units?: CurriculumUnit[];
   playerStage?: PlayerStageEntry | null;
+  onJumpToContent?: (tab: NavTab, unitId?: number, subchapterId?: string) => void;
 }
 
 interface ChatMessage {
@@ -39,6 +42,7 @@ interface ChatMessage {
   userPromptContext?: string;
   modelUsed?: string;
   savedToUnit?: number;
+  citations?: RagCitation[];
 }
 
 type TutorMode = "biology" | "strategy" | "tech";
@@ -49,6 +53,7 @@ export default function TutorModule({
   player = "דוד מזרחי",
   units = CAMPUS_IL_UNITS,
   playerStage = null,
+  onJumpToContent,
 }: TutorModuleProps) {
   const [tutorMode, setTutorMode] = useState<TutorMode>("biology");
   const [mode, setMode] = useState<"full" | "socratic">("full");
@@ -307,7 +312,18 @@ export default function TutorModule({
     setLastFailedSend(null);
     setSending(true);
 
+    // Local MiniSearch RAG retrieval (80 summaries, 59 traps, 11+ exams)
+    const ragResult =
+      tutorMode === "biology" && displayUserText
+        ? retrieveRagContext(displayUserText, { exams: examsList, limit: 3 })
+        : { citations: [], promptBlock: "" };
+
     try {
+      const effectiveMessage =
+        ragResult.promptBlock && textToSend
+          ? `${textToSend}\n\n${ragResult.promptBlock}`
+          : textToSend || ragResult.promptBlock;
+
       const res = await aiFetch("/api/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -318,7 +334,7 @@ export default function TutorModule({
           playerStageText: playerStage?.stageText || undefined,
           mode,
           quickAction: quickAction || "",
-          message: textToSend,
+          message: effectiveMessage,
           imageDataUrl: imgToSend,
           history: historyForApi,
           examId: tutorMode === "biology" && selectedExamId ? selectedExamId : undefined,
@@ -336,6 +352,7 @@ export default function TutorModule({
         imageDataUrl: imgToSend || undefined,
         userPromptContext: displayUserText,
         modelUsed: json.modelUsed,
+        citations: ragResult.citations.length > 0 ? ragResult.citations : undefined,
       };
       const threadId = activeThreadId || `ai-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       if (!activeThreadId) setActiveThreadId(threadId);
@@ -576,6 +593,38 @@ export default function TutorModule({
                 />
               )}
               <div className="whitespace-pre-wrap">{msg.text}</div>
+
+              {msg.role === "assistant" && msg.citations && msg.citations.length > 0 && (
+                <div className="mt-3 space-y-1.5 border-t border-slate-200/80 pt-2.5 dark:border-slate-700/70">
+                  <div className="text-[10px] font-black text-slate-500 dark:text-slate-400">
+                    📚 מקורות מצוטטים מהמפקדה (קפיצה ישירה):
+                  </div>
+                  <div className="grid gap-1.5 sm:grid-cols-3">
+                    {msg.citations.map((cit) => {
+                      const targetTab: NavTab = cit.kind === "summary" ? "summaries" : "practice";
+                      const badgeCls =
+                        cit.kind === "trap"
+                          ? "border-rose-200 bg-rose-50/70 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200"
+                          : cit.kind === "exam"
+                            ? "border-indigo-200 bg-indigo-50/70 text-indigo-800 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-200"
+                            : "border-teal-200 bg-teal-50/70 text-teal-900 dark:border-teal-900/60 dark:bg-teal-950/30 dark:text-teal-200";
+                      const kindLabel =
+                        cit.kind === "trap" ? "⚠️ מוקש בגרות" : cit.kind === "exam" ? "🎓 בגרות 043381" : "📖 סיכום קמפוס IL";
+                      return (
+                        <button
+                          key={cit.id}
+                          type="button"
+                          onClick={() => onJumpToContent?.(targetTab, cit.unitId, cit.subchapterId)}
+                          className={`rounded-xl border px-2.5 py-2 text-right text-[11px] transition hover:opacity-85 cursor-pointer ${badgeCls}`}
+                        >
+                          <div className="font-black">{kindLabel}</div>
+                          <div className="mt-0.5 truncate font-bold">{cit.title}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {msg.role === "assistant" && msg.id !== "welcome" && tutorMode === "biology" && (
                 <div className="mt-3 border-t border-slate-200/80 pt-2.5 dark:border-slate-700/70">

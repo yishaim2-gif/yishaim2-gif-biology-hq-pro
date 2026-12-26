@@ -1,6 +1,64 @@
 const APP_VERSION = "3.5.0";
 const CACHE_NAME = "biohq-pro-v3.5.0";
 const STATIC_ASSETS = ["/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
+const IDB_NAME = "biohq_sw_cache_v1";
+const IDB_STORE = "api_responses";
+const OFFLINE_API_PATHS = ["/api/summaries", "/api/flashcards", "/api/exams"];
+
+function openSwIdb() {
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function putIdbResponse(key, response) {
+  try {
+    const db = await openSwIdb();
+    if (!db) return;
+    const bodyText = await response.clone().text();
+    const contentType = response.headers.get("content-type") || "application/json";
+    await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put({ bodyText, contentType, savedAt: Date.now() }, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function getIdbResponse(key) {
+  try {
+    const db = await openSwIdb();
+    if (!db) return null;
+    const entry = await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+    if (!entry) return null;
+    return new Response(entry.bodyText, {
+      status: 200,
+      headers: { "Content-Type": entry.contentType, "X-BioHQ-Offline-Cache": "1" },
+    });
+  } catch {
+    return null;
+  }
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -38,6 +96,32 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // Offline-first IndexedDB fallback for 80 summaries, flashcards, and 11+ Bagrut exams
+  const isOfflineContentApi = OFFLINE_API_PATHS.some((p) => url.pathname === p);
+  if (isOfflineContentApi) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            void putIdbResponse(url.pathname + url.search, res);
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cached = await getIdbResponse(url.pathname + url.search);
+          if (cached) return cached;
+          const baseCached = await getIdbResponse(url.pathname);
+          if (baseCached) return baseCached;
+          return new Response(JSON.stringify({ offline: true }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        })
+    );
+    return;
+  }
+
   if (url.pathname.startsWith("/api/")) return;
 
   const isHtmlNav =

@@ -130,6 +130,9 @@ export async function PATCH(req: NextRequest) {
       if (typeof body?.score === "number") part.score = body.score;
       if (typeof body?.answered === "number") part.answered = body.answered;
       if (Array.isArray(body?.weakUnits)) part.weakUnits = body.weakUnits.map(Number);
+      if (Array.isArray(body?.wrongQuestionIds)) {
+        part.wrongQuestionIds = body.wrongQuestionIds.map((id: unknown) => String(id)).slice(0, 20);
+      }
       if (typeof body?.finished === "boolean") part.finished = body.finished;
       if (body?.studyStatus === "mastering" || body?.studyStatus === "reviewing" || body?.studyStatus === "needs_help") {
         part.studyStatus = body.studyStatus;

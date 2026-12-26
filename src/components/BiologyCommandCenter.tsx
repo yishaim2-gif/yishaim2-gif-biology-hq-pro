@@ -1293,6 +1293,12 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 player={player}
                 units={effectiveData.units}
                 playerStage={effectiveData.playerStage}
+                onJumpToContent={(tab, unitId, subchapterId) => {
+                  if (tab === "practice" && unitId) {
+                    setPracticeLaunch({ section: "smart", unitId, subchapterId });
+                  }
+                  selectTab(tab);
+                }}
               />
             )}
 
