@@ -19,11 +19,18 @@ import {
   ACADEMIC_GUARDRAIL,
   callGemini,
   extractJsonFromAiText,
+  FALLBACK_TO_PUTER_CODE,
   GeminiContentPart,
   GeminiMessage,
   InlineAttachment,
   validateGeneratedQuestions,
 } from "@/lib/gemini";
+import {
+  computeQuestionCacheKey,
+  getSharedAiCache,
+  recordProviderStat,
+  setSharedAiCache,
+} from "@/lib/ai-router-meta";
 import { checkDailyAiQuota, estimateTokens, recordAiTokenUsage } from "@/lib/ai-quota";
 import { aiEnvelopeSchema, formatZodError, neutralizePromptInjection } from "@/lib/validation";
 
@@ -325,6 +332,9 @@ ${diffInstruction}${cellKnowledgeBlock}
       const tutorMode: "biology" | "strategy" | "tech" =
         body.tutorMode === "strategy" || body.tutorMode === "tech" ? body.tutorMode : "biology";
       const mode: "full" | "socratic" = body.mode === "socratic" ? "socratic" : "full";
+      const answerStyle: "concise" | "expanded" | "hint" =
+        body.answerStyle === "expanded" || body.answerStyle === "hint" ? body.answerStyle : "concise";
+      const skipCache = Boolean(body.skipCache);
       const quickAction = typeof body.quickAction === "string" ? body.quickAction : "";
       const userMessage = typeof body.message === "string" ? body.message.trim() : "";
       const browserContext = typeof body.browserContext === "string" ? body.browserContext.trim() : "";
@@ -352,6 +362,31 @@ ${diffInstruction}${cellKnowledgeBlock}
 
       if (!userMessage && !imageAttachment && !browserContext) {
         return NextResponse.json({ error: "יש להזין שאלה או לצרף תמונה / צילום מסך." }, { status: 400 });
+      }
+
+      // Shared SHA-256 cache check so 3 friends studying the exact same Campus IL question share 1 AI call!
+      const cacheKey =
+        tutorMode === "biology" && !skipCache && history.length === 0
+          ? computeQuestionCacheKey({
+              question: userMessage,
+              browserContext,
+              mode,
+              answerStyle,
+              quickAction,
+              hasImage: Boolean(imageAttachment),
+            })
+          : null;
+      if (cacheKey) {
+        const cachedHit = await getSharedAiCache(cacheKey);
+        if (cachedHit) {
+          void recordProviderStat("cache", cachedHit.modelUsed);
+          return NextResponse.json({
+            reply: cachedHit.reply,
+            modelUsed: `${cachedHit.modelUsed} • מטמון קבוצתי ⚡`,
+            endpointUsed: "cache",
+            cacheHit: true,
+          });
+        }
       }
 
       const orderedCourses = getOrderedCourses(dbNow.curriculumConfig);
@@ -396,9 +431,11 @@ ${recentLogs ? `• תיעוד לימוד אחרון: ${recentLogs}` : ""}`;
       const modeInstruction =
         tutorMode !== "biology"
           ? ""
-          : mode === "socratic"
-            ? `\n\nמצב פעולה: רמז בלבד (סוקרטי).\nחל איסור מוחלט לגלות את התשובה הסופית או לציין איזו אפשרות היא הנכונה!\nבמקום זאת:\n1. זהה את המושג הביולוגי המרכזי בשאלה.\n2. תן רמז ממוקד אחד או שניים.\n3. שאל את התלמיד שאלה מנחה קצרה שתעזור לו להגיע לתשובה בעצמו.`
-            : `\n\nמצב פעולה: פתרון מלא לבגרות.\n1. הצג תחילה את התשובה הנכונה בצורה ברורה.\n2. הסבר בקצרה ובדיוק מדוע היא נכונה תוך שימוש במונחי מחוון בגרות.\n3. אם זו שאלת רב-ברירה, הסבר במשפט אחד מדוע כל אחד מהמסיחים האחרים שגוי.`;
+          : mode === "socratic" || answerStyle === "hint"
+            ? `\n\nמצב פעולה: רמז קצר בלבד (סוקרטי).\nחל איסור מוחלט לגלות את התשובה הסופית!\nתן עד 2 משפטים קצרים: (1) באיזה עיקרון ביולוגי להתמקד, (2) שאלה מנחה אחת שמובילה לתשובה.`
+            : answerStyle === "concise" && !quickAction
+              ? `\n\nמצב פעולה: "קצר ולעניין" (ברירת מחדל — מקסימום 3 נקודות קצרות וחדות, ללא חפירות!):\n- **עיקרון:** התשובה או המושג המרכזי במשפט אחד חד.\n- **כיוון לבגרות:** ההסבר הביולוגי המדויק לפי מחוון 043381 (גורם → מנגנון → תוצאה) במשפט אחד.\n- **מוקש:** הטעות הנפוצה ביותר שצריך להיזהר ממנה בשאלה הזו (משפט קצר אחד).`
+              : `\n\nמצב פעולה: פתרון מלא ומורחב לבגרות.\n1. הצג תחילה את התשובה הנכונה בצורה ברורה.\n2. הסבר בקצרה ובדיוק מדוע היא נכונה תוך שימוש במונחי מחוון בגרות.\n3. אם זו שאלת רב-ברירה, הסבר במשפט אחד מדוע כל אחד מהמסיחים האחרים שגוי.`;
 
       let quickInstruction = "";
       if (quickAction === "graph") {
@@ -411,7 +448,7 @@ ${recentLogs ? `• תיעוד לימוד אחרון: ${recentLogs}` : ""}`;
 
       const browserSystemHint =
         browserContext || imageAttachment
-          ? `\n\n[חיבור חי לדפדפן של התלמיד]\nיש לך גישה ישירה לתוכן העמוד הפתוח כרגע בדפדפן של התלמיד (טקסט חי מה-DOM ו/או צילום מסך מצורף). לעולם אל תאמר "אין לי גישה למסך שלך"! התייחס ישירות לשאלות, למפות המושגים, לאפשרויות הבחירה, לטבלאות ולגרפים שמופיעים בדפדפן.`
+          ? `\n\n[חיבור חי לדפדפן של התלמיד]\nיש לך גישה ישירה לתוכן העמוד הפתוח כרגע בדפדפן של התלמיד (טקסט חי מה-DOM/iframe ותמליל סרטון ו/או צילום מסך מצורף). לעולם אל תאמר "אין לי גישה למסך שלך"! התייחס ישירות לשאלות, למפות המושגים, לאפשרויות הבחירה, לטבלאות ולגרפים שמופיעים בדפדפן.`
           : "";
 
       const contents: GeminiMessage[] = history
@@ -478,8 +515,13 @@ ${recentLogs ? `• תיעוד לימוד אחרון: ${recentLogs}` : ""}`;
         systemInstruction: `${baseSys}${browserSystemHint}${modeInstruction}${quickInstruction}${liveContextBlock}${cellKnowledgeBlock}${summaryCtx}${examContextBlock}`,
         contents,
         jsonMode: false,
-        temperature: 0.35,
+        temperature: answerStyle === "concise" ? 0.25 : 0.35,
+        maxOutputTokens: answerStyle === "concise" && !quickAction ? 520 : 1400,
       });
+
+      if (cacheKey && aiRes.text) {
+        void setSharedAiCache(cacheKey, aiRes.text, aiRes.modelUsed, aiRes.endpointUsed);
+      }
 
       return NextResponse.json({
         reply: aiRes.text,
@@ -1117,6 +1159,13 @@ ${topic ? `מיקוד: ${topic}` : ""}
 
     return NextResponse.json({ error: `פעולה לא מוכרת: ${action}` }, { status: 400 });
   } catch (err) {
+    const e = err as Error & { code?: string; fallbackToPuter?: boolean };
+    if (e?.code === FALLBACK_TO_PUTER_CODE || e?.fallbackToPuter) {
+      return NextResponse.json(
+        { error: e.message || "כל ספקי השרת עמוסים — מעביר ל-Puter.js.", fallbackToPuter: true },
+        { status: 503 }
+      );
+    }
     const message = err instanceof Error ? err.message : "שגיאה בלתי צפויה בעיבוד בקשת ה-AI.";
     return NextResponse.json({ error: message }, { status: 500 });
   }

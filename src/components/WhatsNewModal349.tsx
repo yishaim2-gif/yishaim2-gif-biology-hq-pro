@@ -9,26 +9,26 @@ interface WhatsNewModal349Props {
   onOpenGuide?: () => void;
 }
 
-const HIGHLIGHTS_370 = [
+const HIGHLIGHTS_380 = [
   {
-    title: "דפדפן קמפוס IL מובנה + AI שרואה את המסך",
-    desc: "באפליקציית Windows: קמפוס IL נפתח לצד מורה ה-AI (עם שמירת התחברות ותמיכה ב-Google/הזדהות אחידה). לחיצה אחת על ״שאל את ה-AI על המסך״ מצלמת ודוחסת אוטומטית ושולחת לניתוח! ובאתר הרגיל — צילום לשונית/חלון בקליק אחד.",
+    title: "דפדפן קמפוס IL + AI במהדורת הדגל (מסך מלא אמיתי F11 + רימון)",
+    desc: "מסך מלא נקי שמסתיר את הסיידבר והסרגל, גלולת AI זעירה (Alt+A) שנפתחת לפאנל צר 340px ונסגרת ב-Esc. סריקת iframe פנימי + תמליל סרטונים בחינם (חוסך 80% קרדיטים), ״סמן ושאל״, ״גזור רק את הגרף״, ״בחן אותי על הסרטון״, חלונית AI צפה (PiP) בווב, ותאימות מלאה לאינטרנט רימון.",
   },
   {
-    title: "עדכון בלחיצת כפתור מתוך האפליקציה + תיקון מהיר",
-    desc: "כפתור ״בדוק ועדכן גרסה״ בתפריט הפרופיל ובהגדרות מרענן מיד לגרסה האחרונה (ועם electron-updater + נפילה בטוחה להורדה ישירה ב-Windows). נוסף גם כפתור ״משהו נתקע? לחץ כאן לתיקון״ שלא מוחק התקדמות.",
+    title: "ברירת מחדל ״קצר ולעניין״ + נתב Failover AI חינמי חכם",
+    desc: "תשובות חדות ב-3 נקודות (עיקרון, כיוון לבגרות, מוקש) עם כפתורי ״הרחב״, ״רמז״ ו-״+ כרטיסיית FSRS״. מעבר אוטומטי בעומס בין Gemini, Gemma 4, Groq, OpenRouter, Cloudflare, SambaNova ו-Puter.js + מטמון SHA-256 משותף לחברים (ללא שליחת מייל או ת״ז).",
   },
   {
-    title: "פשוט ונגיש לכל חבר + דף הורדה חדש",
-    desc: "מונחים טכניים הוחלפו בעברית פשוטה, נוספו הודעות שגיאה אנושיות בעברית, כפתור ״שכחתי קוד כניסה?״, ודף /download מסודר ב-3 שלבים לחברים חדשים.",
+    title: "מצב אופליין מלא (ישיבה ואוטובוס)",
+    desc: "מקטע ״מצב אופליין ו-PWA״ בהגדרות להורדת 80 הסיכומים, בגרויות 2018–2026, מוקשים ו-MiniSearch עם מד התקדמות. בלי רענון מוחק תשובות בחזרת קליטה, תור סנכרון חכם עם UUID ותגית ״X שינויים ממתינים לסנכרון״, ומורה RAG אופליין ששומר שאלות לשליחה אוטומטית כשתחזור הקליטה.",
   },
   {
-    title: "איסטרגים קטנים ומצחיקים (שלא מפריעים ללמידה!)",
-    desc: "מילות קוד נסתרות בחיפוש Ctrl+K, 7 לחיצות על אייקון ה-DNA, לחיצה כפולה על מספר הגרסה, 5 לחיצות על נקודת הסנכרון, ועוד כמה הפתעות חמות במיוחד.",
+    title: "מיתוג חדש: ביולוגיה נהורא + גפילטע פיש על הסליל",
+    desc: "האייקון והבאנר החדשים מוטמעים בכל האפליקציה, במסך הכניסה, באפליקציית Windows וב-PWA.",
   },
 ];
 
-/** One-time "What's New in v3.7.5" modal (controlled by localStorage key biohq_seen_3_7_5). */
+/** One-time "What's New in v3.8.0" modal (controlled by localStorage key biohq_seen_3_8_0). */
 export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNewModal349Props) {
   if (!open) return null;
 
@@ -36,7 +36,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="מה חדש בגרסה 3.7.5"
+      aria-label="מה חדש בגרסה 3.8.0"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -47,7 +47,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-black text-brand">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>מהדורת דגל v3.7.5</span>
+              <span>מהדורת דגל v3.8.0</span>
             </span>
             <h2 className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               מה חדש במפקדת הביולוגיה PRO?
@@ -64,7 +64,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
         </div>
 
         <ul className="mt-4 space-y-2.5">
-          {HIGHLIGHTS_370.map((item) => (
+          {HIGHLIGHTS_380.map((item) => (
             <li
               key={item.title}
               className="flex items-start gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50"

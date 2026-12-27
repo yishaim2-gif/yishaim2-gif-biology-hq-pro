@@ -1,22 +1,60 @@
 "use client";
 
 /**
- * Offline-First IndexedDB cache & background sync queue for Biology HQ PRO.
- * Caches 80 summaries, flashcards, and 11+ Bagrut exam listings for full offline study,
- * and queues mutating requests to auto-sync to Supabase when connectivity returns.
+ * Offline-First IndexedDB cache & idempotent background sync queue for Biology HQ PRO (v3.8.0).
+ * - Client-generated UUID (idempotencyKey) on every queued mutation prevents duplicate answers/FSRS reviews.
+ * - Cross-tab synchronization via navigator.locks + BroadcastChannel so tabs never double-flush.
  */
 
 const DB_NAME = "biohq_offline_v1";
 const DB_VERSION = 1;
 const STORE_CONTENT = "content";
 const STORE_QUEUE = "syncQueue";
+const SYNC_LOCK_NAME = "biohq_offline_sync_lock_v1";
+const SYNC_CHANNEL_NAME = "biohq_sync_channel_v1";
 
 export interface OfflineQueueItem {
   id?: number;
+  uuid: string;
   url: string;
   method: "POST" | "PATCH" | "PUT";
   body: unknown;
   createdAt: string;
+}
+
+function generateUuid(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // fallback
+  }
+  return `bio-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+}
+
+let syncChannel: BroadcastChannel | null = null;
+function getSyncChannel(): BroadcastChannel | null {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return null;
+  if (!syncChannel) {
+    try {
+      syncChannel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      syncChannel.addEventListener("message", (ev) => {
+        if (ev?.data?.type === "QUEUE_UPDATED") {
+          void getPendingQueueCount().then((pending) => {
+            window.dispatchEvent(
+              new CustomEvent("biohq-offline-status", {
+                detail: { offline: !navigator.onLine, pending },
+              })
+            );
+          });
+        }
+      });
+    } catch {
+      return null;
+    }
+  }
+  return syncChannel;
 }
 
 function openOfflineDb(): Promise<IDBDatabase | null> {
@@ -80,6 +118,11 @@ function emitOfflineStatus(pending: number) {
       detail: { offline: !navigator.onLine, pending },
     })
   );
+  try {
+    getSyncChannel()?.postMessage({ type: "QUEUE_UPDATED", pending });
+  } catch {
+    // ignore
+  }
 }
 
 export async function getPendingQueueCount(): Promise<number> {
@@ -104,13 +147,20 @@ export async function enqueueOfflineMutation(
 ): Promise<void> {
   const db = await openOfflineDb();
   if (!db) return;
+  const uuid = generateUuid();
+  const bodyWithUuid =
+    body && typeof body === "object" && !Array.isArray(body)
+      ? { ...(body as Record<string, unknown>), idempotencyKey: uuid, clientEventId: uuid }
+      : body;
+
   await new Promise<void>((resolve) => {
     try {
       const tx = db.transaction(STORE_QUEUE, "readwrite");
       const item: OfflineQueueItem = {
+        uuid,
         url,
         method,
-        body,
+        body: bodyWithUuid,
         createdAt: new Date().toISOString(),
       };
       tx.objectStore(STORE_QUEUE).add(item);
@@ -124,7 +174,7 @@ export async function enqueueOfflineMutation(
   emitOfflineStatus(count);
 }
 
-export async function flushOfflineQueue(): Promise<number> {
+async function runFlushUnlocked(): Promise<number> {
   if (typeof window === "undefined" || !navigator.onLine) return 0;
   const db = await openOfflineDb();
   if (!db) return 0;
@@ -144,13 +194,17 @@ export async function flushOfflineQueue(): Promise<number> {
 
   let synced = 0;
   for (const item of items) {
+    const key = item.uuid || generateUuid();
     try {
       const res = await fetch(item.url, {
         method: item.method,
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": key,
+        },
         body: JSON.stringify(item.body),
       });
-      if (res.ok || (res.status >= 400 && res.status < 500)) {
+      if (res.ok || res.status === 409 || (res.status >= 400 && res.status < 500)) {
         synced += 1;
         await new Promise<void>((resolve) => {
           const tx = db.transaction(STORE_QUEUE, "readwrite");
@@ -160,7 +214,6 @@ export async function flushOfflineQueue(): Promise<number> {
         });
       }
     } catch {
-      // Stop on first network failure and retry next time online
       break;
     }
   }
@@ -170,7 +223,20 @@ export async function flushOfflineQueue(): Promise<number> {
   return synced;
 }
 
+export async function flushOfflineQueue(): Promise<number> {
+  if (typeof window === "undefined" || !navigator.onLine) return 0;
+  // Cross-tab lock using navigator.locks so two tabs never send the same mutation twice
+  if (typeof navigator !== "undefined" && navigator.locks?.request) {
+    return navigator.locks.request(SYNC_LOCK_NAME, { ifAvailable: true }, async (lock) => {
+      if (!lock) return 0;
+      return runFlushUnlocked();
+    });
+  }
+  return runFlushUnlocked();
+}
+
 if (typeof window !== "undefined") {
+  getSyncChannel();
   window.addEventListener("online", () => {
     void flushOfflineQueue();
   });

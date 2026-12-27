@@ -6,6 +6,13 @@
  * - Alternatives: Groq (llama-3.3-70b-versatile) & Google Gemini (gemini-3.5-flash-lite / gemini-3.8-flash).
  */
 
+import {
+  bumpLocalAiClientStat,
+  computeClientQuestionHash,
+  getClientAiCache,
+  setClientAiCache,
+} from "./ai-cache-client";
+
 export type AiEngine = "puter" | "groq" | "gemini";
 
 export const PUTER_MODELS: Array<{ id: string; label: string }> = [
@@ -15,20 +22,21 @@ export const PUTER_MODELS: Array<{ id: string; label: string }> = [
 ];
 
 export const GEMINI_MODELS: Array<{ id: string; label: string }> = [
-  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (ברירת מחדל — מהיר וחיסכוני)" },
-  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite (יציב ומהיר)" },
-  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (מתקדם ומדויק)" },
-  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (ניתוב אוטומטי לגרסה עדכנית)" },
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (ברירת מחדל — טקסט מהיר)" },
+  { id: "gemini-helium", label: "Gemini Helium (מומלץ ל-Vision וגרפים)" },
+  { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (חזק ומדויק)" },
+  { id: "gemma-4", label: "Gemma 4 (גיבוי חינמי מהיר)" },
 ];
 
 export const GROQ_MODELS: Array<{ id: string; label: string }> = [
-  { id: "llama-3.3-70b-versatile", label: "Llama 3.3 70B Versatile (מהיר וחינמי)" },
+  { id: "qwen3.8-27b", label: "Qwen 3.8 27B (מהיר וחינמי — עד 3.5K טוקנים)" },
+  { id: "gpt-oss-120b", label: "GPT-OSS 120B (עמוק ומהיר)" },
   { id: "meta-llama/llama-4-scout-17b-16e-instruct", label: "Llama 4 Scout Vision (תמיכה בתמונות)" },
 ];
 
 export const DEFAULT_MODELS_BY_ENGINE: Record<AiEngine, string> = {
   puter: "gpt-4o-mini",
-  groq: "llama-3.3-70b-versatile",
+  groq: "qwen3.8-27b",
   gemini: "gemini-3.5-flash-lite",
 };
 
@@ -57,7 +65,7 @@ function isModelCompatibleWithEngine(model: string, engine: AiEngine): boolean {
   const m = model.trim();
   if (!m) return false;
   if (engine === "puter") return PUTER_FALLBACK_CHAIN.includes(m);
-  if (engine === "gemini") return /^gemini-/i.test(m);
+  if (engine === "gemini") return /^(gemini-|gemma-)/i.test(m);
   // groq: disallow gemini / claude / gpt names
   return !/^(gemini|claude|gpt-)/i.test(m);
 }
@@ -355,6 +363,61 @@ export async function aiFetch(url: string, init: RequestInit = {}): Promise<Resp
     body = {};
   }
 
+  // Client-side IndexedDB SHA-256 cache for identical text-only biology tutor questions
+  const isCacheableTutor =
+    body.action === "tutor_chat" &&
+    body.tutorMode !== "tech" &&
+    !body.skipCache &&
+    !body.imageDataUrl &&
+    Array.isArray(body.history) &&
+    body.history.length === 0;
+
+  const clientHash = isCacheableTutor
+    ? await computeClientQuestionHash({
+        question: typeof body.message === "string" ? body.message : "",
+        browserContext: typeof body.browserContext === "string" ? body.browserContext : "",
+        mode: typeof body.mode === "string" ? body.mode : "full",
+        answerStyle: typeof body.answerStyle === "string" ? body.answerStyle : "concise",
+        quickAction: typeof body.quickAction === "string" ? body.quickAction : "",
+        hasImage: Boolean(body.imageDataUrl),
+      })
+    : null;
+
+  if (clientHash) {
+    const cached = await getClientAiCache(clientHash);
+    if (cached) {
+      bumpLocalAiClientStat("cache");
+      return new Response(
+        JSON.stringify({
+          reply: cached.reply,
+          modelUsed: `${cached.modelUsed} • מטמון מקומי ⚡`,
+          endpointUsed: "cache",
+          cacheHit: true,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+  }
+
+  const cacheSuccessIfNeeded = async (res: Response): Promise<Response> => {
+    if (!clientHash || !res.ok) return res;
+    try {
+      const cloned = await res.clone().json();
+      if (cloned && typeof cloned.reply === "string" && cloned.reply.length >= 15) {
+        void setClientAiCache({
+          hash: clientHash,
+          reply: cloned.reply,
+          modelUsed: String(cloned.modelUsed || model),
+          endpointUsed: typeof cloned.endpointUsed === "string" ? cloned.endpointUsed : engine,
+          createdAt: Date.now(),
+        });
+      }
+    } catch {
+      // ignore non-json responses
+    }
+    return res;
+  };
+
   const doPost = (payload: Record<string, unknown>) =>
     fetch(url, {
       ...init,
@@ -363,42 +426,62 @@ export async function aiFetch(url: string, init: RequestInit = {}): Promise<Resp
       body: JSON.stringify(payload),
     });
 
+  const runPuterBridgeLoop = async (): Promise<Response> => {
+    const aiResults: Array<{ text: string; model: string }> = [];
+    for (let round = 0; round < 6; round++) {
+      const res = await doPost({ ...body, engine: "puter", aiModel: model, aiResults });
+      const clone = res.clone();
+      let json: any = null;
+      try {
+        json = await clone.json();
+      } catch {
+        return res;
+      }
+      if (!json?.needsClientAi) {
+        if (aiResults.length > 0) bumpLocalAiClientStat("puter");
+        return cacheSuccessIfNeeded(res);
+      }
+      try {
+        const result = await runPuterRequest(json.request as ClientAiRequest, model);
+        aiResults.push(result);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "שגיאת Puter AI.";
+        return new Response(JSON.stringify({ error: message }), {
+          status: 502,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+    return new Response(JSON.stringify({ error: "יותר מדי סבבי AI בבקשה אחת." }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
   if (engine === "groq" || engine === "gemini") {
     const personalGemini = engine === "gemini" ? getPersonalApiKey("gemini") : "";
     const personalGroq = engine === "groq" ? getPersonalApiKey("groq") : "";
-    return doPost({
+    const res = await doPost({
       ...body,
       engine,
       aiModel: model,
       ...(personalGemini ? { apiKeyOverride: personalGemini } : {}),
       ...(personalGroq ? { groqKeyOverride: personalGroq } : {}),
     });
+
+    // Automatic client-side failover to Puter.js when all free-tier server providers hit 429/503!
+    if (res.status === 503 || res.status === 429) {
+      try {
+        const errJson = await res.clone().json();
+        if (errJson?.fallbackToPuter && !errJson?.quotaExceeded) {
+          return runPuterBridgeLoop();
+        }
+      } catch {
+        // return original response
+      }
+    }
+    return cacheSuccessIfNeeded(res);
   }
 
-  const aiResults: Array<{ text: string; model: string }> = [];
-  for (let round = 0; round < 6; round++) {
-    const res = await doPost({ ...body, engine: "puter", aiModel: model, aiResults });
-    const clone = res.clone();
-    let json: any = null;
-    try {
-      json = await clone.json();
-    } catch {
-      return res;
-    }
-    if (!json?.needsClientAi) return res;
-    try {
-      const result = await runPuterRequest(json.request as ClientAiRequest, model);
-      aiResults.push(result);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "שגיאת Puter AI.";
-      return new Response(JSON.stringify({ error: message }), {
-        status: 502,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-  }
-  return new Response(JSON.stringify({ error: "יותר מדי סבבי AI בבקשה אחת." }), {
-    status: 500,
-    headers: { "Content-Type": "application/json" },
-  });
+  return runPuterBridgeLoop();
 }

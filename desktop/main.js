@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, session, screen } = require("electron");
+const { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, session, screen, net } = require("electron");
 const fs = require("fs");
 const path = require("path");
 
@@ -18,13 +18,24 @@ try {
   autoUpdater = null;
 }
 
-const APP_VERSION = "3.7.5";
+const APP_VERSION = "3.8.0";
 const ACCEPT_LANG_HE = "he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7";
 const SESSION_PARTITION = "persist:biohq";
-const CAMPUS_PARTITION = "persist:campus-il";
+const CAMPUS_PARTITION = "persist:campusil";
 const CAMPUS_HOME_URL = "https://campus.gov.il/";
 const DIRECT_EXE_FALLBACK_URL =
   "https://github.com/yishaim2-gif/yishaim2-gif-biology-hq-pro/releases/latest/download/Biology-HQ-Setup.exe";
+
+function applySystemProxyForRimon(ses) {
+  if (!ses || typeof ses.setProxy !== "function") return;
+  try {
+    // Rimon / Israeli ISP compatibility: strictly respect Windows system proxy & certificates.
+    // Never enable DNS-over-HTTPS or any filter-bypassing proxy.
+    ses.setProxy({ mode: "system" }).catch(() => undefined);
+  } catch {
+    // ignore
+  }
+}
 
 function getAppIconPath() {
   const ico = path.join(__dirname, "icon.ico");
@@ -35,6 +46,10 @@ function getAppIconPath() {
 let mainWindow = null;
 let campusView = null;
 let campusVisible = false;
+let campusBlockedMessage = "";
+let campusOauthError = false;
+let campusRimonBlocked = false;
+let mainOfflineRetried = false;
 let splashWindow = null;
 let splashClosed = false;
 let splashSafetyTimer = null;
@@ -489,9 +504,10 @@ function checkForUpdatesInBackground() {
       }
     }
 
-    // 2) Safe fallback banner if electron-updater is unavailable
+    // 2) Safe fallback banner if electron-updater is unavailable (uses net.fetch for Rimon compatibility)
     try {
-      const res = await fetch(GITHUB_RELEASE_API, {
+      const fetchFn = net && typeof net.fetch === "function" ? net.fetch.bind(net) : fetch;
+      const res = await fetchFn(GITHUB_RELEASE_API, {
         headers: { Accept: "application/vnd.github+json", "User-Agent": `biology-hq-desktop/${APP_VERSION}` },
       });
       if (!res.ok) return;
@@ -550,6 +566,8 @@ function createWindow() {
   const cleanUA = buildCleanUserAgent();
   const ses = session.fromPartition(SESSION_PARTITION);
   ses.setUserAgent(cleanUA, ACCEPT_LANG_HE);
+  applySystemProxyForRimon(session.defaultSession);
+  applySystemProxyForRimon(ses);
 
   createSplashWindow();
 
@@ -646,10 +664,17 @@ function createWindow() {
     revealMainAndCloseSplash();
   });
 
-  // Hidden Admin-only keyboard shortcut: Ctrl+Shift+, opens server config (DevTools: Ctrl+Shift+Alt+I)
+  // Hidden Admin-only keyboard shortcut: Ctrl+Shift+, opens server config (DevTools: Ctrl+Shift+Alt+I), F11 toggles fullscreen studio
   mainWindow.webContents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown") return;
     const ctrlOrCmd = input.control || input.meta;
+    if (input.key === "F11" && !ctrlOrCmd && !input.alt) {
+      if (campusVisible && mainWindow && !mainWindow.isDestroyed()) {
+        event.preventDefault();
+        mainWindow.webContents.send("bio:campus-f11");
+      }
+      return;
+    }
     if (ctrlOrCmd && input.shift && (input.code === "Comma" || input.key === "," || input.key === "<")) {
       event.preventDefault();
       openConfigPage();
@@ -720,13 +745,31 @@ function createWindow() {
     }
   });
 
+  mainWindow.webContents.on("did-finish-load", () => {
+    mainOfflineRetried = false;
+  });
+
   mainWindow.webContents.on(
     "did-fail-load",
-    (_event, errorCode, _errorDescription, validatedURL, isMainFrame) => {
+    (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
       if (!isMainFrame) return;
       if (errorCode === -3) return; // ERR_ABORTED
       if (validatedURL && validatedURL.startsWith("file://")) return;
-      // Show student-friendly offline screen instead of technical server config
+      logDesktop(`main did-fail-load: ${errorCode} ${errorDescription} ${validatedURL}`);
+      // First offline retry: try loading from Electron HTTP/Service Worker cache before falling back to offline.html
+      if (!mainOfflineRetried && validatedURL && /^https?:\/\//i.test(validatedURL)) {
+        mainOfflineRetried = true;
+        setTimeout(() => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.loadURL(validatedURL).catch(() => {
+              openOfflinePage();
+              revealMainAndCloseSplash();
+            });
+          }
+        }, 350);
+        return;
+      }
+      // Show student-friendly offline screen (never clears CacheStorage or IndexedDB)
       openOfflinePage();
       revealMainAndCloseSplash();
     }
@@ -735,25 +778,69 @@ function createWindow() {
   loadAppOrConfig();
 }
 
-function isAllowedCampusPopup(rawUrl) {
+function isAllowedStudyDomain(rawUrl) {
   try {
     const parsed = new URL(String(rawUrl || ""));
+    if (parsed.protocol === "about:" || parsed.protocol === "blob:" || parsed.protocol === "data:") {
+      return true;
+    }
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
     const h = parsed.hostname.toLowerCase();
+    const effectiveApp = resolveEffectiveUrl();
+    if (effectiveApp) {
+      try {
+        const appHost = new URL(effectiveApp).hostname.toLowerCase();
+        if (stripWww(h) === stripWww(appHost)) return true;
+      } catch {
+        // ignore
+      }
+    }
     return (
       h === "campus.gov.il" ||
       h.endsWith(".campus.gov.il") ||
+      h === "meyda.education.gov.il" ||
+      h === "pop.education.gov.il" ||
+      h.endsWith(".education.gov.il") ||
       h.endsWith(".gov.il") ||
       h === "accounts.google.com" ||
-      h.endsWith(".google.com") ||
-      h.endsWith(".microsoftonline.com") ||
+      h === "accounts.youtube.com" ||
+      h === "myaccount.google.com" ||
       h.endsWith(".edx.org") ||
+      h.endsWith(".cloudfront.net") ||
+      h.endsWith(".vimeo.com") ||
+      h.endsWith(".vimeocdn.com") ||
+      h.endsWith(".kaltura.com") ||
+      h.endsWith(".youtube-nocookie.com") ||
       h.endsWith(".cet.ac.il") ||
-      h.endsWith(".co.il")
+      h.endsWith(".microsoftonline.com") ||
+      h.endsWith(".gstatic.com") ||
+      h.endsWith(".googleapis.com")
     );
   } catch {
     return false;
   }
+}
+
+function isAllowedCampusPopup(rawUrl) {
+  return isAllowedStudyDomain(rawUrl);
+}
+
+function buildBlockedNoticeHtml(blockedUrl) {
+  const safeUrl = String(blockedUrl || "").replace(/[<>"'&]/g, "");
+  return `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
+<html lang="he" dir="rtl">
+<head><meta charset="utf-8"><title>כתובת חסומה ללימוד בלבד</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:"Segoe UI",Tahoma,sans-serif;background:#f8fafc;color:#0f172a;padding:24px;}
+.card{max-width:440px;background:#fff;border:1px solid #cbd5e1;border-radius:20px;padding:28px;text-align:center;box-shadow:0 12px 30px rgba(15,23,42,.08);}
+h1{margin:0 0 8px;font-size:18px;color:#0f766e;}p{margin:6px 0;font-size:13px;line-height:1.6;color:#475569;}
+.url{font-size:11px;color:#94a3b8;word-break:break-all;margin-top:10px;direction:ltr;}
+button{margin-top:16px;border:0;border-radius:12px;background:#0d9488;color:#fff;font-weight:700;padding:10px 20px;cursor:pointer;}</style></head>
+<body><div class="card">
+<h1>🛡️ הדפדפן מוגבל לאתרי לימוד בלבד</h1>
+<p>למען המיקוד והתאימות המלאה לאינטרנט רימון, דפדפן המפקדה פותח רק את קמפוס IL, אתרי משרד החינוך, התחברות Google ואתר המפקדה.</p>
+<div class="url">${safeUrl}</div>
+<button onclick="location.href='https://campus.gov.il/'">חזור לקמפוס IL</button>
+</div></body></html>`)}`;
 }
 
 function getCampusState() {
@@ -766,6 +853,9 @@ function getCampusState() {
       canGoForward: false,
       loading: false,
       zoomFactor: 1,
+      blockedMessage: campusBlockedMessage || undefined,
+      oauthError: campusOauthError || undefined,
+      rimonBlocked: campusRimonBlocked || undefined,
     };
   }
   const wc = campusView.webContents;
@@ -783,6 +873,9 @@ function getCampusState() {
     canGoForward: wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward(),
     loading: wc.isLoading(),
     zoomFactor,
+    blockedMessage: campusBlockedMessage || undefined,
+    oauthError: campusOauthError || undefined,
+    rimonBlocked: campusRimonBlocked || undefined,
   };
 }
 
@@ -800,7 +893,7 @@ function clampCampusBounds(bounds) {
   const [cw, ch] = mainWindow.getContentSize();
   const vw = Number(bounds.viewportWidth) || 0;
   const vh = Number(bounds.viewportHeight) || 0;
-  // Only scale when the main renderer page is zoomed (avoid 1-2px scrollbar rounding drift at 100% zoom)
+  // Use Math.round for Windows DPI crispness; scale only when renderer page is zoomed
   const scaleX = vw > 0 && Math.abs(cw - vw) > 8 ? cw / vw : 1;
   const scaleY = vh > 0 && Math.abs(ch - vh) > 8 ? ch / vh : 1;
   const x = Math.max(0, Math.min(cw - 10, Math.round((Number(bounds.x) || 0) * scaleX)));
@@ -809,6 +902,56 @@ function clampCampusBounds(bounds) {
   const height = Math.max(80, Math.min(ch - y, Math.round((Number(bounds.height) || 400) * scaleY)));
   return { x, y, width, height };
 }
+
+const CAMPUS_HIGHLIGHT_INJECT_SCRIPT = `(() => {
+  try {
+    if (window.__biohqHighlightWired) return;
+    window.__biohqHighlightWired = true;
+    const host = document.createElement("div");
+    host.id = "biohq-highlight-host";
+    host.style.cssText = "all:initial;position:fixed;z-index:2147483647;top:0;left:0;pointer-events:none;";
+    const shadow = host.attachShadow({ mode: "closed" });
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "שאל AI על הסימון ✨";
+    btn.style.cssText = "pointer-events:auto;display:none;position:fixed;direction:rtl;font-family:system-ui,-apple-system,sans-serif;font-size:11.5px;font-weight:800;color:#fff;background:linear-gradient(135deg,#0d9488,#0f766e);border:1px solid #5eead4;border-radius:999px;padding:5px 12px;cursor:pointer;box-shadow:0 8px 20px rgba(0,0,0,.3);white-space:nowrap;";
+    shadow.appendChild(btn);
+    let lastText = "";
+    const hide = () => { btn.style.display = "none"; };
+    btn.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (lastText) {
+        console.log("__BIOHQ_HL__:" + JSON.stringify({ text: lastText.slice(0, 1200), url: location.href }));
+      }
+      hide();
+    });
+    document.addEventListener("mouseup", () => {
+      setTimeout(() => {
+        try {
+          const sel = window.getSelection();
+          const txt = sel ? String(sel.toString() || "").replace(/\\s+/g, " ").trim() : "";
+          if (txt.length >= 4 && txt.length <= 1500 && sel && sel.rangeCount > 0) {
+            const rect = sel.getRangeAt(0).getBoundingClientRect();
+            if (rect.width > 2 && rect.height > 2) {
+              lastText = txt;
+              const top = Math.max(8, Math.round(rect.top - 36));
+              const left = Math.max(8, Math.min(window.innerWidth - 150, Math.round(rect.left + rect.width / 2 - 65)));
+              btn.style.top = top + "px";
+              btn.style.left = left + "px";
+              btn.style.display = "inline-block";
+              return;
+            }
+          }
+          hide();
+        } catch { hide(); }
+      }, 40);
+    }, true);
+    document.addEventListener("scroll", hide, { passive: true, capture: true });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); }, true);
+    (document.documentElement || document.body).appendChild(host);
+  } catch {}
+})()`;
 
 const CAMPUS_FRAME_READER_SCRIPT = `(() => {
   try {
@@ -878,6 +1021,35 @@ const CAMPUS_FRAME_READER_SCRIPT = `(() => {
       if (rows.length > 0) tables.push(rows.slice(0, 20).join("\\n"));
     });
 
+    // Video transcript extraction (Open edX transcripts / captions)
+    const transcriptChunks = [];
+    document.querySelectorAll(
+      ".subtitles, .subtitles-menu, .transcript-text, .tc-text, [data-transcript], .closed-captions, .video-transcript, .vjs-text-track-display"
+    ).forEach((el) => {
+      const t = clean(el.innerText || el.textContent);
+      if (t && t.length > 20) transcriptChunks.push(t);
+    });
+    const transcript = transcriptChunks.join(" ").slice(0, 3500);
+
+    // Visual detection so hybrid mode only runs capturePage() Vision when graphs/images/canvas exist
+    let visualCount = 0;
+    document.querySelectorAll("img").forEach((im) => {
+      const r = im.getBoundingClientRect();
+      if (r.width >= 120 && r.height >= 80 && im.complete && !/avatar|logo|icon|badge/i.test(im.className + " " + im.src)) {
+        visualCount += 1;
+      }
+    });
+    document.querySelectorAll("canvas").forEach((cv) => {
+      const r = cv.getBoundingClientRect();
+      if (r.width >= 100 && r.height >= 70) visualCount += 1;
+    });
+    document.querySelectorAll("svg").forEach((sv) => {
+      const r = sv.getBoundingClientRect();
+      if (r.width >= 160 && r.height >= 110 && sv.querySelectorAll("path,line,rect,circle,polyline,polygon").length >= 4) {
+        visualCount += 1;
+      }
+    });
+
     const imageAlts = [];
     document.querySelectorAll("img[alt], figure figcaption, svg title").forEach((im) => {
       const alt = clean(im.getAttribute ? im.getAttribute("alt") || im.textContent : im.textContent);
@@ -895,7 +1067,9 @@ const CAMPUS_FRAME_READER_SCRIPT = `(() => {
       headings: headings.slice(0, 14),
       problems: problems.slice(0, 10),
       tables: tables.slice(0, 5),
+      transcript,
       imageAlts: imageAlts.slice(0, 12),
+      visualCount,
       visibleText,
     };
   } catch (e) {
@@ -903,7 +1077,7 @@ const CAMPUS_FRAME_READER_SCRIPT = `(() => {
   }
 })()`;
 
-async function extractCampusPageData(includeScreenshot = true) {
+async function extractCampusPageData(includeScreenshot = "auto") {
   if (!campusView || !campusView.webContents || campusView.webContents.isDestroyed()) {
     return { ok: false, error: "דפדפן קמפוס IL אינו פתוח כרגע." };
   }
@@ -917,7 +1091,9 @@ async function extractCampusPageData(includeScreenshot = true) {
   const allTables = [];
   const allAlts = [];
   const textChunks = [];
+  const transcriptChunks = [];
   let selectedText = "";
+  let totalVisuals = 0;
 
   for (const frame of frames) {
     if (!frame || frame.isDestroyed?.()) continue;
@@ -930,6 +1106,10 @@ async function extractCampusPageData(includeScreenshot = true) {
       ]);
       if (!snap) continue;
       if (snap.selectedText && !selectedText) selectedText = snap.selectedText;
+      totalVisuals += Number(snap.visualCount || 0);
+      if (snap.transcript && snap.transcript.length > 20) {
+        transcriptChunks.push(snap.transcript);
+      }
       for (const h of snap.headings || []) {
         if (!allHeadings.includes(h)) allHeadings.push(h);
       }
@@ -953,6 +1133,9 @@ async function extractCampusPageData(includeScreenshot = true) {
   const url = wc.getURL() || CAMPUS_HOME_URL;
   const title = wc.getTitle() || allHeadings[0] || "קמפוס IL";
   const visibleText = textChunks.join("\n---\n").slice(0, 6500);
+  const transcript = transcriptChunks.join("\n").slice(0, 4000);
+  const hasVisuals = totalVisuals > 0;
+  const shouldCaptureVision = includeScreenshot === true || (includeScreenshot === "auto" && hasVisuals);
 
   const sections = [
     `כותרת העמוד: ${title}`,
@@ -967,6 +1150,9 @@ async function extractCampusPageData(includeScreenshot = true) {
   if (allProblems.length > 0) {
     sections.push(`שאלות ותרגילים שזוהו בעמוד (${allProblems.length}):\n${allProblems.join("\n\n").slice(0, 5500)}`);
   }
+  if (transcript) {
+    sections.push(`תמליל סרטון מהשיעור (נשלף בחינם מה-DOM):\n${transcript.slice(0, 3200)}`);
+  }
   if (allTables.length > 0) {
     sections.push(`טבלאות בעמוד:\n${allTables.join("\n\n").slice(0, 2200)}`);
   }
@@ -978,7 +1164,8 @@ async function extractCampusPageData(includeScreenshot = true) {
   }
 
   let dataUrl = undefined;
-  if (includeScreenshot) {
+  let visionCaptured = false;
+  if (shouldCaptureVision) {
     try {
       const img = await wc.capturePage();
       const size = img.getSize();
@@ -986,6 +1173,7 @@ async function extractCampusPageData(includeScreenshot = true) {
         const resized = size.width > 1280 ? img.resize({ width: 1280, quality: "good" }) : img;
         const jpegBuf = resized.toJPEG(78);
         dataUrl = `data:image/jpeg;base64,${jpegBuf.toString("base64")}`;
+        visionCaptured = true;
       }
     } catch (err) {
       logDesktop(`readPage screenshot warning: ${String(err)}`);
@@ -1000,11 +1188,29 @@ async function extractCampusPageData(includeScreenshot = true) {
     headings: allHeadings,
     problems: allProblems,
     tables: allTables,
+    transcript,
     visibleText,
     questionCount: allProblems.length,
+    hasVisuals,
+    visualCount: totalVisuals,
+    hasTranscript: transcript.length > 20,
+    visionCaptured,
     formattedContext: sections.join("\n\n").slice(0, 11800),
     dataUrl,
   };
+}
+
+function injectHighlightPillInFrames(wc) {
+  if (!wc || wc.isDestroyed()) return;
+  const frames = wc.mainFrame && Array.isArray(wc.mainFrame.framesInSubtree)
+    ? wc.mainFrame.framesInSubtree
+    : [wc.mainFrame].filter(Boolean);
+  for (const frame of frames) {
+    if (!frame || frame.isDestroyed?.()) continue;
+    const fUrl = String(frame.url || "");
+    if (!fUrl || fUrl.startsWith("data:") || fUrl === "about:blank") continue;
+    frame.executeJavaScript(CAMPUS_HIGHLIGHT_INJECT_SCRIPT, true).catch(() => undefined);
+  }
 }
 
 function ensureCampusView(initialUrl) {
@@ -1014,6 +1220,7 @@ function ensureCampusView(initialUrl) {
   const cleanUA = buildCleanUserAgent();
   const campusSession = session.fromPartition(CAMPUS_PARTITION);
   campusSession.setUserAgent(cleanUA, ACCEPT_LANG_HE);
+  applySystemProxyForRimon(campusSession);
 
   campusView = new WebContentsView({
     webPreferences: {
@@ -1027,6 +1234,56 @@ function ensureCampusView(initialUrl) {
 
   const wc = campusView.webContents;
   wc.setUserAgent(cleanUA, ACCEPT_LANG_HE);
+
+  // Forward F11 fullscreen shortcut when Campus IL view has keyboard focus
+  wc.on("before-input-event", (event, input) => {
+    if (input.type === "keyDown" && input.key === "F11" && !input.control && !input.meta && !input.alt) {
+      event.preventDefault();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("bio:campus-f11");
+      }
+    }
+  });
+
+  // Listen for Shadow DOM Highlight-to-Ask clicks from inside Campus IL frames
+  wc.on("console-message", (_event, _level, message) => {
+    if (typeof message === "string" && message.startsWith("__BIOHQ_HL__:")) {
+      try {
+        const parsed = JSON.parse(message.slice("__BIOHQ_HL__:".length));
+        if (parsed?.text && mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("bio:campus-highlight", {
+            text: String(parsed.text).slice(0, 1200),
+            url: parsed.url ? String(parsed.url) : undefined,
+          });
+        }
+      } catch {
+        // ignore malformed payload
+      }
+    }
+  });
+
+  // Study-only domain guard for navigations (Rimon safe!)
+  wc.on("will-navigate", (ev, url) => {
+    if (!isAllowedStudyDomain(url)) {
+      ev.preventDefault();
+      campusBlockedMessage = "כתובת זו חסומה — הדפדפן מוגבל לקמפוס IL ולאתרי לימוד מאושרים בלבד.";
+      broadcastCampusState();
+      wc.loadURL(buildBlockedNoticeHtml(url)).catch(() => undefined);
+    } else {
+      campusBlockedMessage = "";
+      campusRimonBlocked = false;
+    }
+  });
+
+  // Detect Google OAuth disallowed_useragent error & offer emergency external login button
+  const checkOauthIssue = (url) => {
+    if (typeof url === "string" && /disallowed_useragent|Error%3A%20disallowed/i.test(url)) {
+      campusOauthError = true;
+      broadcastCampusState();
+    } else if (typeof url === "string" && /campus\.gov\.il/i.test(url) && !url.includes("accounts.google.com")) {
+      campusOauthError = false;
+    }
+  };
 
   // Smooth Google OAuth / Ministry unified SSO popup handling inside persistent Campus IL session
   wc.setWindowOpenHandler(({ url }) => {
@@ -1048,6 +1305,8 @@ function ensureCampusView(initialUrl) {
         },
       };
     }
+    campusBlockedMessage = "קישור חיצוני נפתח בדפדפן המחשב כדי לשמור על מיקוד ותאימות לסינון.";
+    broadcastCampusState();
     openExternalSafe(url);
     return { action: "deny" };
   });
@@ -1056,20 +1315,42 @@ function ensureCampusView(initialUrl) {
     childWin.webContents.setUserAgent(cleanUA);
     childWin.setMenuBarVisibility(false);
     childWin.webContents.on("will-navigate", (ev, url) => {
+      checkOauthIssue(url);
       if (!isAllowedCampusPopup(url)) {
         ev.preventDefault();
         openExternalSafe(url);
       }
     });
+    childWin.webContents.on("did-navigate", (_e, url) => checkOauthIssue(url));
+  });
+
+  wc.on("did-fail-load", (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (errorCode === -3) return;
+    if (isMainFrame && /CERT|BLOCKED|RESET|REFUSED|ABORTED/i.test(String(errorDescription || ""))) {
+      campusRimonBlocked = true;
+      campusBlockedMessage = "נראה שרכיב בדף נחסם בסינון הרשת (רימון) או שהחיבור נקטע — אפשר לנסות שוב או לפתוח בדפדפן החיצוני.";
+      logDesktop(`campus did-fail-load: ${errorCode} ${errorDescription} ${validatedURL}`);
+      broadcastCampusState();
+    }
   });
 
   wc.on("did-start-loading", broadcastCampusState);
-  wc.on("did-stop-loading", broadcastCampusState);
-  wc.on("did-navigate", broadcastCampusState);
-  wc.on("did-navigate-in-page", broadcastCampusState);
+  wc.on("did-stop-loading", () => {
+    injectHighlightPillInFrames(wc);
+    broadcastCampusState();
+  });
+  wc.on("did-navigate", (_e, url) => {
+    checkOauthIssue(url);
+    broadcastCampusState();
+  });
+  wc.on("did-navigate-in-page", (_e, url) => {
+    checkOauthIssue(url);
+    broadcastCampusState();
+  });
   wc.on("page-title-updated", broadcastCampusState);
 
-  const target = isSafeExternalUrl(initialUrl) ? String(initialUrl) : CAMPUS_HOME_URL;
+  const rawTarget = isSafeExternalUrl(initialUrl) ? String(initialUrl) : CAMPUS_HOME_URL;
+  const target = isAllowedStudyDomain(rawTarget) ? rawTarget : CAMPUS_HOME_URL;
   wc.loadURL(target).catch((err) => logDesktop(`campus loadURL failed: ${String(err)}`));
   return campusView;
 }
@@ -1332,13 +1613,40 @@ if (!gotSingleInstanceLock) {
       return { ok: true };
     });
 
+    ipcMain.handle("bio:toggle-fullscreen", (event, enable) => {
+      if (!isTrustedIpcSender(event) || !mainWindow || mainWindow.isDestroyed()) return { ok: false };
+      const target = typeof enable === "boolean" ? enable : !mainWindow.isFullScreen();
+      mainWindow.setFullScreen(target);
+      return { ok: true, isFullScreen: mainWindow.isFullScreen() };
+    });
+
     ipcMain.handle("bio:campus-navigate", (event, rawUrl) => {
       if (!isTrustedIpcSender(event)) return { ok: false, error: "מקור לא מורשה" };
       const normalized = normalizeUrl(rawUrl);
       if (!isSafeExternalUrl(normalized)) return { ok: false, error: "כתובת לא תקינה" };
+      if (!isAllowedStudyDomain(normalized)) {
+        campusBlockedMessage = "כתובת זו חסומה — הדפדפן מוגבל לקמפוס IL ולאתרי לימוד מאושרים בלבד (אינטרנט רימון בטוח).";
+        broadcastCampusState();
+        return {
+          ok: false,
+          error: "הדפדפן מוגבל לקמפוס IL, אתרי משרד החינוך, התחברות Google ואתר המפקדה בלבד.",
+        };
+      }
+      campusBlockedMessage = "";
+      campusRimonBlocked = false;
       const view = ensureCampusView(normalized);
       view.webContents.loadURL(normalized).catch((err) => logDesktop(`campus nav error: ${String(err)}`));
       return { ok: true };
+    });
+
+    ipcMain.handle("bio:campus-open-external", (event, rawUrl) => {
+      if (!isTrustedIpcSender(event)) return { ok: false };
+      const target =
+        rawUrl ||
+        (campusView && !campusView.webContents.isDestroyed() ? campusView.webContents.getURL() : "") ||
+        CAMPUS_HOME_URL;
+      const ok = openExternalSafe(target);
+      return { ok };
     });
 
     ipcMain.handle("bio:campus-back", (event) => {
@@ -1357,6 +1665,8 @@ if (!gotSingleInstanceLock) {
 
     ipcMain.handle("bio:campus-reload", (event) => {
       if (!isTrustedIpcSender(event) || !campusView || campusView.webContents.isDestroyed()) return { ok: false };
+      campusRimonBlocked = false;
+      campusBlockedMessage = "";
       campusView.webContents.reload();
       return { ok: true };
     });
@@ -1397,11 +1707,33 @@ if (!gotSingleInstanceLock) {
       }
     });
 
-    ipcMain.handle("bio:campus-read-page", async (event, includeScreenshot = true) => {
+    ipcMain.handle("bio:campus-capture-region", async (event, rect) => {
+      if (!isTrustedIpcSender(event) || !campusView || campusView.webContents.isDestroyed()) {
+        return { ok: false, error: "דפדפן קמפוס IL אינו פתוח כרגע." };
+      }
+      try {
+        const bounds = campusView.getBounds();
+        const rx = Math.max(0, Math.round(Number(rect?.x) || 0));
+        const ry = Math.max(0, Math.round(Number(rect?.y) || 0));
+        const rw = Math.max(20, Math.min(bounds.width - rx, Math.round(Number(rect?.width) || bounds.width)));
+        const rh = Math.max(20, Math.min(bounds.height - ry, Math.round(Number(rect?.height) || bounds.height)));
+        const img = await campusView.webContents.capturePage({ x: rx, y: ry, width: rw, height: rh });
+        const size = img.getSize();
+        const resized = size.width > 1280 ? img.resize({ width: 1280, quality: "good" }) : img;
+        const jpegBuf = resized.toJPEG(82);
+        return { ok: true, dataUrl: `data:image/jpeg;base64,${jpegBuf.toString("base64")}` };
+      } catch (err) {
+        logDesktop(`campus capture-region failed: ${String(err)}`);
+        return { ok: false, error: "חיתוך האזור נכשל — נסה שוב." };
+      }
+    });
+
+    ipcMain.handle("bio:campus-read-page", async (event, includeScreenshot = "auto") => {
       if (!isTrustedIpcSender(event)) {
         return { ok: false, error: "מקור לא מורשה." };
       }
-      return extractCampusPageData(Boolean(includeScreenshot));
+      const mode = includeScreenshot === "auto" ? "auto" : Boolean(includeScreenshot);
+      return extractCampusPageData(mode);
     });
 
     ipcMain.handle("bio:campus-state", (event) => {

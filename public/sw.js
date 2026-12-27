@@ -1,9 +1,18 @@
-const APP_VERSION = "3.7.5";
-const CACHE_NAME = "biohq-pro-v3.7.5";
-const STATIC_ASSETS = ["/manifest.json", "/icons/icon-192.png", "/brand-banner.webp", "/icons/icon-512.png"];
+const APP_VERSION = "3.8.0";
+const CACHE_NAME = "biohq-pro-v3.8.0";
+// Critical: never reload automatically when connectivity returns mid-answer!
+const RELOAD_ON_ONLINE = false;
+const STATIC_ASSETS = [
+  "/",
+  "/manifest.json",
+  "/icons/icon-192.png",
+  "/brand-banner.webp",
+  "/icons/icon-512.png",
+  "/apple-touch-icon.png",
+];
 const IDB_NAME = "biohq_sw_cache_v1";
 const IDB_STORE = "api_responses";
-const OFFLINE_API_PATHS = ["/api/summaries", "/api/flashcards", "/api/exams"];
+const OFFLINE_API_PATHS = ["/api/summaries", "/api/flashcards", "/api/exams", "/api/questions"];
 
 function openSwIdb() {
   return new Promise((resolve) => {
@@ -73,13 +82,19 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
+      // Only remove obsolete biohq-pro caches; NEVER touch IndexedDB or user offline data stores
       const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)));
+      await Promise.all(
+        keys.filter((k) => k.startsWith("biohq-pro-") && k !== CACHE_NAME).map((k) => caches.delete(k))
+      );
       await self.clients.claim();
-      // Notify open tabs that a newer Service Worker version took control
       const clients = await self.clients.matchAll({ type: "window" });
       for (const client of clients) {
-        client.postMessage({ type: "BIOHQ_SW_UPDATED", version: APP_VERSION });
+        client.postMessage({
+          type: "BIOHQ_SW_UPDATED",
+          version: APP_VERSION,
+          reloadOnOnline: RELOAD_ON_ONLINE,
+        });
       }
     })()
   );
@@ -97,7 +112,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Offline-first IndexedDB fallback for 80 summaries, flashcards, and 11+ Bagrut exams
+  // Offline-first IndexedDB fallback for 80 summaries, flashcards, exams, and question bank
   const isOfflineContentApi = OFFLINE_API_PATHS.some((p) => url.pathname === p);
   if (isOfflineContentApi) {
     event.respondWith(
@@ -129,7 +144,7 @@ self.addEventListener("fetch", (event) => {
     (req.headers.get("accept") || "").includes("text/html");
 
   if (isHtmlNav) {
-    // Strict Network-First (bypassing HTTP cache) for HTML documents so Vercel updates appear immediately
+    // Network-First with cache App Shell fallback (never strands offline students)
     event.respondWith(
       fetch(new Request(req, { cache: "no-store" }))
         .then((res) => {

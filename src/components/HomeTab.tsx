@@ -1322,7 +1322,7 @@ export default function HomeTab({
                   type="button"
                   onClick={() =>
                     printScheduleHtml(
-                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.7.5",
+                      "לוח זמנים עברי – מפקדת הביולוגיה PRO v3.8.0",
                       data.schedule.map((m) => ({
                         month: `${m.hebrewMonth} (${m.gregorianHint})`,
                         goal: m.goal,

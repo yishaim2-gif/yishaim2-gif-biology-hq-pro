@@ -141,6 +141,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [zenMode, setZenMode] = useState(false);
+  const [browserFullscreen, setBrowserFullscreen] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
@@ -179,14 +181,18 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   const selectTab = useCallback(
     (tab: NavTab) => {
-      if (tab !== "browser" && typeof window !== "undefined") {
-        void window.bioDesktop?.campus?.hide().catch(() => undefined);
+      if (tab !== "browser") {
+        setBrowserFullscreen(false);
+        if (typeof window !== "undefined") {
+          void window.bioDesktop?.campus?.hide().catch(() => undefined);
+          void window.bioDesktop?.toggleFullscreen?.(false).catch(() => undefined);
+        }
       }
       startTabTransition(() => {
         setActiveTab(tab);
       });
       if (typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        window.scrollTo({ top: 0, behavior: tab === "browser" ? ("instant" as ScrollBehavior) : "smooth" });
       }
       try {
         localStorage.setItem(`biohq_active_tab_${player}`, tab);
@@ -292,7 +298,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_7_5") !== "1") {
+      if (localStorage.getItem("biohq_seen_3_8_0") !== "1") {
         setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
@@ -385,16 +391,27 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Offline / Online detector
+  // Offline / Online detector + live pending IndexedDB sync counter
   useEffect(() => {
     setIsOffline(!navigator.onLine);
+    void import("@/lib/offline-db")
+      .then((m) => m.getPendingQueueCount())
+      .then((c) => setPendingSyncCount(c))
+      .catch(() => undefined);
+
     const goOff = () => setIsOffline(true);
     const goOn = () => setIsOffline(false);
+    const onQueueStatus = (e: Event) => {
+      const detail = (e as CustomEvent<{ pending?: number }>).detail;
+      if (typeof detail?.pending === "number") setPendingSyncCount(detail.pending);
+    };
     window.addEventListener("offline", goOff);
     window.addEventListener("online", goOn);
+    window.addEventListener("biohq-offline-status", onQueueStatus);
     return () => {
       window.removeEventListener("offline", goOff);
       window.removeEventListener("online", goOn);
+      window.removeEventListener("biohq-offline-status", onQueueStatus);
     };
   }, []);
 
@@ -841,7 +858,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       )}
 
       {/* Clean Desktop Sidebar (w-[272px], Full Unclipped Title) */}
-      {!zenMode && (
+      {!zenMode && !browserFullscreen && (
         <aside className="no-print sticky top-3 m-3 hidden h-[calc(100vh-1.5rem)] w-[272px] shrink-0 flex-col overflow-hidden rounded-[1.75rem] border border-white/70 bg-white/90 shadow-md backdrop-blur-xl lg:flex dark:border-white/10 dark:bg-[#111b2e]/95">
           <div className="flex items-center gap-3 border-b border-slate-200/80 px-4 py-4 dark:border-white/10">
             <button
@@ -873,7 +890,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                   onDoubleClick={() => {
                     toast("נבנה באהבה, קפאין ורצון עז לעבור את 043381 בשלום ☕🧬", "info");
                   }}
-                  title="מה חדש ב-v3.7.5 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.8.0 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -994,7 +1011,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {!zenMode && (
+        {!zenMode && !browserFullscreen && (
           <header className="no-print sticky top-3 z-30 mx-3 mt-3 flex items-center justify-between gap-3 overflow-visible rounded-2xl border border-white/70 bg-white/85 px-3.5 py-2 shadow-sm backdrop-blur-xl sm:mx-6 lg:mr-0 dark:border-white/10 dark:bg-[#111b2e]/90">
             {/* Item 1: Active Screen Title + Compact Hebrew Date Badge */}
             <div className="flex min-w-0 shrink-0 items-center gap-2">
@@ -1279,7 +1296,19 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 )}
               </div>
 
-              {/* Item 4: Minimal Cloud Sync Status Dot with Live Tooltip */}
+              {/* Item 4: Pending Offline Sync Pill + Minimal Cloud Sync Status Dot */}
+              {pendingSyncCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void import("@/lib/offline-db").then((m) => m.flushOfflineQueue());
+                  }}
+                  title="שינויים שנשמרו אופליין ב-IndexedDB וממתינים לסנכרון אוטומטי לענן"
+                  className="hidden items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10.5px] font-black text-amber-900 sm:inline-flex dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200 cursor-pointer"
+                >
+                  <span>{pendingSyncCount} שינויים ממתינים לסנכרון</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1307,7 +1336,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 }}
                 title={
                   isOffline
-                    ? "מצב אופליין — שינויים נשמרים מקומית (לחץ לניסיון סנכרון)"
+                    ? pendingSyncCount > 0
+                      ? `מצב אופליין — ${pendingSyncCount} שינויים ממתינים לסנכרון`
+                      : "מצב אופליין — שינויים נשמרים מקומית (לחץ לניסיון סנכרון)"
                     : effectiveData.storageMode === "supabase"
                       ? lastSyncedAt
                         ? `מסונכרן לענן • ${lastSyncedAt}`
@@ -1321,7 +1352,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               >
                 <span
                   className={`h-2.5 w-2.5 rounded-full ${
-                    isOffline
+                    isOffline || pendingSyncCount > 0
                       ? "bg-amber-500 animate-pulse"
                       : effectiveData.storageMode === "supabase"
                         ? "bg-emerald-500"
@@ -1336,18 +1367,23 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         <main
           className={`mx-auto w-full flex-1 ${
             activeTab === "browser"
-              ? "max-w-[1640px] p-2.5 pb-24 sm:p-3.5 lg:pb-4"
+              ? browserFullscreen
+                ? "max-w-none p-0"
+                : "max-w-[1640px] p-2 pb-20 sm:p-3 lg:pb-3"
               : `p-4 pb-24 sm:p-6 lg:pb-8 ${zenMode ? "max-w-5xl pt-20" : "max-w-6xl"}`
           }`}
         >
-          {isOffline && (
+          {isOffline && !browserFullscreen && (
             <div className="no-print mb-4 flex items-center gap-2 rounded-2xl border border-amber-300 bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-900 dark:text-amber-200">
               <WifiOff className="h-4 w-4 shrink-0" />
-              <span>אין כרגע חיבור לאינטרנט — סיכומים וכרטיסיות שנשמרו במכשיר ממשיכים לעבוד כרגיל.</span>
+              <span>
+                אין כרגע חיבור לאינטרנט — סיכומים, כרטיסיות ו-MiniSearch ממשיכים לעבוד כרגיל
+                {pendingSyncCount > 0 ? ` (${pendingSyncCount} שינויים ממתינים לסנכרון)` : ""}.
+              </span>
             </div>
           )}
 
-          {sc.announcement && !zenMode && activeTab !== "browser" && (
+          {sc.announcement && !zenMode && !browserFullscreen && activeTab !== "browser" && (
             <div className="no-print mb-4 flex items-center gap-2 rounded-2xl border border-brand bg-brand-soft px-4 py-2.5 text-xs font-bold text-brand">
               <Megaphone className="h-4 w-4 shrink-0" />
               <span>{sc.announcement}</span>
@@ -1393,6 +1429,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 units={effectiveData.units}
                 playerStage={effectiveData.playerStage}
                 onStageSync={(stageText) => savePlayerStage(player, stageText, false)}
+                onFullscreenChange={setBrowserFullscreen}
                 onJumpToContent={(tab, unitId, subchapterId) => {
                   if (tab === "practice" && unitId) {
                     setPracticeLaunch({ section: "smart", unitId, subchapterId });
@@ -1450,7 +1487,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       </div>
 
       {/* Mobile Bottom Navigation Bar with Safe Area & Unread Badge */}
-      {!zenMode && (
+      {!zenMode && !browserFullscreen && (
         <nav className="no-print pb-safe-nav fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 pt-2 backdrop-blur-md lg:hidden dark:border-white/10 dark:bg-[#111b2e]/95">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -1477,9 +1514,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         </nav>
       )}
 
-      {/* Floating Toolbox & Back to Top */}
-      {!zenMode && <FloatingToolbox player={player} />}
-      {showScrollTop && (
+      {/* Floating Toolbox & Back to Top (hidden in browser tab fullscreen so AI bubbles are never covered) */}
+      {!zenMode && !browserFullscreen && <FloatingToolbox player={player} />}
+      {showScrollTop && !browserFullscreen && activeTab !== "browser" && (
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
@@ -1567,7 +1604,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           onClose={() => {
             setWhatsNew349Open(false);
             try {
-              localStorage.setItem("biohq_seen_3_7_5", "1");
+              localStorage.setItem("biohq_seen_3_8_0", "1");
             } catch {
               // ignore
             }

@@ -2,11 +2,11 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 /**
- * Strictly scoped, validated IPC surface exposed to the renderer.
+ * Strictly scoped, validated IPC surface exposed to the renderer (v3.8.0).
  * No Node.js APIs, raw ipcRenderer, or arbitrary channel access are exposed.
  */
 contextBridge.exposeInMainWorld("bioDesktop", {
-  appVersion: "3.7.5",
+  appVersion: "3.8.0",
   getConfig: () => ipcRenderer.invoke("bio:get-config"),
   saveUrl: (appUrl) => ipcRenderer.invoke("bio:save-url", typeof appUrl === "string" ? appUrl : ""),
   resetDefault: () => ipcRenderer.invoke("bio:reset-default"),
@@ -29,26 +29,43 @@ contextBridge.exposeInMainWorld("bioDesktop", {
     ipcRenderer.on("bio:update-status", listener);
     return () => ipcRenderer.removeListener("bio:update-status", listener);
   },
+  toggleFullscreen: (enable) =>
+    ipcRenderer.invoke("bio:toggle-fullscreen", typeof enable === "boolean" ? enable : undefined),
   campus: {
     show: (bounds, initialUrl) =>
       ipcRenderer.invoke("bio:campus-show", bounds, typeof initialUrl === "string" ? initialUrl : ""),
     setBounds: (bounds) => ipcRenderer.invoke("bio:campus-bounds", bounds),
     hide: () => ipcRenderer.invoke("bio:campus-hide"),
     navigate: (url) => ipcRenderer.invoke("bio:campus-navigate", typeof url === "string" ? url : ""),
+    openExternal: (url) =>
+      ipcRenderer.invoke("bio:campus-open-external", typeof url === "string" ? url : ""),
     goBack: () => ipcRenderer.invoke("bio:campus-back"),
     goForward: () => ipcRenderer.invoke("bio:campus-forward"),
     reload: () => ipcRenderer.invoke("bio:campus-reload"),
     setZoom: (action) =>
       ipcRenderer.invoke("bio:campus-zoom", typeof action === "string" ? action : "reset"),
     capture: () => ipcRenderer.invoke("bio:campus-capture"),
-    readPage: (includeScreenshot = true) =>
-      ipcRenderer.invoke("bio:campus-read-page", Boolean(includeScreenshot)),
+    captureRegion: (rect) => ipcRenderer.invoke("bio:campus-capture-region", rect),
+    readPage: (includeScreenshot = "auto") =>
+      ipcRenderer.invoke("bio:campus-read-page", includeScreenshot),
     getState: () => ipcRenderer.invoke("bio:campus-state"),
     onState: (cb) => {
       if (typeof cb !== "function") return () => undefined;
       const listener = (_event, state) => cb(state);
       ipcRenderer.on("bio:campus-state-changed", listener);
       return () => ipcRenderer.removeListener("bio:campus-state-changed", listener);
+    },
+    onHighlight: (cb) => {
+      if (typeof cb !== "function") return () => undefined;
+      const listener = (_event, payload) => cb(payload);
+      ipcRenderer.on("bio:campus-highlight", listener);
+      return () => ipcRenderer.removeListener("bio:campus-highlight", listener);
+    },
+    onFullscreenToggle: (cb) => {
+      if (typeof cb !== "function") return () => undefined;
+      const listener = () => cb();
+      ipcRenderer.on("bio:campus-f11", listener);
+      return () => ipcRenderer.removeListener("bio:campus-f11", listener);
     },
   },
 });

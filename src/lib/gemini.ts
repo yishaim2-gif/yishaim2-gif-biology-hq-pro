@@ -1,5 +1,6 @@
 import { getSetting, readDb } from "./db";
 import { bridgeIntercept, getBridgeStore } from "./ai-bridge";
+import { recordProviderStat, scrubPiiForFreeTier, trimTextToTokenBudget } from "./ai-router-meta";
 
 export interface InlineAttachment {
   mimeType: string;
@@ -33,18 +34,47 @@ export interface GeminiCallOptions {
 export interface GeminiCallResult {
   text: string;
   modelUsed: string;
-  endpointUsed: "ai-studio" | "vertex-express" | "puter" | "groq";
+  endpointUsed:
+    | "ai-studio"
+    | "vertex-express"
+    | "puter"
+    | "groq"
+    | "openrouter"
+    | "cloudflare"
+    | "sambanova";
 }
 
-// Server-side Gemini fallback chain (editable via custom model in Settings; supports GEMINI_API_KEY in Vercel env)
-export const MODELS = [
+// v3.8.0 Smart Failover Chains (Text vs Vision)
+export const TEXT_GEMINI_CHAIN = [
   "gemini-3.5-flash-lite",
-  "gemini-2.5-flash-lite",
-  "gemini-3.8-flash",
-  "gemini-2.5-flash",
+  "gemini-helium",
+  "gemini-4-hydrogen",
+  "gemma-4",
 ] as const;
-export const GROQ_TEXT_MODEL = "llama-3.3-70b-versatile";
+
+export const VISION_GEMINI_CHAIN = [
+  "gemini-helium",
+  "gemini-4-hydrogen",
+  "gemini-3.5-flash-lite",
+  "gemma-4",
+] as const;
+
+export const MODELS = TEXT_GEMINI_CHAIN;
+
+export const GROQ_TEXT_MODELS = ["qwen3.8-27b", "gpt-oss-120b"] as const;
+export const GROQ_TEXT_MODEL = GROQ_TEXT_MODELS[0];
 export const GROQ_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
+
+export const OPENROUTER_TEXT_MODELS = ["google/gemma-4-26b-a4b-it:free"] as const;
+export const OPENROUTER_VISION_MODELS = [
+  "google/gemma-4-31b-it:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+] as const;
+
+export const SAMBANOVA_VISION_MODEL = "gemma-4-31B-it";
+export const CLOUDFLARE_TEXT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+
+export const FALLBACK_TO_PUTER_CODE = "BIOHQ_FALLBACK_TO_PUTER";
 
 export const ACADEMIC_GUARDRAIL = `אתה מורה בכיר ומעריך בגרות מוסמך לביולוגיה 5 יח"ל בישראל (שאלון עיוני 043381 + מעבדה 043386 + ביוחקר) לפי תכנית קמפוס IL (התא 1–12, גוף האדם 101–108, אקולוגיה 201–206, ונושאי העמקה 301–323).
 כללים מחייבים:
@@ -71,44 +101,75 @@ export function resolveGroqApiKey(override?: string): string {
   return process.env.GROQ_API_KEY?.trim() || "";
 }
 
-function getEffectiveSystemInstruction(base: string): string {
-  const custom = readDb().siteConfig?.aiSystemPrompt?.trim();
-  return custom ? `${base}\n\nהנחיות נוספות ממנהל המגמה:\n${custom}` : base;
+function resolveOpenRouterApiKey(): string {
+  return process.env.OPENROUTER_API_KEY?.trim() || getSetting("openrouter_api_key")?.trim() || "";
 }
 
-async function callGroq(options: GeminiCallOptions, modelOverride?: string): Promise<GeminiCallResult> {
-  const apiKey = resolveGroqApiKey(options.groqKeyOverride);
-  if (!apiKey) {
-    throw new Error("חסר מפתח Groq API. הזן מפתח חינמי מ-console.groq.com בהגדרות AI או עבור למנוע Puter.js.");
-  }
+function resolveSambaNovaApiKey(): string {
+  return process.env.SAMBANOVA_API_KEY?.trim() || getSetting("sambanova_api_key")?.trim() || "";
+}
 
-  let hasImage = false;
-  const messages: Array<{ role: string; content: unknown }> = [
-    {
-      role: "system",
-      content:
-        getEffectiveSystemInstruction(options.systemInstruction) +
-        (options.jsonMode ? "\nהחזר אך ורק JSON תקין ללא טקסט נוסף." : ""),
-    },
-  ];
+function resolveCloudflareConfig(): { accountId: string; apiToken: string; model: string } | null {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || "";
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim() || "";
+  if (!accountId || !apiToken) return null;
+  const model = process.env.CLOUDFLARE_AI_MODEL?.trim() || CLOUDFLARE_TEXT_MODEL;
+  return { accountId, apiToken, model };
+}
 
-  for (const msg of options.contents) {
+function getEffectiveSystemInstruction(base: string): string {
+  const custom = readDb().siteConfig?.aiSystemPrompt?.trim();
+  const merged = custom ? `${base}\n\nהנחיות נוספות ממנהל המגמה:\n${custom}` : base;
+  return scrubPiiForFreeTier(merged);
+}
+
+function sanitizeContents(contents: GeminiMessage[]): GeminiMessage[] {
+  return contents.map((m) => ({
+    role: m.role,
+    parts: m.parts.map((p) => (p.text ? { text: scrubPiiForFreeTier(p.text) } : p)),
+  }));
+}
+
+function contentsHaveImage(contents: GeminiMessage[]): boolean {
+  return contents.some((m) => m.parts.some((p) => p.inlineData && p.inlineData.mimeType.startsWith("image/")));
+}
+
+function isFailoverStatus(status: number): boolean {
+  return status === 429 || status === 503 || status === 502 || status === 504 || status === 404;
+}
+
+function buildOpenAiMessages(
+  systemText: string,
+  contents: GeminiMessage[],
+  opts?: { trimTokens?: number; jsonMode?: boolean }
+): Array<{ role: string; content: unknown }> {
+  const trimmedSystem = opts?.trimTokens
+    ? trimTextToTokenBudget(systemText, Math.floor(opts.trimTokens * 0.4))
+    : systemText;
+
+  const sysFinal = trimmedSystem + (opts?.jsonMode ? "\nהחזר אך ורק JSON תקין ללא טקסט נוסף." : "");
+  const messages: Array<{ role: string; content: unknown }> = [{ role: "system", content: sysFinal }];
+
+  const perMessageBudget = opts?.trimTokens
+    ? Math.max(400, Math.floor((opts.trimTokens * 0.55) / Math.max(1, contents.length)))
+    : 0;
+
+  for (const msg of contents) {
     const role = msg.role === "model" ? "assistant" : "user";
     const parts: Array<Record<string, unknown>> = [];
     for (const part of msg.parts) {
       if (part.inlineData && part.inlineData.mimeType.startsWith("image/")) {
-        hasImage = true;
         parts.push({
           type: "image_url",
           image_url: { url: `data:${part.inlineData.mimeType};base64,${part.inlineData.data}` },
         });
       } else if (part.inlineData) {
-        parts.push({
-          type: "text",
-          text: "(קובץ PDF צורף — לניתוח PDF ישיר מומלץ להשתמש במנוע Puter.js או Gemini)",
-        });
+        parts.push({ type: "text", text: "(קובץ PDF צורף)" });
       } else if (part.text) {
-        parts.push({ type: "text", text: part.text });
+        const safeText = perMessageBudget
+          ? trimTextToTokenBudget(part.text, perMessageBudget)
+          : part.text;
+        parts.push({ type: "text", text: safeText });
       }
     }
     const onlyText = parts.every((p) => p.type === "text");
@@ -117,32 +178,38 @@ async function callGroq(options: GeminiCallOptions, modelOverride?: string): Pro
       content: onlyText ? parts.map((p) => String(p.text || "")).join("\n\n") : parts,
     });
   }
+  return messages;
+}
 
-  const chosenModel = hasImage
-    ? GROQ_VISION_MODEL
-    : modelOverride && !modelOverride.startsWith("gemini")
-      ? modelOverride
-      : GROQ_TEXT_MODEL;
-
+async function callOpenAiCompatible(args: {
+  url: string;
+  apiKey: string;
+  model: string;
+  endpointName: GeminiCallResult["endpointUsed"];
+  messages: Array<{ role: string; content: unknown }>;
+  temperature: number;
+  maxTokens: number;
+  timeoutMs: number;
+  extraHeaders?: Record<string, string>;
+}): Promise<GeminiCallResult> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 60000);
+  const timeout = setTimeout(() => controller.abort(), args.timeoutMs);
   try {
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const res = await fetch(args.url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${args.apiKey}`,
+        ...(args.extraHeaders || {}),
       },
       body: JSON.stringify({
-        model: chosenModel,
-        messages,
-        temperature: options.temperature ?? (options.jsonMode ? 0.3 : 0.45),
-        max_tokens: Math.min(options.maxOutputTokens ?? 1536, 2048),
+        model: args.model,
+        messages: args.messages,
+        temperature: args.temperature,
+        max_tokens: args.maxTokens,
       }),
       signal: controller.signal,
     });
-    clearTimeout(timeout);
-
     const rawText = await res.text();
     if (!res.ok) {
       let msg = `HTTP ${res.status}`;
@@ -152,14 +219,171 @@ async function callGroq(options: GeminiCallOptions, modelOverride?: string): Pro
       } catch {
         // ignore
       }
-      throw new Error(`שגיאת Groq (${chosenModel}): ${msg}`);
+      const err = new Error(`${args.endpointName} (${args.model}): ${msg}`) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
     }
     const data = JSON.parse(rawText);
     const text = String(data?.choices?.[0]?.message?.content || "").trim();
-    if (!text) throw new Error("Groq החזיר תשובה ריקה.");
-    return { text, modelUsed: chosenModel, endpointUsed: "groq" };
+    if (!text) throw new Error(`${args.endpointName} (${args.model}) החזיר תשובה ריקה.`);
+    void recordProviderStat(args.endpointName, args.model);
+    return { text, modelUsed: args.model, endpointUsed: args.endpointName };
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+async function tryGroqChain(
+  apiKey: string,
+  systemText: string,
+  contents: GeminiMessage[],
+  hasImage: boolean,
+  options: GeminiCallOptions,
+  errors: string[],
+  preferredModel?: string
+): Promise<GeminiCallResult | null> {
+  if (!apiKey) return null;
+  const models = hasImage
+    ? [GROQ_VISION_MODEL]
+    : Array.from(
+        new Set([
+          ...(preferredModel && !/^(gemini|gemma-4)/i.test(preferredModel) ? [preferredModel] : []),
+          ...GROQ_TEXT_MODELS,
+        ])
+      );
+
+  // Strict prompt trim under 3500 tokens because of Groq free-tier 8K TPM cap
+  const messages = buildOpenAiMessages(systemText, contents, {
+    trimTokens: hasImage ? 2800 : 3400,
+    jsonMode: options.jsonMode,
+  });
+
+  for (const model of models) {
+    try {
+      return await callOpenAiCompatible({
+        url: "https://api.groq.com/openai/v1/chat/completions",
+        apiKey,
+        model,
+        endpointName: "groq",
+        messages,
+        temperature: options.temperature ?? (options.jsonMode ? 0.3 : 0.4),
+        maxTokens: Math.min(options.maxOutputTokens ?? 1200, 1800),
+        timeoutMs: options.timeoutMs ?? 45000,
+      });
+    } catch (err) {
+      errors.push(`[groq/${model}] ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return null;
+}
+
+async function tryOpenRouterChain(
+  apiKey: string,
+  systemText: string,
+  contents: GeminiMessage[],
+  hasImage: boolean,
+  options: GeminiCallOptions,
+  errors: string[]
+): Promise<GeminiCallResult | null> {
+  if (!apiKey) return null;
+  const models = hasImage ? OPENROUTER_VISION_MODELS : OPENROUTER_TEXT_MODELS;
+  const messages = buildOpenAiMessages(systemText, contents, { jsonMode: options.jsonMode });
+
+  for (const model of models) {
+    try {
+      return await callOpenAiCompatible({
+        url: "https://openrouter.ai/api/v1/chat/completions",
+        apiKey,
+        model,
+        endpointName: "openrouter",
+        messages,
+        temperature: options.temperature ?? (options.jsonMode ? 0.3 : 0.4),
+        maxTokens: Math.min(options.maxOutputTokens ?? 1400, 2048),
+        timeoutMs: options.timeoutMs ?? 45000,
+        extraHeaders: {
+          "HTTP-Referer": "https://yishaim2-gif-biology-hq-pro.vercel.app",
+          "X-Title": "Biology HQ PRO",
+        },
+      });
+    } catch (err) {
+      errors.push(`[openrouter/${model}] ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return null;
+}
+
+async function tryCloudflareText(
+  systemText: string,
+  contents: GeminiMessage[],
+  options: GeminiCallOptions,
+  errors: string[]
+): Promise<GeminiCallResult | null> {
+  const cf = resolveCloudflareConfig();
+  if (!cf) return null;
+  const messages = buildOpenAiMessages(systemText, contents, {
+    trimTokens: 3200,
+    jsonMode: options.jsonMode,
+  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 45000);
+  try {
+    const res = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${cf.accountId}/ai/run/${cf.model}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${cf.apiToken}`,
+        },
+        body: JSON.stringify({
+          messages,
+          max_tokens: Math.min(options.maxOutputTokens ?? 1200, 1800),
+          temperature: options.temperature ?? 0.35,
+        }),
+        signal: controller.signal,
+      }
+    );
+    const raw = await res.text();
+    if (!res.ok) {
+      errors.push(`[cloudflare/${cf.model}] HTTP ${res.status}: ${raw.slice(0, 120)}`);
+      return null;
+    }
+    const data = JSON.parse(raw);
+    const text = String(data?.result?.response || "").trim();
+    if (!text) return null;
+    void recordProviderStat("cloudflare", cf.model);
+    return { text, modelUsed: cf.model, endpointUsed: "cloudflare" };
+  } catch (err) {
+    errors.push(`[cloudflare/${cf.model}] ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function trySambaNovaVision(
+  systemText: string,
+  contents: GeminiMessage[],
+  options: GeminiCallOptions,
+  errors: string[]
+): Promise<GeminiCallResult | null> {
+  const apiKey = resolveSambaNovaApiKey();
+  if (!apiKey) return null;
+  const messages = buildOpenAiMessages(systemText, contents, { jsonMode: options.jsonMode });
+  try {
+    return await callOpenAiCompatible({
+      url: "https://api.sambanova.ai/v1/chat/completions",
+      apiKey,
+      model: SAMBANOVA_VISION_MODEL,
+      endpointName: "sambanova",
+      messages,
+      temperature: options.temperature ?? 0.35,
+      maxTokens: Math.min(options.maxOutputTokens ?? 1200, 1800),
+      timeoutMs: options.timeoutMs ?? 45000,
+    });
+  } catch (err) {
+    errors.push(`[sambanova/${SAMBANOVA_VISION_MODEL}] ${err instanceof Error ? err.message : String(err)}`);
+    return null;
   }
 }
 
@@ -167,123 +391,156 @@ function getEndpointOrder(): Array<{
   type: "ai-studio" | "vertex-express";
   buildUrl: (model: string, key: string) => string;
 }> {
-  const aiStudio = {
-    type: "ai-studio" as const,
-    buildUrl: (model: string, key: string) =>
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
-  };
-  const vertexExpress = {
-    type: "vertex-express" as const,
-    buildUrl: (model: string, key: string) =>
-      `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
-  };
-  return [aiStudio, vertexExpress];
+  return [
+    {
+      type: "ai-studio" as const,
+      buildUrl: (model: string, key: string) =>
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+    },
+    {
+      type: "vertex-express" as const,
+      buildUrl: (model: string, key: string) =>
+        `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+    },
+  ];
 }
 
 export async function callGemini(options: GeminiCallOptions): Promise<GeminiCallResult> {
+  const safeSystem = getEffectiveSystemInstruction(options.systemInstruction);
+  const safeContents = sanitizeContents(options.contents);
+  const hasImage = contentsHaveImage(safeContents);
+
   // 1. Puter.js client-side bridge
   const bridged = bridgeIntercept({
     ...options,
-    systemInstruction: getEffectiveSystemInstruction(options.systemInstruction),
+    systemInstruction: safeSystem,
+    contents: safeContents,
   });
   if (bridged) {
+    void recordProviderStat("puter", bridged.modelUsed);
     return { text: bridged.text, modelUsed: bridged.modelUsed, endpointUsed: "puter" };
   }
 
-  // 2. Groq engine if requested
   const store = getBridgeStore();
   const activeEngine = options.engineOverride || (store?.engine === "groq" ? "groq" : "gemini");
-  if (activeEngine === "groq") {
-    return callGroq(
-      { ...options, groqKeyOverride: options.groqKeyOverride || store?.groqKeyOverride },
+  const groqKey = resolveGroqApiKey(options.groqKeyOverride || store?.groqKeyOverride);
+  const geminiKey = resolveGeminiApiKey(options.apiKeyOverride || store?.apiKeyOverride);
+  const openRouterKey = resolveOpenRouterApiKey();
+  const errors: string[] = [];
+
+  // 2. If Groq was explicitly requested, try Groq first (with automatic failover to rest of router on 429/503)
+  if (activeEngine === "groq" && groqKey) {
+    const groqHit = await tryGroqChain(
+      groqKey,
+      safeSystem,
+      safeContents,
+      hasImage,
+      options,
+      errors,
       options.modelOverride || store?.model
     );
+    if (groqHit) return groqHit;
   }
 
-  // 3. Google Gemini API
-  const apiKey = resolveGeminiApiKey(options.apiKeyOverride || store?.apiKeyOverride);
-  if (!apiKey) {
-    throw new Error(
-      "מנוע Gemini דורש מפתח API. עבור בהגדרות למנוע Puter.js (חינמי וללא מפתח) או הזן מפתח Google AI Studio / Groq."
-    );
-  }
+  // 3. Primary Google Gemini / Gemma chain (different order for Text vs Vision!)
+  if (geminiKey) {
+    const endpoints = getEndpointOrder();
+    const customModel = (options.modelOverride || store?.model || "").trim();
+    const isValidCustom = Boolean(customModel) && /^(gemini-|gemma-)/i.test(customModel);
+    const defaultChain = hasImage ? VISION_GEMINI_CHAIN : TEXT_GEMINI_CHAIN;
+    const modelChain = Array.from(new Set([...(isValidCustom ? [customModel] : []), ...defaultChain]));
 
-  const endpoints = getEndpointOrder();
-  const customModel = (options.modelOverride || store?.model || "").trim();
-  const isValidCustomGemini = Boolean(customModel) && /^gemini-/i.test(customModel);
-  const modelChain = Array.from(
-    new Set([
-      ...(isValidCustomGemini ? [customModel] : []),
-      ...MODELS,
-    ])
-  );
-  const errors: string[] = [];
-  const effectiveSystem = getEffectiveSystemInstruction(options.systemInstruction);
+    for (const model of modelChain) {
+      for (const endpoint of endpoints) {
+        const url = endpoint.buildUrl(model, geminiKey);
+        const body: Record<string, unknown> = {
+          systemInstruction: {
+            role: "system",
+            parts: [{ text: safeSystem }],
+          },
+          contents: safeContents,
+          generationConfig: {
+            temperature: options.temperature ?? (options.jsonMode ? 0.35 : 0.45),
+            maxOutputTokens: Math.min(options.maxOutputTokens ?? 1536, 2048),
+            ...(options.jsonMode ? { responseMimeType: "application/json" } : {}),
+          },
+        };
 
-  for (const model of modelChain) {
-    for (const endpoint of endpoints) {
-      const url = endpoint.buildUrl(model, apiKey);
-      const body: Record<string, unknown> = {
-        systemInstruction: {
-          role: "system",
-          parts: [{ text: effectiveSystem }],
-        },
-        contents: options.contents,
-        generationConfig: {
-          temperature: options.temperature ?? (options.jsonMode ? 0.35 : 0.45),
-          maxOutputTokens: Math.min(options.maxOutputTokens ?? 1536, 2048),
-          ...(options.jsonMode ? { responseMimeType: "application/json" } : {}),
-        },
-      };
-
-      try {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 60000);
-        const response = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
-        clearTimeout(timeout);
-
-        const rawText = await response.text();
-        if (!response.ok) {
-          let errMsg = `HTTP ${response.status}`;
-          try {
-            const parsedErr = JSON.parse(rawText);
-            if (parsedErr?.error?.message) errMsg = `${errMsg}: ${parsedErr.error.message}`;
-          } catch {
-            if (rawText) errMsg = `${errMsg}: ${rawText.slice(0, 180)}`;
+        const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 45000);
+        try {
+          const response = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          });
+          const rawText = await response.text();
+          if (!response.ok) {
+            let errMsg = `HTTP ${response.status}`;
+            try {
+              const parsedErr = JSON.parse(rawText);
+              if (parsedErr?.error?.message) errMsg = `${errMsg}: ${parsedErr.error.message}`;
+            } catch {
+              if (rawText) errMsg = `${errMsg}: ${rawText.slice(0, 140)}`;
+            }
+            errors.push(`[${endpoint.type}/${model}] ${errMsg}`);
+            // On 429/503/404 break immediately to next model in failover chain
+            if (isFailoverStatus(response.status)) break;
+            continue;
           }
-          errors.push(`[${endpoint.type}/${model}] ${errMsg}`);
-          continue;
+
+          const data = JSON.parse(rawText);
+          const text =
+            data?.candidates?.[0]?.content?.parts
+              ?.map((p: { text?: string }) => p.text || "")
+              .join("")
+              .trim() || "";
+          if (!text) {
+            const blockReason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
+            errors.push(`[${endpoint.type}/${model}] תשובה ריקה (${blockReason || "unknown"})`);
+            continue;
+          }
+          void recordProviderStat("gemini", model);
+          return { text, modelUsed: model, endpointUsed: endpoint.type };
+        } catch (err) {
+          errors.push(`[${endpoint.type}/${model}] ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+          clearTimeout(timeout);
         }
-
-        const data = JSON.parse(rawText);
-        const text =
-          data?.candidates?.[0]?.content?.parts
-            ?.map((p: { text?: string }) => p.text || "")
-            .join("")
-            .trim() || "";
-
-        if (!text) {
-          const blockReason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
-          errors.push(`[${endpoint.type}/${model}] תשובה ריקה (${blockReason || "unknown"})`);
-          continue;
-        }
-
-        return { text, modelUsed: model, endpointUsed: endpoint.type };
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        errors.push(`[${endpoint.type}/${model}] ${message}`);
       }
     }
   }
 
-  throw new Error(
-    `הקריאה למנוע ה-AI נכשלה בכל המודלים. בדוק את תקינות המפתח או עבור ל-Puter.js.\nפירוט: ${errors.slice(0, 4).join(" | ")}`
-  );
+  // 4. Secondary Failover Providers (separated by Text vs Vision)
+  if (hasImage) {
+    // Vision: OpenRouter (gemma-4-31b-it:free / nemotron-3.5-super-vl:free) -> SambaNova (gemma-4-31B-it)
+    const orHit = await tryOpenRouterChain(openRouterKey, safeSystem, safeContents, true, options, errors);
+    if (orHit) return orHit;
+
+    const snHit = await trySambaNovaVision(safeSystem, safeContents, options, errors);
+    if (snHit) return snHit;
+  } else {
+    // Text: Groq (qwen3.8-27b / gpt-oss-120b, <3500 tokens) -> OpenRouter (gemma-4-26b-a4b-it:free) -> Cloudflare Workers AI
+    if (activeEngine !== "groq" && groqKey) {
+      const groqHit = await tryGroqChain(groqKey, safeSystem, safeContents, false, options, errors);
+      if (groqHit) return groqHit;
+    }
+
+    const orHit = await tryOpenRouterChain(openRouterKey, safeSystem, safeContents, false, options, errors);
+    if (orHit) return orHit;
+
+    const cfHit = await tryCloudflareText(safeSystem, safeContents, options, errors);
+    if (cfHit) return cfHit;
+  }
+
+  // 5. Final automatic client-side fallback marker -> Puter.js
+  const err = new Error(
+    `כל ספקי ה-AI החינמיים בשרת עמוסים כרגע — מעביר אוטומטית ל-Puter.js.\nפירוט: ${errors.slice(0, 4).join(" | ")}`
+  ) as Error & { code?: string; fallbackToPuter?: boolean };
+  err.code = FALLBACK_TO_PUTER_CODE;
+  err.fallbackToPuter = true;
+  throw err;
 }
 
 export function extractJsonFromAiText<T>(rawText: string): T {

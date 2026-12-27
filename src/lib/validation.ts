@@ -103,6 +103,8 @@ export const aiEnvelopeSchema = z.object({
   focusTopic: z.string().max(300).optional(),
   unitId: z.union([z.number(), z.string()]).optional(),
   subchapterId: z.string().max(24).optional(),
+  answerStyle: z.enum(["concise", "expanded", "hint"]).optional(),
+  skipCache: z.boolean().optional(),
 });
 
 export function formatZodError(err: z.ZodError): string {

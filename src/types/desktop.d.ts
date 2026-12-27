@@ -16,6 +16,9 @@ export interface BioDesktopCampusState {
   canGoForward: boolean;
   loading: boolean;
   zoomFactor?: number;
+  blockedMessage?: string;
+  oauthError?: boolean;
+  rimonBlocked?: boolean;
 }
 
 export interface BioDesktopPageReadResult {
@@ -26,11 +29,32 @@ export interface BioDesktopPageReadResult {
   headings?: string[];
   problems?: string[];
   tables?: string[];
+  transcript?: string;
   visibleText?: string;
   formattedContext?: string;
   questionCount?: number;
+  hasVisuals?: boolean;
+  visualCount?: number;
+  hasTranscript?: boolean;
+  visionCaptured?: boolean;
   dataUrl?: string;
   error?: string;
+}
+
+export interface BioDesktopBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
+}
+
+export interface BioDesktopCropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 declare global {
@@ -58,29 +82,24 @@ declare global {
         reasonHe?: string;
       }>;
       onUpdateStatus?: (cb: (status: BioDesktopUpdateStatus) => void) => () => void;
+      toggleFullscreen?: (enable?: boolean) => Promise<{ ok: boolean; isFullScreen?: boolean }>;
       campus?: {
-        show: (
-          bounds: { x: number; y: number; width: number; height: number; viewportWidth?: number; viewportHeight?: number },
-          initialUrl?: string
-        ) => Promise<{ ok: boolean }>;
-        setBounds: (bounds: {
-          x: number;
-          y: number;
-          width: number;
-          height: number;
-          viewportWidth?: number;
-          viewportHeight?: number;
-        }) => Promise<{ ok: boolean }>;
+        show: (bounds: BioDesktopBounds, initialUrl?: string) => Promise<{ ok: boolean }>;
+        setBounds: (bounds: BioDesktopBounds) => Promise<{ ok: boolean }>;
         hide: () => Promise<{ ok: boolean }>;
         navigate: (url: string) => Promise<{ ok: boolean; error?: string }>;
+        openExternal?: (url?: string) => Promise<{ ok: boolean }>;
         goBack: () => Promise<{ ok: boolean }>;
         goForward: () => Promise<{ ok: boolean }>;
         reload: () => Promise<{ ok: boolean }>;
         setZoom?: (action: "in" | "out" | "reset") => Promise<{ ok: boolean; zoomFactor?: number }>;
         capture: () => Promise<{ ok: boolean; dataUrl?: string; error?: string }>;
-        readPage?: (includeScreenshot?: boolean) => Promise<BioDesktopPageReadResult>;
+        captureRegion?: (rect: BioDesktopCropRect) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>;
+        readPage?: (includeScreenshot?: boolean | "auto") => Promise<BioDesktopPageReadResult>;
         getState: () => Promise<BioDesktopCampusState>;
         onState: (cb: (state: BioDesktopCampusState) => void) => () => void;
+        onHighlight?: (cb: (payload: { text: string; url?: string }) => void) => () => void;
+        onFullscreenToggle?: (cb: () => void) => () => void;
       };
     };
   }

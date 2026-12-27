@@ -38,6 +38,7 @@ import {
 
 import HeaderPrefsToggles from "./HeaderPrefsToggles";
 import PrivacyPrefsSection from "./PrivacyPrefsSection";
+import { AiRouterStatsSection, OfflineSettingsSection } from "./OfflineAndRouterStats";
 
 interface SettingsModalProps {
   open: boolean;
@@ -615,6 +616,8 @@ export default function SettingsModal({ open, onClose, onSettingsChanged, onOpen
             </div>
           </div>
 
+          <OfflineSettingsSection />
+
           {/* Progressive Disclosure: Advanced Settings (Privacy, Encryption, Backups, Technical) */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40">
             <button
@@ -622,11 +625,12 @@ export default function SettingsModal({ open, onClose, onSettingsChanged, onOpen
               onClick={() => setShowAdvanced((v) => !v)}
               className="flex w-full items-center justify-between px-4 py-3 text-xs font-extrabold text-slate-700 hover:text-brand dark:text-slate-200 cursor-pointer"
             >
-              <span>הגדרות מתקדמות (פרטיות, הצפנה, גיבוי ואבטחה)</span>
+              <span>הגדרות מתקדמות (פרטיות, מד ספקי AI, גיבוי ואבטחה)</span>
               <span className="text-[11px] font-bold text-slate-400">{showAdvanced ? "הסתר ▲" : "הצג ▼"}</span>
             </button>
             {showAdvanced && (
               <div className="space-y-4 border-t border-slate-200 p-4 dark:border-slate-800">
+                <AiRouterStatsSection open={showAdvanced} />
                 {player && <PrivacyPrefsSection player={player} open={open} />}
 
                 {/* Backup & Restore Questions */}

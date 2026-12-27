@@ -43,6 +43,7 @@ export interface IncomingTutorPrompt {
   id: string;
   text: string;
   mode?: "full" | "socratic";
+  answerStyle?: "concise" | "expanded" | "hint";
   quickAction?: "graph" | "simplify" | "compare";
   browserContext?: string;
   imageDataUrl?: string;
@@ -63,6 +64,7 @@ interface TutorModuleProps {
   incomingPrompt?: IncomingTutorPrompt | null;
   onConsumeIncomingPrompt?: () => void;
   compactBrowserMode?: boolean;
+  slimPanel?: boolean;
 }
 
 interface ChatMessage {
@@ -75,6 +77,15 @@ interface ChatMessage {
   modelUsed?: string;
   savedToUnit?: number;
   citations?: RagCitation[];
+  isOfflineRag?: boolean;
+  offlineQuestionToQueue?: string;
+  browserSnapshotRef?: LiveBrowserSnapshot | null;
+}
+
+interface QueuedOfflineAiQuestion {
+  id: string;
+  text: string;
+  createdAt: string;
 }
 
 type TutorMode = "biology" | "strategy" | "tech";
@@ -93,12 +104,16 @@ export default function TutorModule({
   incomingPrompt = null,
   onConsumeIncomingPrompt,
   compactBrowserMode = false,
+  slimPanel = false,
 }: TutorModuleProps) {
   const { toast } = useUiFeedback();
   const [sidebarOpen, setSidebarOpen] = useState(!defaultHideSidebar);
   const [activeModelLabel, setActiveModelLabel] = useState<string>("");
   const [capturingScreen, setCapturingScreen] = useState(false);
   const [readingBrowser, setReadingBrowser] = useState(false);
+  const [isOfflineNow, setIsOfflineNow] = useState(false);
+  const [queuedAiQuestions, setQueuedAiQuestions] = useState<QueuedOfflineAiQuestion[]>([]);
+  const offlineQueueKey = `biohq_offline_ai_queue_${player}`;
   const lastIncomingIdRef = useRef<string>("");
   const lastIncomingPromptIdRef = useRef<string>("");
   useEffect(() => {
@@ -109,21 +124,31 @@ export default function TutorModule({
     } catch {
       setActiveModelLabel("Puter AI");
     }
-  }, []);
+    try {
+      setIsOfflineNow(typeof navigator !== "undefined" ? !navigator.onLine : false);
+      const rawQ = localStorage.getItem(offlineQueueKey);
+      if (rawQ) {
+        const parsed = JSON.parse(rawQ);
+        if (Array.isArray(parsed)) setQueuedAiQuestions(parsed);
+      }
+    } catch {
+      // ignore
+    }
+  }, [offlineQueueKey]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [tutorMode, setTutorMode] = useState<TutorMode>("biology");
   const [mode, setMode] = useState<"full" | "socratic">("full");
   const [toolsOpen, setToolsOpen] = useState(false);
   const stageWelcomeHint = playerStage?.stageText
-    ? `\n📍 השלב השמור שלך כרגע הוא: ${playerStage.stageText} — תמיד אפשר לבקש הסבר, סיכום מהיר או שאלת תרגול לשלב הזה.`
+    ? `\n📍 השלב השמור שלך כרגע הוא: ${playerStage.stageText}.`
     : "";
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
       role: "assistant",
       text: compactBrowserMode
-        ? `שלום! אני מחובר חי לדפדפן קמפוס IL שלידך (v3.7.5) 🟢\nבכל הודעה שתשלח כאן אני **קורא אוטומטית** את הטקסט, השאלות, האפשרויות וצילום המסך מהעמוד הפתוח בדפדפן!\nאפשר לשאול חופשי (למשל: ״מה התשובה לשאלה במסך ולמה?״ או ״תסביר לי את מפת המושגים״) או ללחוץ על אחד מכפתורי הפעולה החכמים למעלה.`
-        : `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.7.5) — עם תשובות מבוססות סיכומים, קריאה חיה של קמפוס IL, נוסחאות נקיות וכפתורי ״+ כרטיסיית חזרה״ / ״שמור למוקשים״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים (שלישי/רביעי/חמישי, פרק ד׳ ושקלול 32/35/18/15)\n🛠️ עזרה פשוטה וידידותית (הפעלה, רענון גרסה וגיבוי)`,
+        ? `מחובר חי לקמפוס IL (v3.8.0) 🟢\nברירת מחדל: תשובות **קצרות ולעניין** (עיקרון • כיוון לבגרות • מוקש). סמן טקסט בדף או שאל כאן למטה!`
+        : `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.8.0) — תשובות מבוססות סיכומים, קריאה חיה של קמפוס IL, מצב אופליין חכם (MiniSearch RAG) וכפתורי ״+ כרטיסיית FSRS״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים\n🛠️ עזרה פשוטה וידידותית`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -329,18 +354,77 @@ export default function TutorModule({
     }
   };
 
+  const saveQueuedOfflineQuestion = (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    setQueuedAiQuestions((prev) => {
+      if (prev.some((q) => q.text === clean)) return prev;
+      const next = [{ id: `oq-${Date.now()}`, text: clean, createdAt: new Date().toISOString() }, ...prev].slice(0, 15);
+      try {
+        localStorage.setItem(offlineQueueKey, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    toast("השאלה נשמרה! תישלח ל-AI אוטומטית ברגע שיחזור האינטרנט 📡", "success");
+  };
+
   const sendMessage = async (
     quickAction?: "graph" | "simplify" | "compare",
     customText?: string,
     overrideImage?: string | null,
     skipPuterCheck = false,
     explicitSnapshot?: LiveBrowserSnapshot | null,
-    modeOverride?: "full" | "socratic"
+    modeOverride?: "full" | "socratic",
+    answerStyleOverride?: "concise" | "expanded" | "hint"
   ) => {
     const textToSend = (customText ?? inputText).trim();
     const manualImg = overrideImage !== undefined ? overrideImage : pendingImage;
 
     if (!textToSend && !manualImg && !quickAction && !explicitSnapshot) return;
+
+    const effectiveMode = modeOverride || mode;
+    const effectiveAnswerStyle: "concise" | "expanded" | "hint" =
+      answerStyleOverride || (effectiveMode === "socratic" ? "hint" : "concise");
+
+    // 0-Signal Smart Offline Mode: deterministic MiniSearch RAG over 80 summaries + 59 Bagrut traps!
+    const currentlyOffline = typeof navigator !== "undefined" && !navigator.onLine;
+    if (currentlyOffline) {
+      const displayUserText = textToSend || "שאלה במצב אופליין";
+      const ragOffline = retrieveRagContext(displayUserText, { exams: examsList, limit: 3 });
+      const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: "user", text: displayUserText };
+      let offlineBody = "";
+      if (ragOffline.citations.length > 0) {
+        const bullets = ragOffline.citations.map(
+          (c, i) =>
+            `${i + 1}. **${c.kind === "trap" ? "⚠️ מוקש בגרות" : "📖 סיכום"} — ${c.title}:** ${c.excerpt}`
+        );
+        offlineBody = `📡 **מצב אופליין חכם (ללא אינטרנט):** שלפתי עבורך מיד מתוך 80 הסיכומים והמוקשים המקומיים:\n\n${bullets.join("\n\n")}\n\n*רוצה הסבר מותאם מה-AI כשתחזור הקליטה? לחץ למטה על ״שמור שאלה ל-AI כשיחזור אינטרנט״!*`;
+      } else {
+        offlineBody = `📡 **אין כרגע קליטה** ולא נמצאה התאמה ישירה לניסוח הזה באינדקס המקומי.\nנסה מילות מפתח ביולוגיות קצרות (כגון: אוסמוזה, דנטורציה, גליקוליזה, משוב שלילי) — או שמור את השאלה לשליחה אוטומטית כשיחזור האינטרנט.`;
+      }
+      const assistantMsg: ChatMessage = {
+        id: `a-off-${Date.now()}`,
+        role: "assistant",
+        text: offlineBody,
+        modelUsed: "MiniSearch RAG (אופליין)",
+        citations: ragOffline.citations.length > 0 ? ragOffline.citations : undefined,
+        isOfflineRag: true,
+        offlineQuestionToQueue: displayUserText,
+      };
+      setMessages((prev) => [...prev, userMsg, assistantMsg]);
+      setInputText("");
+      setPendingImage(null);
+      setIsOfflineNow(true);
+      try {
+        const { bumpLocalAiClientStat } = await import("@/lib/ai-cache-client");
+        bumpLocalAiClientStat("offline");
+      } catch {
+        // ignore
+      }
+      return;
+    }
 
     if (!skipPuterCheck) {
       const eng = getAiEngine();
@@ -357,7 +441,7 @@ export default function TutorModule({
               customText: textToSend,
               overrideImage: manualImg,
               explicitSnapshot,
-              modeOverride,
+              modeOverride: effectiveMode,
             },
           });
           return;
@@ -365,7 +449,7 @@ export default function TutorModule({
       }
     }
 
-    // Automatically read the live browser (DOM + Vision JPEG) whenever connected!
+    // Automatically read the live browser (hybrid DOM/iframe + auto Vision JPEG) whenever connected!
     let snapshot: LiveBrowserSnapshot | null = explicitSnapshot ?? null;
     if (!snapshot && liveBrowserReader && tutorMode === "biology") {
       setReadingBrowser(true);
@@ -403,7 +487,7 @@ export default function TutorModule({
     };
 
     const historyForApi = messages
-      .filter((m) => m.id !== "welcome")
+      .filter((m) => m.id !== "welcome" && !m.isOfflineRag)
       .slice(-8)
       .map((m) => ({ role: m.role, text: m.text }));
 
@@ -435,7 +519,9 @@ export default function TutorModule({
           tutorMode,
           playerName: player,
           playerStageText: playerStage?.stageText || undefined,
-          mode: modeOverride || mode,
+          mode: effectiveMode,
+          answerStyle: effectiveAnswerStyle,
+          skipCache: answerStyleOverride === "expanded",
           quickAction: quickAction || "",
           message: effectiveMessage,
           browserContext: browserCtxToSend,
@@ -457,6 +543,7 @@ export default function TutorModule({
         userPromptContext: displayUserText,
         modelUsed: json.modelUsed,
         citations: ragResult.citations.length > 0 ? ragResult.citations : undefined,
+        browserSnapshotRef: snapshot,
       };
       const threadId = activeThreadId || `ai-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       if (!activeThreadId) setActiveThreadId(threadId);
@@ -472,7 +559,7 @@ export default function TutorModule({
         text: textToSend,
         image: manualImg,
         browserSnapshot: snapshot,
-        modeOverride,
+        modeOverride: effectiveMode,
       });
     } finally {
       setSending(false);
@@ -481,6 +568,37 @@ export default function TutorModule({
 
   const sendMessageRef = useRef(sendMessage);
   sendMessageRef.current = sendMessage;
+
+  // Monitor online/offline transitions and auto-send queued offline AI questions!
+  useEffect(() => {
+    const onOffline = () => setIsOfflineNow(true);
+    const onOnline = () => {
+      setIsOfflineNow(false);
+      let pending: QueuedOfflineAiQuestion[] = [];
+      try {
+        const raw = localStorage.getItem(offlineQueueKey);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) pending = parsed;
+      } catch {
+        pending = [];
+      }
+      if (pending.length > 0) {
+        localStorage.removeItem(offlineQueueKey);
+        setQueuedAiQuestions([]);
+        const first = pending[0];
+        toast(`החיבור חזר! שולח אוטומטית את השאלה השמורה ל-AI…`, "info");
+        window.setTimeout(() => {
+          void sendMessageRef.current(undefined, first.text, null, true);
+        }, 500);
+      }
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [offlineQueueKey, toast]);
 
   useEffect(() => {
     if (!incomingImage?.id || !incomingImage.dataUrl) return;
@@ -514,7 +632,8 @@ export default function TutorModule({
         imageDataUrl: payload.imageDataUrl,
         pageLabel: payload.pageLabel,
       },
-      payload.mode
+      payload.mode,
+      payload.answerStyle
     );
   }, [incomingPrompt, onConsumeIncomingPrompt]);
 
@@ -580,37 +699,50 @@ export default function TutorModule({
           compactBrowserMode ? "h-full min-h-0" : "h-[calc(100vh-8.5rem)] min-h-[580px]"
         }`}
       >
-      {/* Compact Top Control Header (collapsed extra tools by default for max chat height) */}
-      <div className="space-y-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="truncate text-sm font-black text-slate-900 sm:text-base dark:text-white">
+      {/* Compact Top Control Header (super clean in browser/slim panel mode) */}
+      <div className={`space-y-1.5 border-b border-slate-200 dark:border-slate-800 ${slimPanel ? "px-3 py-2" : "px-4 py-2.5"}`}>
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <h1 className="truncate text-sm font-black text-slate-900 dark:text-white">
               {compactBrowserMode ? (
-                <span>עוזר AI לדפדפן קמפוס IL</span>
+                <span>{slimPanel ? "AI • קצר ולעניין" : "עוזר AI לדפדפן"}</span>
               ) : (
                 <>
                   מורה AI חכם (<span dir="ltr" className="inline-block tabular-nums">043381</span>)
                 </>
               )}
             </h1>
-            {activeModelLabel && (
+            {isOfflineNow && (
+              <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-200">
+                אופליין • RAG
+              </span>
+            )}
+            {queuedAiQuestions.length > 0 && (
+              <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-black text-sky-800 dark:text-sky-200">
+                {queuedAiQuestions.length} ממתינות
+              </span>
+            )}
+            {!slimPanel && activeModelLabel && (
               <span
                 dir="ltr"
-                className="inline-block rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 font-mono text-[10px] font-bold text-teal-800 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-200"
+                className="inline-block rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-200"
                 title="המודל הפעיל כרגע"
               >
                 {activeModelLabel}
               </span>
             )}
-            <button
-              type="button"
-              onClick={() => setSidebarOpen((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
-            >
-              <History className="h-3.5 w-3.5" />
-              <span>{sidebarOpen ? "הסתר היסטוריה" : "היסטוריה"}</span>
-            </button>
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900">
+            {!slimPanel && (
+              <button
+                type="button"
+                onClick={() => setSidebarOpen((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+              >
+                <History className="h-3.5 w-3.5" />
+                <span>{sidebarOpen ? "הסתר היסטוריה" : "היסטוריה"}</span>
+              </button>
+            )}
+            {!compactBrowserMode && (
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900">
               {(
                 [
                   { id: "biology" as const, label: "🧬 ביולוגיה", activeCls: "btn-brand" },
@@ -630,6 +762,7 @@ export default function TutorModule({
                 </button>
               ))}
             </div>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -900,16 +1033,57 @@ export default function TutorModule({
                         ביטול
                       </button>
                     </div>
+                  ) : msg.isOfflineRag && msg.offlineQuestionToQueue ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => saveQueuedOfflineQuestion(msg.offlineQuestionToQueue || "")}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1 text-[11px] font-extrabold text-sky-900 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200 cursor-pointer"
+                      >
+                        <span>💾 שמור שאלה ל-AI כשיחזור אינטרנט</span>
+                      </button>
+                      {msg.modelUsed && (
+                        <span className="text-[10px] text-slate-400">{msg.modelUsed}</span>
+                      )}
+                    </div>
                   ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => setActiveSavePicker(msg.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-white px-2 py-1 text-[10.5px] font-bold text-teal-800 transition hover:bg-teal-50 dark:border-teal-800 dark:bg-slate-800 dark:text-teal-300 cursor-pointer"
+                          disabled={sending}
+                          onClick={() =>
+                            void sendMessage(
+                              undefined,
+                              `הרחב בבקשה בצורה מלאה לבגרות 043381 על: ${msg.userPromptContext || "השאלה הקודמת"}`,
+                              msg.imageDataUrl ?? null,
+                              false,
+                              msg.browserSnapshotRef ?? undefined,
+                              "full",
+                              "expanded"
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-0.5 text-[10.5px] font-bold text-indigo-800 transition hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-200 cursor-pointer"
                         >
-                          <Database className="h-3 w-3" />
-                          <span>למאגר שאלות</span>
+                          <span>הרחב</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sending}
+                          onClick={() =>
+                            void sendMessage(
+                              undefined,
+                              `תן רמז קצר ומכוון בלי לגלות את התשובה עבור: ${msg.userPromptContext || "השאלה הקודמת"}`,
+                              msg.imageDataUrl ?? null,
+                              false,
+                              msg.browserSnapshotRef ?? undefined,
+                              "socratic",
+                              "hint"
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50/70 px-2 py-0.5 text-[10.5px] font-bold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer"
+                        >
+                          <span>רמז</span>
                         </button>
                         <button
                           type="button"
@@ -932,41 +1106,53 @@ export default function TutorModule({
                               toast("לא ניתן לשמור כרגע בדפדפן", "error");
                             }
                           }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-50/70 px-2 py-1 text-[10.5px] font-bold text-sky-800 transition hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-50/70 px-2 py-0.5 text-[10.5px] font-bold text-sky-800 transition hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200 cursor-pointer"
                         >
                           <span>+ כרטיסיית FSRS</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            try {
-                              const key = `biohq_personal_traps_${player}`;
-                              const existing = JSON.parse(localStorage.getItem(key) || "[]");
-                              const list = Array.isArray(existing) ? existing : [];
-                              const snippet = msg.text.replace(/[#*`]/g, "").trim().slice(0, 220);
-                              list.unshift(snippet);
-                              localStorage.setItem(key, JSON.stringify(list.slice(0, 40)));
-                              toast("נשמר למוקשים שלי (מופיע גם במצב 24 שע׳ לפני בגרות)!", "success");
-                            } catch {
-                              toast("לא ניתן לשמור מוקש כרגע", "error");
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50/70 px-2 py-1 text-[10.5px] font-bold text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer"
-                        >
-                          <span>שמור למוקשים שלי</span>
-                        </button>
-                        {onJumpToContent && (
-                          <button
-                            type="button"
-                            onClick={() => onJumpToContent("practice", playerStage?.unitId || 5, playerStage?.subchapterId)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50/70 px-2 py-1 text-[10.5px] font-bold text-indigo-800 transition hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-200 cursor-pointer"
-                          >
-                            <span>בחן אותי על זה עכשיו</span>
-                          </button>
+                        {!compactBrowserMode && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setActiveSavePicker(msg.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-white px-2 py-0.5 text-[10.5px] font-bold text-teal-800 transition hover:bg-teal-50 dark:border-teal-800 dark:bg-slate-800 dark:text-teal-300 cursor-pointer"
+                            >
+                              <Database className="h-3 w-3" />
+                              <span>למאגר שאלות</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                try {
+                                  const key = `biohq_personal_traps_${player}`;
+                                  const existing = JSON.parse(localStorage.getItem(key) || "[]");
+                                  const list = Array.isArray(existing) ? existing : [];
+                                  const snippet = msg.text.replace(/[#*`]/g, "").trim().slice(0, 220);
+                                  list.unshift(snippet);
+                                  localStorage.setItem(key, JSON.stringify(list.slice(0, 40)));
+                                  toast("נשמר למוקשים שלי (מופיע גם במצב 24 שע׳ לפני בגרות)!", "success");
+                                } catch {
+                                  toast("לא ניתן לשמור מוקש כרגע", "error");
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50/60 px-2 py-0.5 text-[10.5px] font-bold text-rose-800 transition hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200 cursor-pointer"
+                            >
+                              <span>שמור למוקשים</span>
+                            </button>
+                            {onJumpToContent && (
+                              <button
+                                type="button"
+                                onClick={() => onJumpToContent("practice", playerStage?.unitId || 5, playerStage?.subchapterId)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-0.5 text-[10.5px] font-bold text-indigo-800 transition hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-800 dark:text-indigo-200 cursor-pointer"
+                              >
+                                <span>בחן אותי</span>
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                       {msg.modelUsed && (
-                        <span className="text-[10px] text-slate-400">{msg.modelUsed}</span>
+                        <span className="truncate text-[10px] text-slate-400">{msg.modelUsed}</span>
                       )}
                     </div>
                   )}
@@ -1014,8 +1200,9 @@ export default function TutorModule({
       )}
 
       {/* Contextual Quick Action Chips + Input Composer */}
-      <div className="border-t border-slate-200 p-4 dark:border-slate-800">
-        <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className={`border-t border-slate-200 dark:border-slate-800 ${slimPanel ? "p-2.5" : "p-3.5"}`}>
+        {!compactBrowserMode && (
+        <div className="mb-2.5 flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-semibold text-slate-400">פעולות מהירות:</span>
 
           {tutorMode === "biology" && (
@@ -1133,15 +1320,16 @@ export default function TutorModule({
             </>
           )}
         </div>
+        )}
 
         {/* Pending Pasted Image Preview */}
         {pendingImage && (
-          <div className="mb-3 inline-flex items-center gap-3 rounded-xl border border-teal-200 bg-teal-50/50 p-2 dark:border-teal-900 dark:bg-teal-950/30">
+          <div className="mb-2.5 inline-flex items-center gap-2.5 rounded-xl border border-teal-200 bg-teal-50/50 p-1.5 dark:border-teal-900 dark:bg-teal-950/30">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={pendingImage} alt="תצוגה מקדימה" className="h-14 w-14 rounded-lg object-cover" />
-            <div className="text-xs">
-              <p className="font-semibold text-teal-900 dark:text-teal-200">צילום מסך מצורף</p>
-              <p className="text-slate-500 dark:text-slate-400">הוסף הוראה או לחץ שלח</p>
+            <img src={pendingImage} alt="תצוגה מקדימה" className="h-12 w-12 rounded-lg object-cover" />
+            <div className="text-[11px]">
+              <p className="font-semibold text-teal-900 dark:text-teal-200">תמונה מצורפת</p>
+              <p className="text-slate-500 dark:text-slate-400">לחץ שלח</p>
             </div>
             <button
               type="button"
@@ -1158,7 +1346,7 @@ export default function TutorModule({
             e.preventDefault();
             void sendMessage();
           }}
-          className="flex items-end gap-2"
+          className={compactBrowserMode ? "space-y-1.5" : "flex items-end gap-2"}
         >
           <input
             ref={fileInputRef}
@@ -1167,28 +1355,33 @@ export default function TutorModule({
             onChange={handleFilePick}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="העלה תמונה / צילום מסך"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-teal-400 hover:text-teal-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
-          >
-            <ImagePlus className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            disabled={capturingScreen || sending}
-            onClick={() => void handleCaptureScreen()}
-            title="צלם מסך / בחר חלון (קמפוס IL) ושלח ל-AI"
-            aria-label="צלם מסך"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition hover:border-indigo-400 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300 cursor-pointer"
-          >
-            {capturingScreen ? <Loader2 className="h-5 w-5 animate-spin" /> : <Camera className="h-5 w-5" />}
-          </button>
+
+          {!compactBrowserMode && (
+            <>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                title="העלה תמונה / צילום מסך"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-teal-400 hover:text-teal-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
+              >
+                <ImagePlus className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                disabled={capturingScreen || sending}
+                onClick={() => void handleCaptureScreen()}
+                title="צלם מסך / בחר חלון (קמפוס IL) ושלח ל-AI"
+                aria-label="צלם מסך"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition hover:border-indigo-400 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300 cursor-pointer"
+              >
+                {capturingScreen ? <Loader2 className="h-5 w-5 animate-spin" /> : <Camera className="h-5 w-5" />}
+              </button>
+            </>
+          )}
 
           <textarea
             ref={textareaRef}
-            rows={1}
+            rows={compactBrowserMode ? 2 : 1}
             value={inputText}
             onChange={(e) => {
               setInputText(e.target.value);
@@ -1200,36 +1393,78 @@ export default function TutorModule({
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 void sendMessage();
-                if (textareaRef.current) textareaRef.current.style.height = "44px";
+                if (textareaRef.current) textareaRef.current.style.height = compactBrowserMode ? "56px" : "44px";
               }
             }}
             placeholder={
               tutorMode === "biology"
                 ? compactBrowserMode
-                  ? "שאל כל דבר על העמוד הפתוח בדפדפן (ה-AI קורא אוטומטית!)..."
+                  ? "שאל כל דבר על העמוד..."
                   : "שאל שאלה בביולוגיה או הדבק צילום מסך עם Ctrl+V..."
                 : tutorMode === "strategy"
                   ? "שאל על חלוקת זמן, בחירת נושא העמקה או אסטרטגיית בגרות..."
                   : "שאל כל שאלה טכנית פשוטה (התקנה, גיבוי, שגיאות, אפליקציה)..."
             }
-            className="max-h-36 min-h-[44px] flex-1 resize-none overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm leading-6 text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            className={`max-h-36 w-full resize-none overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm leading-6 text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 ${
+              compactBrowserMode ? "min-h-[56px]" : "min-h-[44px] flex-1"
+            }`}
           />
 
-          <VoiceDictationButton
-            className="h-11 w-11 shrink-0"
-            onTranscript={(txt) =>
-              setInputText((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
-            }
-          />
-
-          <button
-            type="submit"
-            disabled={sending || readingBrowser || (!inputText.trim() && !pendingImage)}
-            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50 dark:bg-teal-600 dark:hover:bg-teal-500 cursor-pointer"
-          >
-            {sending || readingBrowser ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            <span className="hidden sm:inline">שלח</span>
-          </button>
+          {compactBrowserMode ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="העלה תמונה"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:border-teal-400 hover:text-teal-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
+                >
+                  <ImagePlus className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={capturingScreen || sending}
+                  onClick={() => void handleCaptureScreen()}
+                  title="צלם מסך"
+                  aria-label="צלם מסך"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-400 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300 cursor-pointer"
+                >
+                  {capturingScreen ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+                </button>
+                <VoiceDictationButton
+                  className="h-9 w-9 shrink-0"
+                  onTranscript={(txt) =>
+                    setInputText((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+                  }
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={sending || readingBrowser || (!inputText.trim() && !pendingImage)}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-teal-700 px-4 text-xs font-extrabold text-white transition hover:bg-teal-800 disabled:opacity-50 dark:bg-teal-600 dark:hover:bg-teal-500 cursor-pointer"
+              >
+                {sending || readingBrowser ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                <span>שלח</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              <VoiceDictationButton
+                className="h-11 w-11 shrink-0"
+                onTranscript={(txt) =>
+                  setInputText((prev) => (prev.trim() ? `${prev.trim()} ${txt}` : txt))
+                }
+              />
+              <button
+                type="submit"
+                disabled={sending || readingBrowser || (!inputText.trim() && !pendingImage)}
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-50 dark:bg-teal-600 dark:hover:bg-teal-500 cursor-pointer"
+              >
+                {sending || readingBrowser ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                <span className="hidden sm:inline">שלח</span>
+              </button>
+            </>
+          )}
         </form>
       </div>
       </div>
