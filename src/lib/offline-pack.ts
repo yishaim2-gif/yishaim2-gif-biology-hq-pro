@@ -2,7 +2,7 @@
 
 import { saveOfflineSnapshot } from "./offline-db";
 
-export const OFFLINE_PACK_VERSION = "3.8.0";
+export const OFFLINE_PACK_VERSION = "3.8.1";
 const OFFLINE_PACK_META_KEY = "biohq_offline_pack_meta_v1";
 
 export interface OfflinePackMeta {

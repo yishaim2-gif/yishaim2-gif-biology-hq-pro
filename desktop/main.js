@@ -18,7 +18,7 @@ try {
   autoUpdater = null;
 }
 
-const APP_VERSION = "3.8.0";
+const APP_VERSION = "3.8.1";
 const ACCEPT_LANG_HE = "he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7";
 const SESSION_PARTITION = "persist:biohq";
 const CAMPUS_PARTITION = "persist:campusil";
@@ -781,40 +781,12 @@ function createWindow() {
 function isAllowedStudyDomain(rawUrl) {
   try {
     const parsed = new URL(String(rawUrl || ""));
-    if (parsed.protocol === "about:" || parsed.protocol === "blob:" || parsed.protocol === "data:") {
-      return true;
-    }
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
-    const h = parsed.hostname.toLowerCase();
-    const effectiveApp = resolveEffectiveUrl();
-    if (effectiveApp) {
-      try {
-        const appHost = new URL(effectiveApp).hostname.toLowerCase();
-        if (stripWww(h) === stripWww(appHost)) return true;
-      } catch {
-        // ignore
-      }
-    }
     return (
-      h === "campus.gov.il" ||
-      h.endsWith(".campus.gov.il") ||
-      h === "meyda.education.gov.il" ||
-      h === "pop.education.gov.il" ||
-      h.endsWith(".education.gov.il") ||
-      h.endsWith(".gov.il") ||
-      h === "accounts.google.com" ||
-      h === "accounts.youtube.com" ||
-      h === "myaccount.google.com" ||
-      h.endsWith(".edx.org") ||
-      h.endsWith(".cloudfront.net") ||
-      h.endsWith(".vimeo.com") ||
-      h.endsWith(".vimeocdn.com") ||
-      h.endsWith(".kaltura.com") ||
-      h.endsWith(".youtube-nocookie.com") ||
-      h.endsWith(".cet.ac.il") ||
-      h.endsWith(".microsoftonline.com") ||
-      h.endsWith(".gstatic.com") ||
-      h.endsWith(".googleapis.com")
+      parsed.protocol === "https:" ||
+      parsed.protocol === "http:" ||
+      parsed.protocol === "about:" ||
+      parsed.protocol === "blob:" ||
+      parsed.protocol === "data:"
     );
   } catch {
     return false;

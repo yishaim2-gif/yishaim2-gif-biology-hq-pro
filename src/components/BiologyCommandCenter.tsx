@@ -890,7 +890,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                   onDoubleClick={() => {
                     toast("נבנה באהבה, קפאין ורצון עז לעבור את 043381 בשלום ☕🧬", "info");
                   }}
-                  title="מה חדש ב-v3.8.0 וקיצורי מקלדת (?)"
+                  title="מה חדש ב-v3.8.1 וקיצורי מקלדת (?)"
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}

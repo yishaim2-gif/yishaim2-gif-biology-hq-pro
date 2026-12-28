@@ -2,11 +2,11 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 /**
- * Strictly scoped, validated IPC surface exposed to the renderer (v3.8.0).
+ * Strictly scoped, validated IPC surface exposed to the renderer (v3.8.1).
  * No Node.js APIs, raw ipcRenderer, or arbitrary channel access are exposed.
  */
 contextBridge.exposeInMainWorld("bioDesktop", {
-  appVersion: "3.8.0",
+  appVersion: "3.8.1",
   getConfig: () => ipcRenderer.invoke("bio:get-config"),
   saveUrl: (appUrl) => ipcRenderer.invoke("bio:save-url", typeof appUrl === "string" ? appUrl : ""),
   resetDefault: () => ipcRenderer.invoke("bio:reset-default"),

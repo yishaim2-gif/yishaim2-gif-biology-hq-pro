@@ -203,7 +203,7 @@ export default function CampusIlAiWorkspace({
   useEffect(() => {
     try {
       const savedUrl = localStorage.getItem(lastUrlKey);
-      if (savedUrl && /^https?:\/\//i.test(savedUrl) && /campus\.gov\.il/i.test(savedUrl)) {
+      if (savedUrl && /^https?:\/\//i.test(savedUrl)) {
         initialTargetUrlRef.current = savedUrl;
         setUrlInput(savedUrl);
       }
@@ -224,7 +224,6 @@ export default function CampusIlAiWorkspace({
         try {
           if (
             /^https?:\/\//i.test(st.url) &&
-            /campus\.gov\.il/i.test(st.url) &&
             !st.url.includes("accounts.google.com")
           ) {
             localStorage.setItem(lastUrlKey, st.url);
@@ -736,7 +735,7 @@ export default function CampusIlAiWorkspace({
     if (!raw) return;
     const target = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
     const res = await api.navigate(target);
-    if (!res.ok) toast(res.error || "כתובת זו חסומה — מותר אתרי לימוד בלבד.", "error");
+    if (!res.ok) toast(res.error || "לא ניתן לפתוח את הכתובת.", "error");
   };
 
   const navigateToPreset = async (targetUrl: string) => {
