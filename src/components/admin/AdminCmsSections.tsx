@@ -26,6 +26,17 @@ export interface CmsData {
   siteConfig: SiteConfig;
   players: string[];
   hasPinByPlayer?: Record<string, boolean>;
+  pinLockouts?: Record<string, { attempts: number; lockedUntil: number }>;
+  lastLoginAt?: Record<string, string>;
+  sessionTimeoutMinutes?: number;
+  sessionEpoch?: number;
+  storageStatus?: "supabase" | "local";
+  aiKeysConfigured?: {
+    gemini: boolean;
+    groq: boolean;
+    openrouter: boolean;
+    sambanova: boolean;
+  };
   weeklyGoalTarget?: number;
   groupPin: string;
   pinEnabled: boolean;
@@ -184,6 +195,11 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
   const [newAdminPw, setNewAdminPw] = useState("");
   const [announcementDraft, setAnnouncementDraft] = useState(cms.siteConfig.announcement || "");
   const [weeklyGoalDraft, setWeeklyGoalDraft] = useState(String(cms.weeklyGoalTarget || 21));
+  const [sessionTimeoutDraft, setSessionTimeoutDraft] = useState(String(cms.sessionTimeoutMinutes || 30));
+  const [pinDrafts, setPinDrafts] = useState<Record<string, string>>({});
+  const [savingPinFor, setSavingPinFor] = useState<string>("");
+  const [revokingAll, setRevokingAll] = useState(false);
+  const [storageCheck, setStorageCheck] = useState<{ busy: boolean; ok?: boolean; text?: string }>({ busy: false });
 
   const addPlayer = async () => {
     const trimmed = newPlayer.trim();
@@ -198,6 +214,9 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
       setCms((p) => (p ? { ...p, players: next } : p));
       notify(true, `התלמיד/ה "${trimmed}" נוסף לקבוצה.`);
       onChanged();
+    } else {
+      const json = await res.json().catch(() => ({}));
+      notify(false, json.error || "הוספת המשתמש נכשלה.");
     }
   };
 
@@ -212,6 +231,58 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
       setCms((p) => (p ? { ...p, players: next } : p));
       notify(true, `התלמיד/ה "${name}" הוסר.`);
       onChanged();
+    } else {
+      const json = await res.json().catch(() => ({}));
+      notify(false, json.error || "הסרת המשתמש נכשלה.");
+    }
+  };
+
+  const setUserPin = async (name: string) => {
+    const clean = (pinDrafts[name] || "").replace(/\D/g, "").slice(0, 6);
+    if (!/^\d{4,6}$/.test(clean)) {
+      notify(false, `הקוד האישי עבור ${name} חייב להכיל 4 עד 6 ספרות.`);
+      return;
+    }
+    setSavingPinFor(name);
+    try {
+      const res = await adminFetch("/api/admin/cms", {
+        method: "POST",
+        body: JSON.stringify({ action: "set_user_pin", playerName: name, pin: clean }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setPinDrafts((prev) => ({ ...prev, [name]: "" }));
+        setCms((p) =>
+          p
+            ? {
+                ...p,
+                hasPinByPlayer: { ...(p.hasPinByPlayer || {}), [name]: true },
+                pinLockouts: json.lockouts || p.pinLockouts,
+              }
+            : p
+        );
+        notify(true, `הקוד האישי של ${name} נשמר באחסון החיצוני בהצלחה!`);
+        onChanged();
+      } else {
+        notify(false, json.error || `שמירת הקוד עבור ${name} נכשלה.`);
+      }
+    } finally {
+      setSavingPinFor("");
+    }
+  };
+
+  const unlockUserPin = async (name: string) => {
+    const res = await adminFetch("/api/admin/cms", {
+      method: "POST",
+      body: JSON.stringify({ action: "unlock_user_pin", playerName: name }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setCms((p) => (p ? { ...p, pinLockouts: json.lockouts || {} } : p));
+      notify(true, `הנעילה של ${name} שוחררה בהצלחה.`);
+      onChanged();
+    } else {
+      notify(false, json.error || "שחרור הנעילה נכשל.");
     }
   };
 
@@ -227,12 +298,65 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
       method: "POST",
       body: JSON.stringify({ action: "reset_user_pin", playerName: name }),
     });
+    const json = await res.json().catch(() => ({}));
     if (res.ok) {
       setCms((p) =>
-        p ? { ...p, hasPinByPlayer: { ...(p.hasPinByPlayer || {}), [name]: false } } : p
+        p
+          ? {
+              ...p,
+              hasPinByPlayer: { ...(p.hasPinByPlayer || {}), [name]: false },
+              pinLockouts: json.lockouts || p.pinLockouts,
+            }
+          : p
       );
       notify(true, `הקוד האישי של ${name} אופס בהצלחה.`);
       onChanged();
+    } else {
+      notify(false, json.error || "איפוס הקוד נכשל.");
+    }
+  };
+
+  const revokeAllSessions = async () => {
+    const ok = await confirm({
+      title: "ניתוק כפוי של כל המכשירים",
+      message: "לנתק מיידית את כל המכשירים המחוברים? כל החברים יתבקשו להזין שוב את הקוד האישי שלהם.",
+      confirmLabel: "נתק את כולם",
+      danger: true,
+    });
+    if (!ok) return;
+    setRevokingAll(true);
+    try {
+      const res = await adminFetch("/api/admin/cms", {
+        method: "POST",
+        body: JSON.stringify({ action: "revoke_all_sessions" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setCms((p) => (p ? { ...p, sessionEpoch: json.sessionEpoch || (p.sessionEpoch || 1) + 1 } : p));
+        notify(true, `כל הסשנים הפעילים נותקו! (דור אבטחה ${json.sessionEpoch || ""})`);
+        onChanged();
+      } else {
+        notify(false, json.error || "ניתוק המכשירים נכשל.");
+      }
+    } finally {
+      setRevokingAll(false);
+    }
+  };
+
+  const checkSupabaseHealth = async () => {
+    setStorageCheck({ busy: true });
+    try {
+      const res = await fetch("/api/health/supabase", { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok !== false && json.configured !== false) {
+        setStorageCheck({ busy: false, ok: true, text: "מחובר ותקין — כל הכתיבות נשמרות בענן (Supabase)." });
+      } else if (json.configured === false) {
+        setStorageCheck({ busy: false, ok: false, text: "Supabase לא מוגדר בסביבה זו — פועל במצב שמירה מקומית." });
+      } else {
+        setStorageCheck({ busy: false, ok: false, text: json.error || "זוהתה תקלה בחיבור לאחסון החיצוני." });
+      }
+    } catch {
+      setStorageCheck({ busy: false, ok: false, text: "אין תקשורת לשרת לבדיקת האחסון." });
     }
   };
 
@@ -309,19 +433,26 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
 
   const saveSecurity = async (e: React.FormEvent) => {
     e.preventDefault();
+    const timeoutVal = Math.max(5, Math.min(240, Math.round(Number(sessionTimeoutDraft) || 30)));
     const res = await adminFetch("/api/admin/cms", {
       method: "POST",
       body: JSON.stringify({
         action: "update_security",
         pinEnabled: cms.pinEnabled,
         groupPin: cms.groupPin,
+        sessionTimeoutMinutes: timeoutVal,
         newAdminPassword: newAdminPw.trim() || undefined,
       }),
     });
+    const json = await res.json().catch(() => ({}));
     if (res.ok) {
       setNewAdminPw("");
-      notify(true, "הגדרות האבטחה (קוד קבוצה / סיסמת מנהל) עודכנו.");
+      setSessionTimeoutDraft(String(timeoutVal));
+      setCms((p) => (p ? { ...p, sessionTimeoutMinutes: timeoutVal } : p));
+      notify(true, `הגדרות האבטחה נשמרו בענן! (ניתוק אוטומטי לאחר ${timeoutVal} דקות)`);
       onChanged();
+    } else {
+      notify(false, json.error || "שמירת הגדרות האבטחה נכשלה.");
     }
   };
 
@@ -356,6 +487,51 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
 
   return (
     <div className="space-y-6">
+      {/* Live Cloud Storage Health & Session Epoch */}
+      <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-extrabold text-emerald-900 dark:text-emerald-200">
+              סטטוס אחסון חיצוני (Supabase) וסשנים פעילים
+            </h4>
+            <p className="mt-0.5 text-[11px] font-medium text-emerald-800/80 dark:text-emerald-300/80">
+              מצב נוכחי: <strong>{cms.storageStatus === "supabase" ? "ענן מבודד (auth_pins_v1 + main + ai_telemetry_v1)" : "שמירה מקומית"}</strong>
+              {" • "}דור אבטחה: <strong>#{cms.sessionEpoch || 1}</strong>
+              {" • "}פסק זמן: <strong>{cms.sessionTimeoutMinutes || 30} דק׳</strong>
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={storageCheck.busy}
+              onClick={() => void checkSupabaseHealth()}
+              className="rounded-xl border border-emerald-400 bg-white px-3 py-1.5 text-xs font-extrabold text-emerald-800 hover:bg-emerald-100/60 dark:border-emerald-700 dark:bg-slate-900 dark:text-emerald-200 cursor-pointer"
+            >
+              {storageCheck.busy ? "בודק..." : "בדוק חיבור לענן"}
+            </button>
+            <button
+              type="button"
+              disabled={revokingAll}
+              onClick={() => void revokeAllSessions()}
+              className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+            >
+              {revokingAll ? "מנתק..." : "נתק את כל המכשירים עכשיו"}
+            </button>
+          </div>
+        </div>
+        {storageCheck.text && (
+          <div
+            className={`mt-2.5 rounded-xl px-3 py-2 text-xs font-bold ${
+              storageCheck.ok
+                ? "bg-emerald-500/15 text-emerald-900 dark:text-emerald-200"
+                : "bg-rose-500/15 text-rose-900 dark:text-rose-200"
+            }`}
+          >
+            {storageCheck.text}
+          </div>
+        )}
+      </div>
+
       {/* Pinned Announcement for HomeTab */}
       <div className="rounded-2xl border border-amber-300/70 bg-amber-50/40 p-4 dark:border-amber-800/60 dark:bg-amber-950/20">
         <h4 className="flex items-center gap-1.5 text-sm font-extrabold text-amber-900 dark:text-amber-200">
@@ -388,18 +564,28 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
         </div>
       </div>
 
-      {/* Players & Personal PIN Reset */}
+      {/* Players & Full Personal PIN Control */}
       <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
         <h4 className="flex items-center gap-1.5 text-sm font-extrabold">
-          <Users className="h-4 w-4 text-teal-600" /> ניהול חברי הקבוצה וקודי PIN אישיים ({cms.players.length})
+          <Users className="h-4 w-4 text-teal-600" /> שליטה מלאה בחברי הקבוצה ובסיסמאות אישיות ({cms.players.length})
         </h4>
-        <div className="mt-3 space-y-2">
+        <p className="mt-1 text-[11px] text-slate-500">
+          כל קוד נשמר מוצפן ב-PBKDF2 בשורה מבודדת בענן (<code>auth_pins_v1</code>) — אפשר לקבוע, לשנות, לשחרר נעילה או לאפס לכל משתמש ישירות מכאן.
+        </p>
+        <div className="mt-3 space-y-2.5">
           {cms.players.map((p) => {
             const hasPin = Boolean(cms.hasPinByPlayer?.[p]);
+            const lock = cms.pinLockouts?.[p];
+            const isLocked = Boolean(lock && lock.lockedUntil > Date.now());
+            const lastLogin = cms.lastLoginAt?.[p];
+            const draft = pinDrafts[p] || "";
             return (
-              <div key={p} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold dark:bg-slate-800">
-                <div className="flex items-center gap-2">
-                  <span>{p}</span>
+              <div
+                key={p}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5 text-xs font-bold dark:border-slate-700/80 dark:bg-slate-800/70"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-slate-900 dark:text-white">{p}</span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
                       hasPin
@@ -407,10 +593,58 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
                         : "bg-amber-500/15 text-amber-800 dark:text-amber-300"
                     }`}
                   >
-                    {hasPin ? "🔐 קוד אישי פעיל" : "טרם הוגדר קוד"}
+                    {hasPin ? "🔐 קוד שמור בענן" : "טרם הוגדר קוד"}
                   </span>
+                  {isLocked && (
+                    <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-extrabold text-rose-700 dark:text-rose-300">
+                      נעול ({lock?.attempts || 5} ניסיונות)
+                    </span>
+                  )}
+                  {lastLogin && (
+                    <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                      כניסה אחרונה:{" "}
+                      {new Date(lastLogin).toLocaleString("he-IL", {
+                        day: "2-digit",
+                        month: "2-digit",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  )}
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    maxLength={6}
+                    value={draft}
+                    onChange={(e) =>
+                      setPinDrafts((prev) => ({
+                        ...prev,
+                        [p]: e.target.value.replace(/\D/g, "").slice(0, 6),
+                      }))
+                    }
+                    placeholder={hasPin ? "קוד חדש" : "הגדר PIN"}
+                    className="w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center font-mono text-[11px] font-bold dark:border-slate-600 dark:bg-slate-900"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingPinFor === p || draft.length < 4}
+                    onClick={() => void setUserPin(p)}
+                    className="rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-teal-700 disabled:opacity-40 cursor-pointer"
+                  >
+                    {savingPinFor === p ? "שומר..." : hasPin ? "עדכן PIN" : "קבע PIN"}
+                  </button>
+                  {isLocked && (
+                    <button
+                      type="button"
+                      onClick={() => void unlockUserPin(p)}
+                      className="rounded-lg border border-emerald-400 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                    >
+                      שחרר נעילה
+                    </button>
+                  )}
                   {hasPin && (
                     <button
                       type="button"
@@ -496,9 +730,9 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
         </div>
       </div>
 
-      {/* Group PIN & Admin Password */}
+      {/* Group PIN, Session Timeout & Admin Password */}
       <form onSubmit={saveSecurity} className="space-y-3 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
-        <h4 className="text-sm font-extrabold">קוד כניסה קבוצתי (PIN) וסיסמת מנהל</h4>
+        <h4 className="text-sm font-extrabold">אבטחת התחברות, ניתוק אוטומטי וסיסמת מנהל</h4>
         <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
           <input
             type="checkbox"
@@ -508,7 +742,7 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
           />
           <span>דרוש קוד קבוצה בכניסה ראשונה</span>
         </label>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <label className="block text-xs font-bold">
             קוד קבוצה (4+ ספרות)
             <input
@@ -516,6 +750,18 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
               dir="ltr"
               value={cms.groupPin}
               onChange={(e) => setCms((p) => (p ? { ...p, groupPin: e.target.value } : p))}
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+          <label className="block text-xs font-bold">
+            נעילה אוטומטית אחרי יציאה (דקות)
+            <input
+              type="number"
+              min={5}
+              max={240}
+              dir="ltr"
+              value={sessionTimeoutDraft}
+              onChange={(e) => setSessionTimeoutDraft(e.target.value)}
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono dark:border-slate-700 dark:bg-slate-900"
             />
           </label>
@@ -861,6 +1107,8 @@ export function ScheduleAndLinksSection({ cms, setCms, adminFetch, notify, onCha
 export function AiAndBackupSection({ cms, setCms, adminFetch, notify, onChanged, reload }: CmsSectionProps) {
   const [groqKey, setGroqKey] = useState("");
   const [geminiKey, setGeminiKey] = useState("");
+  const [openrouterKey, setOpenrouterKey] = useState("");
+  const [sambanovaKey, setSambanovaKey] = useState("");
   const [backupPassword, setBackupPassword] = useState("");
   const [clearingAudit, setClearingAudit] = useState(false);
 
@@ -870,17 +1118,22 @@ export function AiAndBackupSection({ cms, setCms, adminFetch, notify, onChanged,
       method: "POST",
       body: JSON.stringify({ action: "update_site_config", siteConfig: cms.siteConfig }),
     });
-    if (groqKey.trim() || geminiKey.trim()) {
+    if (groqKey.trim() || geminiKey.trim() || openrouterKey.trim() || sambanovaKey.trim()) {
       await adminFetch("/api/admin/cms", {
         method: "POST",
         body: JSON.stringify({
           action: "update_ai_keys",
           ...(groqKey.trim() ? { groqApiKey: groqKey.trim() } : {}),
           ...(geminiKey.trim() ? { geminiApiKey: geminiKey.trim() } : {}),
+          ...(openrouterKey.trim() ? { openrouterApiKey: openrouterKey.trim() } : {}),
+          ...(sambanovaKey.trim() ? { sambanovaApiKey: sambanovaKey.trim() } : {}),
         }),
       });
       setGroqKey("");
       setGeminiKey("");
+      setOpenrouterKey("");
+      setSambanovaKey("");
+      await reload();
     }
     notify(true, "הגדרות ה-AI המרכזיות נשמרו!");
     onChanged();
@@ -994,7 +1247,14 @@ export function AiAndBackupSection({ cms, setCms, adminFetch, notify, onChanged,
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-xs font-bold">
-            מפתח Groq מרכזי (אופציונלי)
+            <span className="flex items-center justify-between">
+              <span>מפתח Groq מרכזי (אופציונלי)</span>
+              {cms.aiKeysConfigured?.groq && (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                  מוגדר ✓
+                </span>
+              )}
+            </span>
             <input
               type="password"
               dir="ltr"
@@ -1005,13 +1265,56 @@ export function AiAndBackupSection({ cms, setCms, adminFetch, notify, onChanged,
             />
           </label>
           <label className="block text-xs font-bold">
-            מפתח Gemini מרכזי (אופציונלי)
+            <span className="flex items-center justify-between">
+              <span>מפתח Gemini מרכזי (אופציונלי)</span>
+              {cms.aiKeysConfigured?.gemini && (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                  מוגדר ✓
+                </span>
+              )}
+            </span>
             <input
               type="password"
               dir="ltr"
               value={geminiKey}
               onChange={(e) => setGeminiKey(e.target.value)}
               placeholder="AIza..."
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+          <label className="block text-xs font-bold">
+            <span className="flex items-center justify-between">
+              <span>מפתח OpenRouter (Failover חינמי)</span>
+              {cms.aiKeysConfigured?.openrouter && (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                  מוגדר ✓
+                </span>
+              )}
+            </span>
+            <input
+              type="password"
+              dir="ltr"
+              value={openrouterKey}
+              onChange={(e) => setOpenrouterKey(e.target.value)}
+              placeholder="sk-or-..."
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+            />
+          </label>
+          <label className="block text-xs font-bold">
+            <span className="flex items-center justify-between">
+              <span>מפתח SambaNova (Vision Failover)</span>
+              {cms.aiKeysConfigured?.sambanova && (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                  מוגדר ✓
+                </span>
+              )}
+            </span>
+            <input
+              type="password"
+              dir="ltr"
+              value={sambanovaKey}
+              onChange={(e) => setSambanovaKey(e.target.value)}
+              placeholder="sn-..."
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
             />
           </label>

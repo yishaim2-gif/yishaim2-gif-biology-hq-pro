@@ -116,8 +116,10 @@ export default function GroupLoginScreen({
     }
   };
 
+  const en = Boolean(selectedPlayer && (selectedPlayer.trim() === "דוד לאלו" || selectedPlayer.includes("לאלו")));
+
   return (
-    <div className="app-canvas flex min-h-screen items-center justify-center p-4 text-slate-900 dark:text-slate-100">
+    <div dir={en ? "ltr" : "rtl"} className="app-canvas flex min-h-screen items-center justify-center p-4 text-slate-900 dark:text-slate-100">
       <form
         onSubmit={handleSubmit}
         className="w-full max-w-md overflow-hidden rounded-3xl border border-white/80 bg-white/95 shadow-2xl backdrop-blur-xl dark:border-slate-800 dark:bg-[#0f172a]/95"
@@ -133,9 +135,15 @@ export default function GroupLoginScreen({
         </div>
         <div className="space-y-5 p-7 pt-5">
           <div className="text-center">
-            <h1 className="text-2xl font-black tracking-tight">{title}</h1>
-            <p className="mt-0.5 text-xs font-bold text-brand">{subtitle}</p>
-            <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{welcomeMessage}</p>
+            <h1 className="text-2xl font-black tracking-tight">{en ? "Biology HQ PRO" : title}</h1>
+            <p className="mt-0.5 text-xs font-bold text-brand">
+              {en ? "Nehora Yeshiva • 5-Unit Biology Bagrut" : subtitle}
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              {en
+                ? "Welcome, David! Select your profile and enter your personal PIN (30-min auto-lock for maximum security)."
+                : welcomeMessage}
+            </p>
           </div>
 
         <div className="space-y-2">

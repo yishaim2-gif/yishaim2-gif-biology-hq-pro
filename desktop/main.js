@@ -18,7 +18,7 @@ try {
   autoUpdater = null;
 }
 
-const APP_VERSION = "3.8.1";
+const APP_VERSION = "3.9.0";
 const ACCEPT_LANG_HE = "he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7";
 const SESSION_PARTITION = "persist:biohq";
 const CAMPUS_PARTITION = "persist:campusil";
@@ -491,37 +491,88 @@ function injectUpdateBannerIfNeeded() {
   mainWindow.webContents.executeJavaScript(script, true).catch(() => undefined);
 }
 
-function checkForUpdatesInBackground() {
-  setTimeout(async () => {
-    // 1) Truly automatic silent check & download via electron-updater when running installed Windows EXE
-    if (autoUpdater && app.isPackaged) {
-      try {
-        wireAutoUpdater();
-        await autoUpdater.checkForUpdates();
-        return;
-      } catch (err) {
-        logDesktop(`background autoUpdater failed, falling back to release check: ${String(err)}`);
-      }
-    }
-
-    // 2) Safe fallback banner if electron-updater is unavailable (uses net.fetch for Rimon compatibility)
+function injectUpdateDownloadedBanner(version) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const safeTag = String(version || "").replace(/[^0-9A-Za-z._-]/g, "");
+  const script = `(() => {
     try {
-      const fetchFn = net && typeof net.fetch === "function" ? net.fetch.bind(net) : fetch;
-      const res = await fetchFn(GITHUB_RELEASE_API, {
-        headers: { Accept: "application/vnd.github+json", "User-Agent": `biology-hq-desktop/${APP_VERSION}` },
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      const tag = String(json && json.tag_name ? json.tag_name : "").trim();
-      const htmlUrl = String(json && json.html_url ? json.html_url : "").trim();
-      if (tag && isNewerVersion(tag, APP_VERSION) && isSafeExternalUrl(htmlUrl)) {
-        pendingUpdateInfo = { version: tag.replace(/^v/i, ""), url: htmlUrl };
-        injectUpdateBannerIfNeeded();
-      }
-    } catch {
-      // silent background check — never disrupts startup or offline mode
+      const old = document.getElementById("biohq-update-banner");
+      if (old) old.remove();
+      const bar = document.createElement("div");
+      bar.id = "biohq-update-banner";
+      bar.dir = "rtl";
+      bar.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:10px;background:#0f172a;color:#fff;border:1.5px solid #10b981;border-radius:16px;padding:9px 14px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:700;box-shadow:0 14px 36px rgba(0,0,0,.42);";
+      const label = document.createElement("span");
+      label.textContent = "העדכון האוטומטי ירד בהצלחה" + (${JSON.stringify(safeTag)} ? " (v" + ${JSON.stringify(safeTag)} + ")" : "") + "!";
+      const installBtn = document.createElement("button");
+      installBtn.type = "button";
+      installBtn.textContent = "התקן והפעל מחדש עכשיו";
+      installBtn.style.cssText = "background:#10b981;color:#052e16;border:none;border-radius:10px;padding:6px 12px;font-size:12px;font-weight:900;cursor:pointer;";
+      installBtn.onclick = () => {
+        installBtn.disabled = true;
+        installBtn.textContent = "מתקין…";
+        if (window.bioDesktop && typeof window.bioDesktop.installUpdate === "function") {
+          void window.bioDesktop.installUpdate();
+        }
+      };
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.textContent = "✕";
+      closeBtn.setAttribute("aria-label", "סגור הודעת עדכון");
+      closeBtn.style.cssText = "background:transparent;border:none;color:#94a3b8;font-size:13px;cursor:pointer;padding:0 4px;";
+      closeBtn.onclick = () => bar.remove();
+      bar.appendChild(label);
+      bar.appendChild(installBtn);
+      bar.appendChild(closeBtn);
+      document.body.appendChild(bar);
+    } catch {}
+  })();`;
+  mainWindow.webContents.executeJavaScript(script, true).catch(() => undefined);
+}
+
+let periodicUpdateTimer = null;
+
+async function runSingleBackgroundUpdateCheck() {
+  // 1) Truly automatic silent check & download via electron-updater when running installed Windows EXE
+  if (autoUpdater && app.isPackaged) {
+    try {
+      wireAutoUpdater();
+      await autoUpdater.checkForUpdates();
+      return;
+    } catch (err) {
+      logDesktop(`background autoUpdater failed, falling back to release check: ${String(err)}`);
     }
-  }, 5000).unref?.();
+  }
+
+  // 2) Safe fallback banner if electron-updater is unavailable (uses net.fetch for Rimon compatibility)
+  try {
+    const fetchFn = net && typeof net.fetch === "function" ? net.fetch.bind(net) : fetch;
+    const res = await fetchFn(GITHUB_RELEASE_API, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": `biology-hq-desktop/${APP_VERSION}` },
+    });
+    if (!res.ok) return;
+    const json = await res.json();
+    const tag = String(json && json.tag_name ? json.tag_name : "").trim();
+    const htmlUrl = String(json && json.html_url ? json.html_url : "").trim();
+    if (tag && isNewerVersion(tag, APP_VERSION) && isSafeExternalUrl(htmlUrl)) {
+      pendingUpdateInfo = { version: tag.replace(/^v/i, ""), url: htmlUrl };
+      injectUpdateBannerIfNeeded();
+    }
+  } catch {
+    // silent background check — never disrupts startup or offline mode
+  }
+}
+
+function checkForUpdatesInBackground() {
+  setTimeout(() => {
+    void runSingleBackgroundUpdateCheck();
+  }, 2500).unref?.();
+  if (!periodicUpdateTimer) {
+    periodicUpdateTimer = setInterval(() => {
+      void runSingleBackgroundUpdateCheck();
+    }, 20 * 60 * 1000);
+    periodicUpdateTimer.unref?.();
+  }
 }
 
 function createSplashWindow() {
@@ -1398,6 +1449,7 @@ function wireAutoUpdater() {
       version: ver,
       messageHe: "העדכון מוכן! הפעל מחדש כדי להתקין.",
     });
+    injectUpdateDownloadedBanner(ver);
   });
   autoUpdater.on("error", (err) => {
     logDesktop(`autoUpdater error: ${err && err.message ? err.message : String(err)}`);

@@ -1,6 +1,5 @@
 import crypto from "crypto";
-import { loadStateRow, upsertStateRow } from "./supabase";
-import { readDbAsync, updateDbAsync } from "./db";
+import { isSupabaseConfigured, loadStateRow, loadStateRowWithStatus, upsertStateRow } from "./supabase";
 
 export type AiProviderId =
   | "gemini"
@@ -18,7 +17,13 @@ export interface AiProviderStats {
   updatedAt: string;
 }
 
-const STATS_KEY = "ai_provider_stats_v1";
+export interface AiTelemetryRow {
+  providerStats?: AiProviderStats;
+  dailyQuota?: Record<string, number>;
+  updatedAt: string;
+}
+
+export const AI_TELEMETRY_ROW_ID = "ai_telemetry_v1";
 const CACHE_ROW_ID = "ai_cache_v1";
 const MAX_CACHE_ENTRIES = 120;
 const CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
@@ -35,6 +40,10 @@ export interface ServerAiCacheEntry {
 type ServerAiCacheMap = Record<string, ServerAiCacheEntry>;
 
 const memoryCache = new Map<string, ServerAiCacheEntry>();
+let telemetryMemCache: AiTelemetryRow = {
+  dailyQuota: {},
+  updatedAt: new Date().toISOString(),
+};
 let statsCache: AiProviderStats = {
   counts: {
     gemini: 0,
@@ -47,6 +56,55 @@ let statsCache: AiProviderStats = {
   },
   updatedAt: new Date().toISOString(),
 };
+
+/** Load isolated AI telemetry row (never touches main or auth_pins_v1). */
+export async function readAiTelemetryAsync(): Promise<AiTelemetryRow> {
+  if (isSupabaseConfigured()) {
+    const res = await loadStateRowWithStatus<AiTelemetryRow>(AI_TELEMETRY_ROW_ID);
+    if (res.status === "ok" && res.data && typeof res.data === "object") {
+      telemetryMemCache = {
+        providerStats: res.data.providerStats,
+        dailyQuota: res.data.dailyQuota && typeof res.data.dailyQuota === "object" ? res.data.dailyQuota : {},
+        updatedAt: res.data.updatedAt || new Date().toISOString(),
+      };
+      return telemetryMemCache;
+    }
+  }
+  return telemetryMemCache;
+}
+
+/** Save isolated AI telemetry row (non-fatal if offline). */
+export async function writeAiTelemetryAsync(
+  mutator: (row: AiTelemetryRow) => void
+): Promise<AiTelemetryRow> {
+  const current = await readAiTelemetryAsync();
+  const next: AiTelemetryRow = {
+    providerStats: current.providerStats
+      ? {
+          counts: { ...current.providerStats.counts },
+          lastProvider: current.providerStats.lastProvider,
+          lastModel: current.providerStats.lastModel,
+          updatedAt: current.providerStats.updatedAt,
+        }
+      : undefined,
+    dailyQuota: { ...(current.dailyQuota || {}) },
+    updatedAt: new Date().toISOString(),
+  };
+  mutator(next);
+  // Keep only last 4 days of quota keys to keep the row tiny
+  const cutoffDate = new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10);
+  for (const key of Object.keys(next.dailyQuota || {})) {
+    const datePart = key.split(":")[1] || "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(datePart) && datePart < cutoffDate) {
+      delete next.dailyQuota![key];
+    }
+  }
+  telemetryMemCache = next;
+  if (isSupabaseConfigured()) {
+    await upsertStateRow(AI_TELEMETRY_ROW_ID, next, 1);
+  }
+  return next;
+}
 
 /**
  * Removes emails, Israeli ID numbers (9 digits with optional separators),
@@ -132,14 +190,8 @@ export async function recordProviderStat(providerOrEndpoint: string, modelUsed?:
   };
 
   try {
-    await updateDbAsync((db) => {
-      let existing: AiProviderStats | null = null;
-      try {
-        const raw = db.settings[STATS_KEY];
-        if (raw) existing = JSON.parse(raw) as AiProviderStats;
-      } catch {
-        existing = null;
-      }
+    await writeAiTelemetryAsync((row) => {
+      const existing = row.providerStats;
       const nextCounts = {
         gemini: existing?.counts?.gemini || 0,
         groq: existing?.counts?.groq || 0,
@@ -156,7 +208,7 @@ export async function recordProviderStat(providerOrEndpoint: string, modelUsed?:
         lastModel: modelUsed || existing?.lastModel,
         updatedAt: new Date().toISOString(),
       };
-      db.settings[STATS_KEY] = JSON.stringify(merged);
+      row.providerStats = merged;
       statsCache = merged;
     });
   } catch {
@@ -166,26 +218,23 @@ export async function recordProviderStat(providerOrEndpoint: string, modelUsed?:
 
 export async function getServerProviderStats(): Promise<AiProviderStats> {
   try {
-    const db = await readDbAsync();
-    const raw = db.settings[STATS_KEY];
-    if (raw) {
-      const parsed = JSON.parse(raw) as AiProviderStats;
-      if (parsed?.counts) {
-        statsCache = {
-          counts: {
-            gemini: Number(parsed.counts.gemini || 0),
-            groq: Number(parsed.counts.groq || 0),
-            openrouter: Number(parsed.counts.openrouter || 0),
-            cloudflare: Number(parsed.counts.cloudflare || 0),
-            sambanova: Number(parsed.counts.sambanova || 0),
-            puter: Number(parsed.counts.puter || 0),
-            cache: Number(parsed.counts.cache || 0),
-          },
-          lastProvider: parsed.lastProvider,
-          lastModel: parsed.lastModel,
-          updatedAt: parsed.updatedAt || new Date().toISOString(),
-        };
-      }
+    const row = await readAiTelemetryAsync();
+    const parsed = row.providerStats;
+    if (parsed?.counts) {
+      statsCache = {
+        counts: {
+          gemini: Number(parsed.counts.gemini || 0),
+          groq: Number(parsed.counts.groq || 0),
+          openrouter: Number(parsed.counts.openrouter || 0),
+          cloudflare: Number(parsed.counts.cloudflare || 0),
+          sambanova: Number(parsed.counts.sambanova || 0),
+          puter: Number(parsed.counts.puter || 0),
+          cache: Number(parsed.counts.cache || 0),
+        },
+        lastProvider: parsed.lastProvider,
+        lastModel: parsed.lastModel,
+        updatedAt: parsed.updatedAt || new Date().toISOString(),
+      };
     }
   } catch {
     // return memory cache

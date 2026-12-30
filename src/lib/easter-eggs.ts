@@ -1,5 +1,5 @@
 /**
- * Subtle, respectful biology & Yeshiva Easter eggs (v3.8.1).
+ * Subtle, respectful biology & Yeshiva Easter eggs (v3.9.0).
  * Never interrupts active Bagrut simulators or blocks studying.
  */
 
@@ -93,11 +93,11 @@ export function isDavidLalu(playerName: string): boolean {
 }
 
 const DAVID_LALU_WELCOME_LINES = [
-  "דוד, נכון גפילטע פיש זה טעים?",
-  "דוד, ברוך הבא! גפילטע פיש = חלבון איכותי, אבל לבגרות עדיף ללמוד את יחידה 2.",
-  "דוד, אם הצלחת בבוחן הזה — מגיע לך פרוסת חלה חמה עם סחוג.",
-  "דוד, זכור: גם כשאתה רעב בארוחת ערב, זה רק הומאוסטזיס שמאותת לך.",
-  "דוד, בדקנו במעבדה — רמת השליטה שלך באנזימים גבוהה מרמת הגזר בגפילטע פיש.",
+  "David, honestly — isn't gefilte fish amazing?",
+  "Welcome back, David! Gefilte fish = solid protein, though Unit 2 is better for the Bagrut.",
+  "David, ace this quiz and you've earned a warm slice of challah with schug!",
+  "David, remember: feeling hungry at dinner is just homeostasis sending a friendly signal.",
+  "Lab results are in, David — your enzyme mastery is higher than the carrot level in gefilte fish!",
 ];
 
 export function getWelcomeEasterEgg(playerName: string, now: Date = new Date()): string | null {
@@ -126,7 +126,7 @@ export function getWelcomeEasterEgg(playerName: string, now: Date = new Date()):
 
 export function getQuizPerfectMessage(playerName: string): string {
   if (isDavidLalu(playerName)) {
-    return "כבוד! אפילו הריבוזומים עמדו למחוא כפיים ללאלו — מגיעה לך פרוסת חלה חמה עם סחוג! 🏆";
+    return "Respect! Even the ribosomes stood up to applaud David — warm challah with schug earned! 🏆";
   }
   const pool = [
     "יישר כוח! האנזימים שלך עבדו בטמפרטורה האופטימלית 🏆",
@@ -137,14 +137,14 @@ export function getQuizPerfectMessage(playerName: string): string {
 
 export function getThirdWrongMessage(playerName: string): string {
   if (isDavidLalu(playerName)) {
-    return "לאלו, זה רק מוקש מילולי — אתה עדיין מחוץ לטווח הדנטורציה! גם דרווין הכופר לא פגע בול בניסיון הראשון.";
+    return "David, that's just a wording trap — you're still well outside the denaturation range! Even Darwin didn't nail it on try #1.";
   }
   return "אל דאגה, גם דרווין הכופר לא פגע בול בניסיון הראשון. בוא נסתכל על המוקש ביחד.";
 }
 
 export function getBreakDoneMessage(playerName: string): string {
   if (isDavidLalu(playerName)) {
-    return "הפסקה מאושרת מטעם מדור דוד לאלו — 3 דקות עברו, קיבלת +2 ATP לנשמה!";
+    return "Approved break from the David Lalu Desk — 3 minutes up, +2 ATP for the soul!";
   }
   return "3 דקות עברו! קיבלת +2 ATP לנשמה ✨";
 }

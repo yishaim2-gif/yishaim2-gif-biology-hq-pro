@@ -140,15 +140,22 @@ export default function TutorModule({
   const [mode, setMode] = useState<"full" | "socratic">("full");
   const [toolsOpen, setToolsOpen] = useState(false);
   const stageWelcomeHint = playerStage?.stageText
-    ? `\n📍 השלב השמור שלך כרגע הוא: ${playerStage.stageText}.`
+    ? player?.includes("לאלו")
+      ? `\n📍 Saved stage: ${playerStage.stageText}.`
+      : `\n📍 השלב השמור שלך כרגע הוא: ${playerStage.stageText}.`
     : "";
+  const isEn = Boolean(player && (player.trim() === "דוד לאלו" || player.includes("לאלו")));
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
       role: "assistant",
       text: compactBrowserMode
-        ? `מחובר חי לקמפוס IL (v3.8.1) 🟢\nברירת מחדל: תשובות **קצרות ולעניין** (עיקרון • כיוון לבגרות • מוקש). סמן טקסט בדף או שאל כאן למטה!`
-        : `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.8.1) — תשובות מבוססות סיכומים, קריאה חיה של קמפוס IL, מצב אופליין חכם (MiniSearch RAG) וכפתורי ״+ כרטיסיית FSRS״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים\n🛠️ עזרה פשוטה וידידותית`,
+        ? isEn
+          ? "Connected live to Campus IL (v3.9.0) 🟢\nI'll keep answers short & natural by default — highlight text on the page or ask below!"
+          : "מחובר חי לקמפוס IL (v3.9.0) 🟢\nברירת מחדל: תשובות קצרות, טבעיות ולעניין (בלי תבניות חופרות). סמן טקסט בדף או שאל כאן למטה!"
+        : isEn
+          ? `Hi ${player}! I'm the Biology HQ PRO (v3.9.0) AI Tutor — concise natural answers by default, live Campus IL reading, smart offline MiniSearch RAG, and 1-click '+ FSRS' cards.${stageWelcomeHint}\nChoose a mode above:\n🧬 Biology Tutor (043381, graphs & screenshots)\n🎯 Bagrut Strategist & Schedule\n🛠️ Simple Tech Help`
+          : `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.9.0) — תשובות קצרות וטבעיות מבוססות סיכומים, קריאה חיה של קמפוס IL, מצב אופליין חכם וכפתורי ״+ כרטיסיית FSRS״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים\n🛠️ עזרה פשוטה וידידותית`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -1397,13 +1404,21 @@ export default function TutorModule({
               }
             }}
             placeholder={
-              tutorMode === "biology"
-                ? compactBrowserMode
-                  ? "שאל כל דבר על העמוד..."
-                  : "שאל שאלה בביולוגיה או הדבק צילום מסך עם Ctrl+V..."
-                : tutorMode === "strategy"
-                  ? "שאל על חלוקת זמן, בחירת נושא העמקה או אסטרטגיית בגרות..."
-                  : "שאל כל שאלה טכנית פשוטה (התקנה, גיבוי, שגיאות, אפליקציה)..."
+              isEn
+                ? tutorMode === "biology"
+                  ? compactBrowserMode
+                    ? "Ask anything about this page..."
+                    : "Ask a biology question or paste a screenshot with Ctrl+V..."
+                  : tutorMode === "strategy"
+                    ? "Ask about study schedule, deepening track, or Bagrut strategy..."
+                    : "Ask any simple tech question (install, backup, errors, app)..."
+                : tutorMode === "biology"
+                  ? compactBrowserMode
+                    ? "שאל כל דבר על העמוד..."
+                    : "שאל שאלה בביולוגיה או הדבק צילום מסך עם Ctrl+V..."
+                  : tutorMode === "strategy"
+                    ? "שאל על חלוקת זמן, בחירת נושא העמקה או אסטרטגיית בגרות..."
+                    : "שאל כל שאלה טכנית פשוטה (התקנה, גיבוי, שגיאות, אפליקציה)..."
             }
             className={`max-h-36 w-full resize-none overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm leading-6 text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 ${
               compactBrowserMode ? "min-h-[56px]" : "min-h-[44px] flex-1"

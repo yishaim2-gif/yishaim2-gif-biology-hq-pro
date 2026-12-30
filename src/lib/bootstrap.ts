@@ -2,9 +2,16 @@ import { DbSchema, getCurriculumUnits, getPlayersList, readDb, readDbAsync } fro
 import { getOrderedCourses } from "@/lib/curriculum";
 import { syncContentFolders } from "@/lib/content";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import {
+  AuthSecurityStore,
+  buildHasPinMap,
+  clampSessionTimeout,
+  isValidPinHash,
+  readAuthStoreAsync,
+} from "@/lib/auth-store";
 import { BootstrapData } from "@/types/app";
 
-function buildBootstrap(db: DbSchema, playerInput?: string): BootstrapData {
+function buildBootstrap(db: DbSchema, playerInput?: string, authStore?: AuthSecurityStore): BootstrapData {
   const players = getPlayersList(db);
   const requested = (playerInput || players[0]).trim();
   const player = players.includes(requested) ? requested : players[0];
@@ -59,16 +66,23 @@ function buildBootstrap(db: DbSchema, playerInput?: string): BootstrapData {
   });
 
   const pinEnabled = db.settings.group_pin_enabled !== "false";
-  let parsedPins: Record<string, string> = {};
-  try {
-    parsedPins = JSON.parse(db.settings.user_pins || "{}") || {};
-  } catch {
-    parsedPins = {};
+  let hasPinByPlayer: Record<string, boolean> = {};
+  if (authStore) {
+    hasPinByPlayer = buildHasPinMap(players, authStore);
+  } else {
+    let parsedPins: Record<string, string> = {};
+    try {
+      parsedPins = JSON.parse(db.settings.user_pins || "{}") || {};
+    } catch {
+      parsedPins = {};
+    }
+    for (const p of players) {
+      hasPinByPlayer[p] = isValidPinHash(parsedPins[p]);
+    }
   }
-  const hasPinByPlayer: Record<string, boolean> = {};
-  for (const p of players) {
-    hasPinByPlayer[p] = Boolean(parsedPins[p] && /^[a-f0-9]{64}$/i.test(parsedPins[p]));
-  }
+  const sessionTimeoutMinutes = authStore
+    ? authStore.sessionTimeoutMinutes
+    : clampSessionTimeout(db.settings.session_timeout_minutes);
   const rawWeeklyGoal = Number(db.settings.weekly_goal_target || 0);
   const weeklyGoalTarget = rawWeeklyGoal > 0 ? Math.round(rawWeeklyGoal) : Math.max(20, players.length * 7);
 
@@ -117,6 +131,7 @@ function buildBootstrap(db: DbSchema, playerInput?: string): BootstrapData {
     aiConfigured: true,
     pinEnabled,
     hasPinByPlayer,
+    sessionTimeoutMinutes,
     weeklyGoalTarget,
     storageMode: isSupabaseConfigured() ? "supabase" : "local",
     siteConfig: db.siteConfig,
@@ -129,7 +144,7 @@ export function getBootstrapData(playerInput?: string): BootstrapData {
 }
 
 export async function getBootstrapDataAsync(playerInput?: string): Promise<BootstrapData> {
-  const db = await readDbAsync();
+  const [db, authStore] = await Promise.all([readDbAsync(), readAuthStoreAsync()]);
   syncContentFolders();
-  return buildBootstrap(db, playerInput || db.settings.default_player);
+  return buildBootstrap(db, playerInput || db.settings.default_player, authStore);
 }

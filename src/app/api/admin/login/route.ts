@@ -6,6 +6,12 @@ import { adminLoginSchema, formatZodError } from "@/lib/validation";
 
 export const runtime = "nodejs";
 
+function isHttpsRequest(req: NextRequest): boolean {
+  const proto = req.headers.get("x-forwarded-proto");
+  if (proto) return proto.split(",")[0].trim() === "https";
+  return req.url.startsWith("https://") || process.env.VERCEL === "1";
+}
+
 export async function POST(req: NextRequest) {
   try {
     const raw = await req.json();
@@ -47,9 +53,9 @@ export async function POST(req: NextRequest) {
       value: token,
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: isHttpsRequest(req),
       path: "/",
-      maxAge: 12 * 60 * 60,
+      maxAge: 30 * 60,
     });
     return res;
   } catch {
@@ -57,14 +63,14 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
   const res = NextResponse.json({ ok: true });
   res.cookies.set({
     name: ADMIN_COOKIE_NAME,
     value: "",
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttpsRequest(req),
     path: "/",
     maxAge: 0,
   });

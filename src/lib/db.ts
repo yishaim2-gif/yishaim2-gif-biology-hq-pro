@@ -18,7 +18,7 @@ import {
 } from "@/lib/curriculum";
 import { SEED_QUESTIONS } from "./seed-questions";
 import { SEED_FLASHCARDS } from "./seed-flashcards";
-import { isSupabaseConfigured, listStateRows, loadStateRow, upsertStateRow } from "./supabase";
+import { isSupabaseConfigured, listStateRows, loadStateRow, loadStateRowWithStatus, upsertStateRow } from "./supabase";
 import type {
   ChatMessage,
   DailyStudyLog,
@@ -166,7 +166,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   announcement: "",
   welcomeMessage: "ברוכים הבאים למרכז הלמידה העצמאי של מגמת הביולוגיה בישיבת נהורא! בחרו שם והמשיכו מאיפה שעצרתם.",
   accentColor: "teal",
-  version: "3.8.1",
+  version: "3.9.0",
   defaultAiEngine: "puter",
   aiSystemPrompt: "",
   customTechFaq: "",
@@ -416,8 +416,9 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
       rawSite.version !== "3.7.0" &&
       rawSite.version !== "3.7.5" &&
       rawSite.version !== "3.8.0" &&
-      rawSite.version !== "3.8.1");
-  const isVersionUpgrade = !rawSite || rawSite.version !== "3.8.1";
+      rawSite.version !== "3.8.1" &&
+      rawSite.version !== "3.9.0");
+  const isVersionUpgrade = !rawSite || rawSite.version !== "3.9.0";
 
   const siteConfig: SiteConfig = {
     title: typeof rawSite?.title === "string" && rawSite.title.trim() ? rawSite.title : DEFAULT_SITE_CONFIG.title,
@@ -431,7 +432,7 @@ function normalizeAndBackfill(parsed: Partial<DbSchema>): { db: DbSchema; mutate
         ? rawSite.welcomeMessage
         : DEFAULT_SITE_CONFIG.welcomeMessage,
     accentColor: rawSite?.accentColor || DEFAULT_SITE_CONFIG.accentColor,
-    version: "3.8.1",
+    version: "3.9.0",
     defaultAiEngine:
       rawSite?.defaultAiEngine === "groq" || rawSite?.defaultAiEngine === "gemini"
         ? rawSite.defaultAiEngine
@@ -799,8 +800,9 @@ function mergePlayerRows(main: Partial<DbSchema>, rows: PlayerStateRow[]): Parti
   return merged;
 }
 
-async function writeCloudDiff(db: DbSchema): Promise<void> {
-  if (!isSupabaseConfigured()) return;
+async function writeCloudDiff(db: DbSchema): Promise<boolean> {
+  if (!isSupabaseConfigured()) return true;
+  let allOk = true;
   // 1) personal rows first (so legacy data moved out of "main" is never lost)
   for (const name of collectPlayerNames(db)) {
     const id = playerRowId(name);
@@ -810,14 +812,25 @@ async function writeCloudDiff(db: DbSchema): Promise<void> {
     const isEmpty =
       PLAYER_ARRAY_KEYS.every((k) => (row[k] as unknown[]).length === 0) && !row.errorReasons && !row.currentStage;
     if (isEmpty && !lastCloudJson.has(id)) continue;
-    if (await upsertStateRow(id, row)) lastCloudJson.set(id, json);
+    if (await upsertStateRow(id, row, 2)) {
+      lastCloudJson.set(id, json);
+    } else {
+      allOk = false;
+      console.error(`[db] Failed to persist player row ${id} to Supabase`);
+    }
   }
   // 2) shared content row
   const main = buildMainPayload(db);
   const mainJson = JSON.stringify(main);
   if (lastCloudJson.get("main") !== mainJson) {
-    if (await upsertStateRow("main", main)) lastCloudJson.set("main", mainJson);
+    if (await upsertStateRow("main", main, 2)) {
+      lastCloudJson.set("main", mainJson);
+    } else {
+      allOk = false;
+      console.error("[db] Failed to persist main row to Supabase");
+    }
   }
+  return allOk;
 }
 
 function writeLocalDiskSafe(db: DbSchema) {
@@ -843,7 +856,10 @@ export async function writeDbAsync(db: DbSchema): Promise<void> {
   memoryDbCache = db;
   writeLocalDiskSafe(db);
   if (isSupabaseConfigured()) {
-    await writeCloudDiff(db);
+    const ok = await writeCloudDiff(db);
+    if (!ok) {
+      throw new Error("שמירה לאחסון החיצוני (Supabase) נכשלה — נסה שוב בעוד רגע.");
+    }
   }
 }
 
@@ -878,11 +894,12 @@ export function readDb(): DbSchema {
 /** Async cloud-first DB read: merges biohq_state "main" + every "player:<name>" row. */
 export async function readDbAsync(): Promise<DbSchema> {
   if (isSupabaseConfigured()) {
-    const [cloudMain, playerRows] = await Promise.all([
-      loadStateRow<Partial<DbSchema>>("main"),
+    const [mainRes, playerRows] = await Promise.all([
+      loadStateRowWithStatus<Partial<DbSchema>>("main"),
       listStateRows<PlayerStateRow>(PLAYER_ROW_PREFIX),
     ]);
-    if (cloudMain && typeof cloudMain === "object") {
+    if (mainRes.status === "ok" && mainRes.data && typeof mainRes.data === "object") {
+      const cloudMain = mainRes.data;
       const rows = playerRows
         .map((r) => ({ ...r.payload, playerName: r.payload?.playerName || r.id.slice(PLAYER_ROW_PREFIX.length) }))
         .filter((r) => r.playerName);
@@ -895,9 +912,16 @@ export async function readDbAsync(): Promise<DbSchema> {
       if (mutated) await writeCloudDiff(db);
       return db;
     }
-    const localOrSeed = readDb();
-    await writeCloudDiff(localOrSeed);
-    return localOrSeed;
+    if (mainRes.status === "not_found") {
+      // Truly uninitialized cloud DB — seed once
+      const localOrSeed = readDb();
+      await writeCloudDiff(localOrSeed);
+      return localOrSeed;
+    }
+    // Transient Supabase error: NEVER overwrite cloud with seed/stale local!
+    console.error("[db] readDbAsync: Supabase read failed; returning safe cache without overwriting cloud.");
+    if (memoryDbCache) return memoryDbCache;
+    return readDb();
   }
   return readDb();
 }
@@ -934,7 +958,12 @@ export async function updatePlayerStateAsync<T>(
   if (isSupabaseConfigured()) {
     const id = playerRowId(playerName);
     const row = extractPlayerRow(db, playerName);
-    if (await upsertStateRow(id, row)) lastCloudJson.set(id, JSON.stringify(row));
+    const ok = await upsertStateRow(id, row, 2);
+    if (ok) {
+      lastCloudJson.set(id, JSON.stringify(row));
+    } else {
+      throw new Error("שמירת התקדמות לאחסון החיצוני (Supabase) נכשלה.");
+    }
   }
   return result;
 }

@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin, setAdminPassword } from "@/lib/admin";
 import { appendAuditLog, getAuditLog } from "@/lib/audit-log";
-import { isPbkdf2Hash } from "@/lib/web-crypto";
+import {
+  buildHasPinMap,
+  clampSessionTimeout,
+  hashUserPinPbkdf2,
+  mutateAuthStoreAsync,
+  readAuthStoreAsync,
+} from "@/lib/auth-store";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import {
   DEFAULT_FEATURE_FLAGS,
   DEFAULT_SITE_CONFIG,
@@ -22,7 +29,7 @@ function unauthorized() {
 
 export async function GET(req: NextRequest) {
   if (!(await requireAdmin(req))) return unauthorized();
-  const db = await readDbAsync();
+  const [db, authStore] = await Promise.all([readDbAsync(), readAuthStoreAsync()]);
 
   if (req.nextUrl.searchParams.get("action") === "audit_log") {
     return NextResponse.json({ auditLog: getAuditLog(db) });
@@ -32,7 +39,18 @@ export async function GET(req: NextRequest) {
     await updateDbAsync((d) => {
       appendAuditLog(d, { action: "export_backup", summary: "ייצוא גיבוי JSON מלא מהענן" });
     }).catch(() => undefined);
-    return new NextResponse(JSON.stringify(db, null, 2), {
+    const fullExport = {
+      ...db,
+      settings: {
+        ...db.settings,
+        user_pins: JSON.stringify(authStore.userPins),
+        pin_lockouts: JSON.stringify(authStore.lockouts),
+        user_last_login: JSON.stringify(authStore.lastLoginAt),
+        session_timeout_minutes: String(authStore.sessionTimeoutMinutes),
+        session_epoch: String(authStore.sessionEpoch),
+      },
+    };
+    return new NextResponse(JSON.stringify(fullExport, null, 2), {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
@@ -42,17 +60,7 @@ export async function GET(req: NextRequest) {
   }
 
   const players = getPlayersList(db);
-  let pins: Record<string, string> = {};
-  try {
-    pins = JSON.parse(db.settings.user_pins || "{}") || {};
-  } catch {
-    pins = {};
-  }
-  const hasPinByPlayer: Record<string, boolean> = {};
-  for (const p of players) {
-    const val = pins[p];
-    hasPinByPlayer[p] = Boolean(val && (isPbkdf2Hash(val) || /^[a-f0-9]{64}$/i.test(val)));
-  }
+  const hasPinByPlayer = buildHasPinMap(players, authStore);
   const rawWeeklyGoal = Number(db.settings.weekly_goal_target || 0);
   const weeklyGoalTarget = rawWeeklyGoal > 0 ? Math.round(rawWeeklyGoal) : Math.max(20, players.length * 7);
 
@@ -60,6 +68,17 @@ export async function GET(req: NextRequest) {
     siteConfig: db.siteConfig,
     players,
     hasPinByPlayer,
+    pinLockouts: authStore.lockouts,
+    lastLoginAt: authStore.lastLoginAt,
+    sessionTimeoutMinutes: authStore.sessionTimeoutMinutes,
+    sessionEpoch: authStore.sessionEpoch,
+    storageStatus: isSupabaseConfigured() ? "supabase" : "local",
+    aiKeysConfigured: {
+      gemini: Boolean(db.settings.gemini_api_key?.trim() || process.env.GEMINI_API_KEY),
+      groq: Boolean(db.settings.groq_api_key?.trim() || process.env.GROQ_API_KEY),
+      openrouter: Boolean(db.settings.openrouter_api_key?.trim() || process.env.OPENROUTER_API_KEY),
+      sambanova: Boolean(db.settings.sambanova_api_key?.trim() || process.env.SAMBANOVA_API_KEY),
+    },
     weeklyGoalTarget,
     groupPin: db.settings.group_pin || "1234",
     pinEnabled: db.settings.group_pin_enabled !== "false",
@@ -94,7 +113,7 @@ export async function POST(req: NextRequest) {
           accentColor: ["teal", "indigo", "emerald", "sky", "rose"].includes(incoming.accentColor)
             ? incoming.accentColor
             : "teal",
-          version: typeof incoming.version === "string" && incoming.version.trim() ? incoming.version.trim().slice(0, 20) : "3.8.1",
+          version: typeof incoming.version === "string" && incoming.version.trim() ? incoming.version.trim().slice(0, 20) : "3.9.0",
           defaultAiEngine:
             incoming.defaultAiEngine === "groq" || incoming.defaultAiEngine === "gemini"
               ? incoming.defaultAiEngine
@@ -133,32 +152,72 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, weeklyGoalTarget: target });
     }
 
+    if (action === "set_user_pin") {
+      const targetPlayer = typeof body?.playerName === "string" ? body.playerName.trim() : "";
+      const newPin = typeof body?.pin === "string" ? body.pin.trim() : "";
+      if (!targetPlayer) return NextResponse.json({ error: "חסר שם משתמש." }, { status: 400 });
+      if (!/^\d{4,6}$/.test(newPin)) {
+        return NextResponse.json({ error: "הקוד האישי חייב להכיל 4 עד 6 ספרות בלבד." }, { status: 400 });
+      }
+      const newHash = await hashUserPinPbkdf2(targetPlayer, newPin);
+      const { store } = await mutateAuthStoreAsync((s) => {
+        s.userPins[targetPlayer] = newHash;
+        delete s.lockouts[targetPlayer];
+      });
+      await updateDbAsync((db) => {
+        appendAuditLog(db, {
+          action: "admin_set_user_pin",
+          target: targetPlayer,
+          summary: `קביעת/עדכון קוד PIN אישי ישיר עבור ${targetPlayer}`,
+        });
+      }).catch(() => undefined);
+      return NextResponse.json({ ok: true, playerName: targetPlayer, hasPin: true, lockouts: store.lockouts });
+    }
+
     if (action === "reset_user_pin") {
       const targetPlayer = typeof body?.playerName === "string" ? body.playerName.trim() : "";
       if (!targetPlayer) return NextResponse.json({ error: "חסר שם משתמש." }, { status: 400 });
+      const { store } = await mutateAuthStoreAsync((s) => {
+        delete s.userPins[targetPlayer];
+        delete s.lockouts[targetPlayer];
+      });
       await updateDbAsync((db) => {
-        let pins: Record<string, string> = {};
-        try {
-          pins = JSON.parse(db.settings.user_pins || "{}") || {};
-        } catch {
-          pins = {};
-        }
-        delete pins[targetPlayer];
-        db.settings.user_pins = JSON.stringify(pins);
-        try {
-          const locks = JSON.parse(db.settings.pin_lockouts || "{}") || {};
-          delete locks[targetPlayer];
-          db.settings.pin_lockouts = JSON.stringify(locks);
-        } catch {
-          // ignore
-        }
         appendAuditLog(db, {
           action: "reset_user_pin",
           target: targetPlayer,
           summary: `איפוס קוד PIN ונעילת ניחושים עבור ${targetPlayer}`,
         });
+      }).catch(() => undefined);
+      return NextResponse.json({ ok: true, playerName: targetPlayer, lockouts: store.lockouts });
+    }
+
+    if (action === "unlock_user_pin") {
+      const targetPlayer = typeof body?.playerName === "string" ? body.playerName.trim() : "";
+      if (!targetPlayer) return NextResponse.json({ error: "חסר שם משתמש." }, { status: 400 });
+      const { store } = await mutateAuthStoreAsync((s) => {
+        delete s.lockouts[targetPlayer];
       });
-      return NextResponse.json({ ok: true, playerName: targetPlayer });
+      await updateDbAsync((db) => {
+        appendAuditLog(db, {
+          action: "unlock_user_pin",
+          target: targetPlayer,
+          summary: `שחרור נעילת ניסיונות שגויים עבור ${targetPlayer}`,
+        });
+      }).catch(() => undefined);
+      return NextResponse.json({ ok: true, playerName: targetPlayer, lockouts: store.lockouts });
+    }
+
+    if (action === "revoke_all_sessions") {
+      const { store } = await mutateAuthStoreAsync((s) => {
+        s.sessionEpoch = Math.max(1, Number(s.sessionEpoch || 1)) + 1;
+      });
+      await updateDbAsync((db) => {
+        appendAuditLog(db, {
+          action: "revoke_all_sessions",
+          summary: `ניתוק כפוי של כל המכשירים הפעילים (דור ${store.sessionEpoch})`,
+        });
+      }).catch(() => undefined);
+      return NextResponse.json({ ok: true, sessionEpoch: store.sessionEpoch });
     }
 
     if (action === "update_players") {
@@ -169,25 +228,30 @@ export async function POST(req: NextRequest) {
       const unique = Array.from(new Set<string>(list));
       await updateDbAsync((db) => {
         db.settings.players = JSON.stringify(unique);
-        // Clean up PIN entries for removed members
-        try {
-          const pins = JSON.parse(db.settings.user_pins || "{}") || {};
-          for (const k of Object.keys(pins)) {
-            if (!unique.includes(k)) delete pins[k];
-          }
-          db.settings.user_pins = JSON.stringify(pins);
-        } catch {
-          // ignore
-        }
         appendAuditLog(db, {
           action: "update_players",
           summary: `עדכון רשימת חברי הקבוצה (${unique.length} פעילים)`,
         });
       });
+      await mutateAuthStoreAsync((s) => {
+        for (const k of Object.keys(s.userPins)) {
+          if (!unique.includes(k)) delete s.userPins[k];
+        }
+        for (const k of Object.keys(s.lockouts)) {
+          if (!unique.includes(k)) delete s.lockouts[k];
+        }
+      });
       return NextResponse.json({ ok: true, players: unique });
     }
 
     if (action === "update_security") {
+      const timeoutProvided = body?.sessionTimeoutMinutes !== undefined;
+      const nextTimeout = timeoutProvided ? clampSessionTimeout(body.sessionTimeoutMinutes) : undefined;
+      if (nextTimeout !== undefined) {
+        await mutateAuthStoreAsync((s) => {
+          s.sessionTimeoutMinutes = nextTimeout;
+        });
+      }
       await updateDbAsync((db) => {
         if (typeof body?.pinEnabled === "boolean") {
           db.settings.group_pin_enabled = body.pinEnabled ? "true" : "false";
@@ -195,7 +259,15 @@ export async function POST(req: NextRequest) {
         if (typeof body?.groupPin === "string" && body.groupPin.trim().length >= 4) {
           db.settings.group_pin = body.groupPin.trim().slice(0, 12);
         }
-        appendAuditLog(db, { action: "update_security", summary: "עדכון הגדרות אבטחה / סיסמת כניסה" });
+        if (nextTimeout !== undefined) {
+          db.settings.session_timeout_minutes = String(nextTimeout);
+        }
+        appendAuditLog(db, {
+          action: "update_security",
+          summary: nextTimeout
+            ? `עדכון הגדרות אבטחה (ניתוק אוטומטי: ${nextTimeout} דק׳)`
+            : "עדכון הגדרות אבטחה / סיסמת כניסה",
+        });
       });
       if (typeof body?.newAdminPassword === "string" && body.newAdminPassword.trim().length >= 6) {
         await setAdminPassword(body.newAdminPassword.trim());
@@ -203,7 +275,7 @@ export async function POST(req: NextRequest) {
           appendAuditLog(db, { action: "change_admin_password", summary: "שינוי סיסמת פאנל המנהל (PBKDF2)" });
         });
       }
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, sessionTimeoutMinutes: nextTimeout });
     }
 
     if (action === "update_schedule") {
@@ -245,6 +317,8 @@ export async function POST(req: NextRequest) {
       await updateDbAsync((db) => {
         if (typeof body?.geminiApiKey === "string") db.settings.gemini_api_key = body.geminiApiKey.trim();
         if (typeof body?.groqApiKey === "string") db.settings.groq_api_key = body.groqApiKey.trim();
+        if (typeof body?.openrouterApiKey === "string") db.settings.openrouter_api_key = body.openrouterApiKey.trim();
+        if (typeof body?.sambanovaApiKey === "string") db.settings.sambanova_api_key = body.sambanovaApiKey.trim();
         appendAuditLog(db, { action: "update_ai_keys", summary: "עדכון מפתחות AI משותפים במגמה (מוסתרים)" });
       });
       return NextResponse.json({ ok: true });
@@ -280,6 +354,19 @@ export async function POST(req: NextRequest) {
         summary: `שחזור גיבוי מלא (${incoming.questions.length} שאלות)`,
       });
       await writeDbAsync(merged);
+      // Restore PINs into isolated auth_pins_v1 if present in backup
+      if (incoming.settings?.user_pins) {
+        try {
+          const parsedPins = JSON.parse(incoming.settings.user_pins) as Record<string, string>;
+          if (parsedPins && typeof parsedPins === "object") {
+            await mutateAuthStoreAsync((s) => {
+              s.userPins = { ...s.userPins, ...parsedPins };
+            });
+          }
+        } catch {
+          // ignore invalid legacy pins JSON
+        }
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -291,7 +378,9 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ error: `פעולה לא מוכרת: ${action}` }, { status: 400 });
-  } catch {
-    return NextResponse.json({ error: "שגיאה בעדכון הגדרות מנהל." }, { status: 400 });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "שגיאה בעדכון הגדרות מנהל.";
+    const isCloudFail = msg.includes("Supabase") || msg.includes("אחסון החיצוני");
+    return NextResponse.json({ error: msg }, { status: isCloudFail ? 503 : 400 });
   }
 }

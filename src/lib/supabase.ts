@@ -87,39 +87,64 @@ export async function uploadToSupabaseStorage(
   }
 }
 
-/** Upsert a single row of the shared `biohq_state` table (id = "main" | "player:<name>" | "snapshots"). */
-export async function upsertStateRow(id: string, payload: unknown): Promise<boolean> {
+/** Upsert a single row of the shared `biohq_state` table with retry so writes never silently drop. */
+export async function upsertStateRow(id: string, payload: unknown, retries = 2): Promise<boolean> {
   const client = getSupabaseServer();
   if (!client) return false;
-  try {
-    const { error } = await client.from("biohq_state").upsert({
-      id,
-      payload,
-      updated_at: new Date().toISOString(),
-    });
-    if (error) {
-      logSupabaseError(`upsert biohq_state[${id}]`, error);
-      return false;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const { error } = await client.from("biohq_state").upsert({
+        id,
+        payload,
+        updated_at: new Date().toISOString(),
+      });
+      if (!error) return true;
+      logSupabaseError(`upsert biohq_state[${id}] (attempt ${attempt + 1})`, error);
+    } catch (err) {
+      logSupabaseError(`upsert biohq_state[${id}] (exception attempt ${attempt + 1})`, err);
     }
-    return true;
-  } catch (err) {
-    logSupabaseError(`upsert biohq_state[${id}] (exception)`, err);
-    return false;
+    if (attempt < retries) {
+      await new Promise((r) => setTimeout(r, 180 * (attempt + 1)));
+    }
   }
+  return false;
+}
+
+export async function loadStateRowWithStatus<T>(
+  id: string
+): Promise<{ status: "ok"; data: T } | { status: "not_found" } | { status: "error" }> {
+  const client = getSupabaseServer();
+  if (!client) return { status: "error" };
+  for (let attempt = 0; attempt <= 1; attempt++) {
+    try {
+      const { data, error } = await client.from("biohq_state").select("payload").eq("id", id).maybeSingle();
+      if (error) {
+        logSupabaseError(`select biohq_state[${id}] (attempt ${attempt + 1})`, error);
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 150));
+          continue;
+        }
+        return { status: "error" };
+      }
+      if (!data || data.payload === null || data.payload === undefined) {
+        return { status: "not_found" };
+      }
+      return { status: "ok", data: data.payload as T };
+    } catch (err) {
+      logSupabaseError(`select biohq_state[${id}] (exception attempt ${attempt + 1})`, err);
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 150));
+        continue;
+      }
+      return { status: "error" };
+    }
+  }
+  return { status: "error" };
 }
 
 export async function loadStateRow<T>(id: string): Promise<T | null> {
-  const client = getSupabaseServer();
-  if (!client) return null;
-  try {
-    const { data, error } = await client.from("biohq_state").select("payload").eq("id", id).maybeSingle();
-    if (error) logSupabaseError(`select biohq_state[${id}]`, error);
-    if (error || !data?.payload) return null;
-    return data.payload as T;
-  } catch (err) {
-    logSupabaseError(`select biohq_state[${id}] (exception)`, err);
-    return null;
-  }
+  const res = await loadStateRowWithStatus<T>(id);
+  return res.status === "ok" ? res.data : null;
 }
 
 /** Load all rows whose id starts with the given prefix (e.g. "player:"). */

@@ -32,6 +32,7 @@ import {
   setSharedAiCache,
 } from "@/lib/ai-router-meta";
 import { checkDailyAiQuota, estimateTokens, recordAiTokenUsage } from "@/lib/ai-quota";
+import { isDavidLalu } from "@/lib/easter-eggs";
 import { aiEnvelopeSchema, formatZodError, neutralizePromptInjection } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -428,14 +429,30 @@ ${effectiveStageText ? `• השלב האישי השמור שבו התלמיד �
 • מנוע AI מוגדר: ${dbNow.siteConfig.defaultAiEngine} (גרסה ${dbNow.siteConfig.version})
 ${recentLogs ? `• תיעוד לימוד אחרון: ${recentLogs}` : ""}`;
 
+      const englishModeHint = isDavidLalu(activePlayer)
+        ? `\n\n[LANGUAGE PREFERENCE]\nThe active student is David Lalu. Always reply in clear, natural **English** (with LTR formatting). Keep Israeli Bagrut 043381 terminology accurate (you may include key Hebrew terms in parentheses only when helpful for the exam).`
+        : "";
+
       const modeInstruction =
         tutorMode !== "biology"
-          ? ""
+          ? englishModeHint
           : mode === "socratic" || answerStyle === "hint"
-            ? `\n\nמצב פעולה: רמז קצר בלבד (סוקרטי).\nחל איסור מוחלט לגלות את התשובה הסופית!\nתן עד 2 משפטים קצרים: (1) באיזה עיקרון ביולוגי להתמקד, (2) שאלה מנחה אחת שמובילה לתשובה.`
+            ? `${englishModeHint}\n\n${
+                isDavidLalu(activePlayer)
+                  ? "Mode: Short Socratic hint only. Do NOT reveal the final answer! Give 1–2 brief guiding sentences."
+                  : "מצב פעולה: רמז קצר בלבד (סוקרטי).\nחל איסור מוחלט לגלות את התשובה הסופית!\nתן 1–2 משפטים מנחים קצרים בלבד."
+              }`
             : answerStyle === "concise" && !quickAction
-              ? `\n\nמצב פעולה: "קצר ולעניין" (ברירת מחדל — מקסימום 3 נקודות קצרות וחדות, ללא חפירות!):\n- **עיקרון:** התשובה או המושג המרכזי במשפט אחד חד.\n- **כיוון לבגרות:** ההסבר הביולוגי המדויק לפי מחוון 043381 (גורם → מנגנון → תוצאה) במשפט אחד.\n- **מוקש:** הטעות הנפוצה ביותר שצריך להיזהר ממנה בשאלה הזו (משפט קצר אחד).`
-              : `\n\nמצב פעולה: פתרון מלא ומורחב לבגרות.\n1. הצג תחילה את התשובה הנכונה בצורה ברורה.\n2. הסבר בקצרה ובדיוק מדוע היא נכונה תוך שימוש במונחי מחוון בגרות.\n3. אם זו שאלת רב-ברירה, הסבר במשפט אחד מדוע כל אחד מהמסיחים האחרים שגוי.`;
+              ? `${englishModeHint}\n\n${
+                  isDavidLalu(activePlayer)
+                    ? "Mode: Short & natural (default). Answer directly in 1–3 crisp, natural sentences. Do NOT use rigid bullet templates or headings like 'Principle / Direction / Trap' unless the student explicitly asks for a list or deeper breakdown."
+                    : "מצב פעולה: קצר, טבעי ולעניין (ברירת מחדל).\nענה ישירות ב-1 עד 3 משפטים קצרים וברורים (פסקה אחת קצרה או ניסוח טבעי). אל תשתמש בתבנית של 3 נקודות קבועות (לא כותרות 'עיקרון / כיוון לבגרות / מוקש' אלא אם המשתמש ביקש במפורש הרחבה, רשימה או טבלה)."
+                }`
+              : `${englishModeHint}\n\n${
+                  isDavidLalu(activePlayer)
+                    ? "Mode: Full detailed Bagrut explanation. State the correct answer clearly first, explain the biological cause -> mechanism -> result accurately, and briefly address distractors for multiple-choice questions."
+                    : "מצב פעולה: פתרון מלא ומורחב לבגרות.\n1. הצג תחילה את התשובה הנכונה בצורה ברורה.\n2. הסבר בקצרה ובדיוק מדוע היא נכונה תוך שימוש במונחי מחוון בגרות.\n3. אם זו שאלת רב-ברירה, הסבר במשפט אחד מדוע כל אחד מהמסיחים האחרים שגוי."
+                }`;
 
       let quickInstruction = "";
       if (quickAction === "graph") {

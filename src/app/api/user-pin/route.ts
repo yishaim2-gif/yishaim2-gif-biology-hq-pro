@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSigningSecret } from "@/lib/admin";
-import { getPlayersList, readDbAsync, updateDbAsync } from "@/lib/db";
+import {
+  buildHasPinMap,
+  DEFAULT_SESSION_TIMEOUT_MINUTES,
+  mutateAuthStoreAsync,
+  readAuthStoreAsync,
+} from "@/lib/auth-store";
+import { getPlayersList, readDbAsync } from "@/lib/db";
 import { formatZodError, pinSetSchema, pinVerifySchema } from "@/lib/validation";
 import {
   constantTimeEqualBytes,
@@ -8,6 +14,7 @@ import {
   isPbkdf2Hash,
   sha256Hex,
   signHmacSha256,
+  verifyHmacSha256,
   verifyPbkdf2,
 } from "@/lib/web-crypto";
 
@@ -15,29 +22,19 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PLAYER_COOKIE_NAME = "biohq_player_session";
-const PLAYER_SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const MAX_PIN_ATTEMPTS = 5;
 const PIN_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
-
-interface PinLockEntry {
-  attempts: number;
-  lockedUntil: number;
-}
-
-function parseJsonMap<T>(raw: string | undefined): Record<string, T> {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? (parsed as Record<string, T>) : {};
-  } catch {
-    return {};
-  }
-}
 
 function hexToBytesSimple(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return out;
+}
+
+function isHttpsRequest(req: NextRequest): boolean {
+  const proto = req.headers.get("x-forwarded-proto");
+  if (proto) return proto.split(",")[0].trim() === "https";
+  return req.url.startsWith("https://") || process.env.VERCEL === "1";
 }
 
 async function verifyLegacyOrPbkdf2Pin(
@@ -61,31 +58,74 @@ async function hashPinPbkdf2(playerName: string, pin: string): Promise<string> {
   return hashWithPbkdf2(`biohq-pin:${playerName}:${pin}`);
 }
 
-async function attachPlayerSessionCookie(res: NextResponse, playerName: string): Promise<void> {
-  const exp = String(Date.now() + PLAYER_SESSION_TTL_MS);
-  const payload = `${encodeURIComponent(playerName)}.${exp}`;
-  const sig = await signHmacSha256(await getSigningSecret(), `player:${payload}`);
+async function attachPlayerSessionCookie(
+  req: NextRequest,
+  res: NextResponse,
+  playerName: string,
+  timeoutMinutes: number,
+  epoch: number
+): Promise<void> {
+  const ttlMin = Math.max(5, Math.min(240, Math.round(timeoutMinutes || DEFAULT_SESSION_TIMEOUT_MINUTES)));
+  const exp = String(Date.now() + ttlMin * 60_000);
+  const payload = `${encodeURIComponent(playerName)}.${exp}.${epoch}`;
+  const sig = await signHmacSha256(await getSigningSecret(), `player-v2:${payload}`);
   res.cookies.set({
     name: PLAYER_COOKIE_NAME,
     value: `${payload}.${sig}`,
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttpsRequest(req),
     path: "/",
-    maxAge: 14 * 24 * 60 * 60,
+    maxAge: ttlMin * 60,
   });
 }
 
-export async function GET() {
+async function verifyPlayerSessionCookie(
+  req: NextRequest,
+  expectedEpoch: number
+): Promise<{ authenticated: boolean; playerName?: string; remainingMs?: number }> {
+  const raw = req.cookies.get(PLAYER_COOKIE_NAME)?.value;
+  if (!raw) return { authenticated: false };
+  const parts = raw.split(".");
+  if (parts.length !== 4) return { authenticated: false };
+  const [encodedName, expStr, epochStr, sigHex] = parts;
+  const exp = Number(expStr);
+  const epoch = Number(epochStr);
+  if (!Number.isFinite(exp) || !Number.isFinite(epoch)) return { authenticated: false };
+  if (exp <= Date.now()) return { authenticated: false };
+  if (epoch !== expectedEpoch) return { authenticated: false };
+  const payload = `${encodedName}.${expStr}.${epochStr}`;
+  const ok = await verifyHmacSha256(await getSigningSecret(), `player-v2:${payload}`, sigHex);
+  if (!ok) return { authenticated: false };
+  try {
+    const playerName = decodeURIComponent(encodedName);
+    return { authenticated: true, playerName, remainingMs: exp - Date.now() };
+  } catch {
+    return { authenticated: false };
+  }
+}
+
+export async function GET(req: NextRequest) {
+  const action = req.nextUrl.searchParams.get("action") || "";
+  const authStore = await readAuthStoreAsync();
+
+  if (action === "session") {
+    const session = await verifyPlayerSessionCookie(req, authStore.sessionEpoch);
+    return NextResponse.json({
+      authenticated: session.authenticated,
+      playerName: session.playerName || null,
+      remainingMs: session.remainingMs || 0,
+      timeoutMinutes: authStore.sessionTimeoutMinutes,
+      sessionEpoch: authStore.sessionEpoch,
+    });
+  }
+
   const db = await readDbAsync();
   const players = getPlayersList(db);
-  const pins = parseJsonMap<string>(db.settings.user_pins);
-  const hasPinByPlayer: Record<string, boolean> = {};
-  for (const p of players) {
-    const val = pins[p];
-    hasPinByPlayer[p] = Boolean(val && (isPbkdf2Hash(val) || /^[a-f0-9]{64}$/i.test(val)));
-  }
-  return NextResponse.json({ hasPinByPlayer });
+  return NextResponse.json({
+    hasPinByPlayer: buildHasPinMap(players, authStore),
+    timeoutMinutes: authStore.sessionTimeoutMinutes,
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -93,7 +133,28 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = String(body?.action || "");
 
-    const dbRead = await readDbAsync();
+    if (action === "touch_session") {
+      const authStore = await readAuthStoreAsync();
+      const session = await verifyPlayerSessionCookie(req, authStore.sessionEpoch);
+      if (!session.authenticated || !session.playerName) {
+        return NextResponse.json({ ok: false, expired: true }, { status: 401 });
+      }
+      const res = NextResponse.json({
+        ok: true,
+        playerName: session.playerName,
+        timeoutMinutes: authStore.sessionTimeoutMinutes,
+      });
+      await attachPlayerSessionCookie(
+        req,
+        res,
+        session.playerName,
+        authStore.sessionTimeoutMinutes,
+        authStore.sessionEpoch
+      );
+      return res;
+    }
+
+    const [dbRead, authStore] = await Promise.all([readDbAsync(), readAuthStoreAsync()]);
     const players = getPlayersList(dbRead);
 
     if (action === "verify_pin") {
@@ -106,8 +167,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "התלמיד/ה אינו מופיע ברשימת הקבוצה." }, { status: 400 });
       }
 
-      const locks = parseJsonMap<PinLockEntry>(dbRead.settings.pin_lockouts);
-      const lock = locks[playerName];
+      const lock = authStore.lockouts[playerName];
       if (lock && lock.lockedUntil > Date.now()) {
         const mins = Math.ceil((lock.lockedUntil - Date.now()) / 60_000);
         return NextResponse.json(
@@ -119,8 +179,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const pins = parseJsonMap<string>(dbRead.settings.user_pins);
-      const expected = pins[playerName];
+      const expected = authStore.userPins[playerName];
       if (!expected) {
         return NextResponse.json({ ok: true, needsPinSetup: true });
       }
@@ -133,14 +192,12 @@ export async function POST(req: NextRequest) {
         const prevAttempts = lock && lock.lockedUntil <= Date.now() ? 0 : lock?.attempts || 0;
         const nextAttempts = prevAttempts + 1;
         const lockedUntil = nextAttempts >= MAX_PIN_ATTEMPTS ? Date.now() + PIN_LOCKOUT_MS : 0;
-        await updateDbAsync((db) => {
-          const curLocks = parseJsonMap<PinLockEntry>(db.settings.pin_lockouts);
-          curLocks[playerName] = {
+        await mutateAuthStoreAsync((store) => {
+          store.lockouts[playerName] = {
             attempts: lockedUntil ? 0 : nextAttempts,
             lockedUntil,
           };
-          db.settings.pin_lockouts = JSON.stringify(curLocks);
-        });
+        }).catch(() => undefined);
         if (lockedUntil) {
           return NextResponse.json(
             {
@@ -159,23 +216,26 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Reset lockout & seamlessly upgrade legacy SHA-256 hash to PBKDF2
+      // Reset lockout, record last login, and seamlessly upgrade legacy SHA-256 hash to PBKDF2
       const upgradedHash = check.needsUpgrade ? await hashPinPbkdf2(playerName, pin) : "";
-      await updateDbAsync((db) => {
-        const curLocks = parseJsonMap<PinLockEntry>(db.settings.pin_lockouts);
-        if (curLocks[playerName]) {
-          delete curLocks[playerName];
-          db.settings.pin_lockouts = JSON.stringify(curLocks);
-        }
-        if (upgradedHash) {
-          const curPins = parseJsonMap<string>(db.settings.user_pins);
-          curPins[playerName] = upgradedHash;
-          db.settings.user_pins = JSON.stringify(curPins);
-        }
+      const { store: nextStore } = await mutateAuthStoreAsync((store) => {
+        delete store.lockouts[playerName];
+        if (upgradedHash) store.userPins[playerName] = upgradedHash;
+        store.lastLoginAt[playerName] = new Date().toISOString();
       });
 
-      const res = NextResponse.json({ ok: true, needsPinSetup: false });
-      await attachPlayerSessionCookie(res, playerName);
+      const res = NextResponse.json({
+        ok: true,
+        needsPinSetup: false,
+        timeoutMinutes: nextStore.sessionTimeoutMinutes,
+      });
+      await attachPlayerSessionCookie(
+        req,
+        res,
+        playerName,
+        nextStore.sessionTimeoutMinutes,
+        nextStore.sessionEpoch
+      );
       return res;
     }
 
@@ -192,48 +252,58 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "התלמיד/ה אינו מופיע ברשימת הקבוצה." }, { status: 400 });
       }
 
-      const existing = parseJsonMap<string>(dbRead.settings.user_pins)[playerName];
+      const existing = authStore.userPins[playerName];
       if (existing) {
         const check = currentPin
           ? await verifyLegacyOrPbkdf2Pin(playerName, currentPin, existing)
           : { ok: false, needsUpgrade: false };
         if (!check.ok) {
           return NextResponse.json(
-            { ok: false, error: "כדי לשנות קוד קיים יש להזין את הקוד הנוכחי (או לבקש מהמנהל לאפס)." },
+            { ok: false, error: "כדי לשנות קוד קיים יש להזין את הקוד הנוכחי (או לבקש מהמנהל לעדכן)." },
             { status: 401 }
           );
         }
       }
 
       const newHash = await hashPinPbkdf2(playerName, pin);
-      await updateDbAsync((db) => {
-        const pins = parseJsonMap<string>(db.settings.user_pins);
-        pins[playerName] = newHash;
-        db.settings.user_pins = JSON.stringify(pins);
-        const curLocks = parseJsonMap<PinLockEntry>(db.settings.pin_lockouts);
-        delete curLocks[playerName];
-        db.settings.pin_lockouts = JSON.stringify(curLocks);
+      const { store: nextStore, persistedCloud } = await mutateAuthStoreAsync((store) => {
+        store.userPins[playerName] = newHash;
+        delete store.lockouts[playerName];
+        store.lastLoginAt[playerName] = new Date().toISOString();
       });
 
-      const res = NextResponse.json({ ok: true, hasPin: true });
-      await attachPlayerSessionCookie(res, playerName);
+      const res = NextResponse.json({
+        ok: true,
+        hasPin: true,
+        persistedCloud,
+        timeoutMinutes: nextStore.sessionTimeoutMinutes,
+      });
+      await attachPlayerSessionCookie(
+        req,
+        res,
+        playerName,
+        nextStore.sessionTimeoutMinutes,
+        nextStore.sessionEpoch
+      );
       return res;
     }
 
     return NextResponse.json({ error: "פעולה לא נתמכת." }, { status: 400 });
-  } catch {
-    return NextResponse.json({ error: "שגיאה באימות או שמירת הקוד האישי." }, { status: 500 });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "שגיאה באימות או שמירת הקוד האישי.";
+    const isCloudFail = msg.includes("Supabase") || msg.includes("אחסון החיצוני");
+    return NextResponse.json({ error: msg }, { status: isCloudFail ? 503 : 500 });
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
   const res = NextResponse.json({ ok: true });
   res.cookies.set({
     name: PLAYER_COOKIE_NAME,
     value: "",
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttpsRequest(req),
     path: "/",
     maxAge: 0,
   });

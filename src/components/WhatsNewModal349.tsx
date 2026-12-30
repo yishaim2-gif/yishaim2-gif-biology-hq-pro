@@ -9,26 +9,26 @@ interface WhatsNewModal349Props {
   onOpenGuide?: () => void;
 }
 
-const HIGHLIGHTS_380 = [
+const HIGHLIGHTS_390 = [
   {
-    title: "דפדפן קמפוס IL + AI במהדורת הדגל (מסך מלא אמיתי F11 + רימון)",
-    desc: "מסך מלא נקי שמסתיר את הסיידבר והסרגל, גלולת AI זעירה (Alt+A) שנפתחת לפאנל צר 340px ונסגרת ב-Esc. סריקת iframe פנימי + תמליל סרטונים בחינם (חוסך 80% קרדיטים), ״סמן ושאל״, ״גזור רק את הגרף״, ״בחן אותי על הסרטון״, חלונית AI צפה (PiP) בווב, ותאימות מלאה לאינטרנט רימון.",
+    title: "שדרוג אבטחה ופרטיות מקסימלי (נעילה אוטומטית כל 30 דקות)",
+    desc: "גם באותו מכשיר: אם יצאת או לא היית פעיל מעל 30 דקות, תתבקש להזין שוב את הסיסמה האישית שלך. עוגיות HttpOnly חתומות + הצפנת PBKDF2 + אפשרות לניתוק כפוי של כל המכשירים מפאנל המנהל.",
   },
   {
-    title: "ברירת מחדל ״קצר ולעניין״ + נתב Failover AI חינמי חכם",
-    desc: "תשובות חדות ב-3 נקודות (עיקרון, כיוון לבגרות, מוקש) עם כפתורי ״הרחב״, ״רמז״ ו-״+ כרטיסיית FSRS״. מעבר אוטומטי בעומס בין Gemini, Gemma 4, Groq, OpenRouter, Cloudflare, SambaNova ו-Puter.js + מטמון SHA-256 משותף לחברים (ללא שליחת מייל או ת״ז).",
+    title: "אחסון חיצוני (Supabase) מבודד ו-100% אמין + תיקון שמירת סיסמאות",
+    desc: "תוקן הבאג שבו סיסמאות PBKDF2 של חברים לא זוהו כפעילות! כל סיסמאות המשתמשים נשמרות עכשיו בשורה נפרדת ומבודדת (auth_pins_v1) כך ששום כתיבה אחרת לא יכולה לדרוס אותן, עם ניסיונות חוזרים ובדיקת בריאות חיה למנהל.",
   },
   {
-    title: "מצב אופליין מלא (ישיבה ואוטובוס)",
-    desc: "מקטע ״מצב אופליין ו-PWA״ בהגדרות להורדת 80 הסיכומים, בגרויות 2018–2026, מוקשים ו-MiniSearch עם מד התקדמות. בלי רענון מוחק תשובות בחזרת קליטה, תור סנכרון חכם עם UUID ותגית ״X שינויים ממתינים לסנכרון״, ומורה RAG אופליין ששומר שאלות לשליחה אוטומטית כשתחזור הקליטה.",
+    title: "שליטה מוחלטת למנהל + עדכון אוטומטי אמיתי",
+    desc: "בפאנל המנהל אפשר כעת לקבוע, לעדכן, לשחרר נעילה או לאפס PIN לכל משתמש ישירות, לכוון את זמן הנעילה, לנתק את כולם ולנהל מפתחות OpenRouter/SambaNova. אפליקציית המחשב בודקת ומורידה עדכונים כל 20 דקות עם כפתור ״התקן והפעל מחדש עכשיו״.",
   },
   {
-    title: "מיתוג חדש: ביולוגיה נהורא + גפילטע פיש על הסליל",
-    desc: "האייקון והבאנר החדשים מוטמעים בכל האפליקציה, במסך הכניסה, באפליקציית Windows וב-PWA.",
+    title: "AI קצר וטבעי (בלי 3 נקודות מאולצות) + אנגלית מלאה לדוד לאלו + מדריך 8 שלבים",
+    desc: "תשובות קצרות וטבעיות ב-1–3 משפטים כברירת מחדל (אלא אם מבקשים הרחבה). פרופיל דוד לאלו עובר אוטומטית לאנגלית מלאה (LTR, ממשק, מדריך, AI ואיסטרגים), והמדריך הורחב ל-8 שלבים מפורטים.",
   },
 ];
 
-/** One-time "What's New in v3.8.1" modal (controlled by localStorage key biohq_seen_3_8_0). */
+/** One-time "What's New in v3.9.0" modal (controlled by localStorage key biohq_seen_3_9_0). */
 export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNewModal349Props) {
   if (!open) return null;
 
@@ -36,7 +36,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="מה חדש בגרסה 3.8.1"
+      aria-label="מה חדש בגרסה 3.9.0"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -47,7 +47,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-black text-brand">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>מהדורת דגל v3.8.1</span>
+              <span>מהדורת אבטחה v3.9.0</span>
             </span>
             <h2 className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               מה חדש במפקדת הביולוגיה PRO?
@@ -64,7 +64,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
         </div>
 
         <ul className="mt-4 space-y-2.5">
-          {HIGHLIGHTS_380.map((item) => (
+          {HIGHLIGHTS_390.map((item) => (
             <li
               key={item.title}
               className="flex items-start gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/50"
@@ -88,7 +88,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
               }}
               className="rounded-2xl border border-brand/40 bg-brand-soft px-4 py-2.5 text-xs font-extrabold text-brand hover:opacity-90 cursor-pointer"
             >
-              פתח את מדריך המפקדה (6 שלבים)
+              פתח את המדריך המלא (8 שלבים)
             </button>
           )}
           <button

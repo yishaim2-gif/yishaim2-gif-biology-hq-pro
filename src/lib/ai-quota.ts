@@ -1,8 +1,8 @@
-import { readDbAsync, updateDbAsync } from "./db";
+import { readAiTelemetryAsync, writeAiTelemetryAsync } from "./ai-router-meta";
 
 /**
- * Per-request hard cap & daily per-user AI token quota persisted in biohq_state.
- * Keeps cloud AI usage bounded while allowing local rubric/quiz fallback to keep working.
+ * Per-request hard cap & daily per-user AI token quota persisted in isolated biohq_state[ai_telemetry_v1].
+ * Keeps cloud AI usage bounded without racing against the main DB or user PINs.
  */
 
 export const HARD_MAX_OUTPUT_TOKENS = 2048;
@@ -31,9 +31,9 @@ export async function checkDailyAiQuota(playerName: string): Promise<{
   limit: number;
   remaining: number;
 }> {
-  const db = await readDbAsync();
+  const telemetry = await readAiTelemetryAsync();
   const limit = getDailyTokenLimit();
-  const used = Math.max(0, Number(db.settings[getUsageKey(playerName)] || 0) || 0);
+  const used = Math.max(0, Number(telemetry.dailyQuota?.[getUsageKey(playerName)] || 0) || 0);
   const remaining = Math.max(0, limit - used);
   return { allowed: used < limit, used, limit, remaining };
 }
@@ -42,8 +42,13 @@ export async function recordAiTokenUsage(playerName: string, tokensUsed: number)
   if (!playerName || !Number.isFinite(tokensUsed) || tokensUsed <= 0) return;
   const rounded = Math.min(8000, Math.max(1, Math.round(tokensUsed)));
   const key = getUsageKey(playerName);
-  await updateDbAsync((db) => {
-    const prev = Math.max(0, Number(db.settings[key] || 0) || 0);
-    db.settings[key] = String(prev + rounded);
-  });
+  try {
+    await writeAiTelemetryAsync((row) => {
+      if (!row.dailyQuota) row.dailyQuota = {};
+      const prev = Math.max(0, Number(row.dailyQuota[key] || 0) || 0);
+      row.dailyQuota[key] = prev + rounded;
+    });
+  } catch {
+    // Non-fatal telemetry write
+  }
 }

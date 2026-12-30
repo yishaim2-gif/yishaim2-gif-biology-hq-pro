@@ -35,6 +35,7 @@ import { BootstrapData, LiveRoom, NavTab, PlayerStageEntry } from "@/types/app";
 import { getAiEngine, hasPersonalApiKey, isPuterSignedIn } from "@/lib/ai-client";
 import { isEffectsMuted, launchSubtleConfetti, setEffectsMuted } from "@/lib/confetti";
 import { getWelcomeEasterEgg, isDavidLalu } from "@/lib/easter-eggs";
+import { getDir, getLocale, getNavLabels, isEnglishPlayer, tr } from "@/lib/i18n";
 import { checkAndRunAppUpdate, refreshWebAppSafely } from "@/lib/app-updater";
 import GroupLoginScreen, { LoginStageSelection } from "./GroupLoginScreen";
 import HomeTab from "./HomeTab";
@@ -119,12 +120,15 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     targetPlayer: string;
     stageSelection?: LoginStageSelection;
     fromLogin?: boolean;
+    reasonMessage?: string;
+    allowCancel?: boolean;
   } | null>(null);
+  const [pendingWebUpdate, setPendingWebUpdate] = useState<string | null>(null);
   const [fxMuted, setFxMuted] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>("");
 
-  // One-time Group Login & explicit identity check (saved permanently in localStorage)
+  // One-time Group Login & explicit identity check (protected by 30-min session timeout!)
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [loggedIn, setLoggedIn] = useState<boolean>(false);
 
@@ -149,6 +153,19 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   // Local stage cache (protects saved stages across offline sessions and serverless cold-starts)
   const [localStages, setLocalStages] = useState<Record<string, PlayerStageEntry>>({});
   const restoredStageToServerRef = useRef<Set<string>>(new Set());
+
+  const en = isEnglishPlayer(player);
+  const t = useCallback((he: string, enText: string) => tr(player, he, enText), [player]);
+  const sessionTimeoutMs = Math.max(5, data.sessionTimeoutMinutes || 30) * 60_000;
+
+  const markUserActive = useCallback((targetPlayer: string) => {
+    if (!targetPlayer) return;
+    try {
+      localStorage.setItem(`biohq_last_active_at_${targetPlayer}`, String(Date.now()));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const openGuideAt = useCallback((initialStep = 0) => {
     setTourInitialStep(initialStep);
@@ -212,6 +229,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   const sc = data.siteConfig;
 
+  const navLabels = getNavLabels(player);
   const navItems: Array<{
     id: NavTab;
     label: string;
@@ -219,20 +237,26 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     icon: React.ComponentType<{ className?: string }>;
     badge?: string;
   }> = [
-    { id: "home", label: "ראשי ומסלול לימוד", shortLabel: "ראשי", icon: Home },
-    { id: "browser", label: "דפדפן קמפוס IL + AI", shortLabel: "דפדפן AI", icon: Globe, badge: "חי" },
-    { id: "practice", label: "תרגול, בגרויות ומתכונות", shortLabel: "תרגול", icon: BrainCircuit },
-    { id: "summaries", label: "ספריית סיכומים", shortLabel: "סיכומים", icon: BookOpenText },
+    { id: "home", label: navLabels.home.label, shortLabel: navLabels.home.short, icon: Home },
+    { id: "browser", label: navLabels.browser.label, shortLabel: navLabels.browser.short, icon: Globe, badge: navLabels.browser.badge },
+    { id: "practice", label: navLabels.practice.label, shortLabel: navLabels.practice.short, icon: BrainCircuit },
+    { id: "summaries", label: navLabels.summaries.label, shortLabel: navLabels.summaries.short, icon: BookOpenText },
     {
       id: "tutor",
-      label: sc.featureFlags.labs ? "מורה AI ומעבדות" : "מורה AI",
-      shortLabel: "מורה AI",
+      label: sc.featureFlags.labs ? navLabels.tutor.label : navLabels.tutor.labelNoLabs,
+      shortLabel: navLabels.tutor.short,
       icon: MessageSquareCode,
     },
     ...(sc.featureFlags.chat
-      ? [{ id: "chat" as const, label: "צ׳אט המגמה ומובילים", shortLabel: "צ׳אט", icon: MessagesSquare }]
+      ? [{ id: "chat" as const, label: navLabels.chat.label, shortLabel: navLabels.chat.short, icon: MessagesSquare }]
       : []),
   ];
+
+  // Dynamically switch HTML dir/lang for David Lalu (full English LTR) vs Hebrew RTL
+  useEffect(() => {
+    document.documentElement.lang = getLocale(player);
+    document.documentElement.dir = getDir(player);
+  }, [player]);
 
   const refreshAiStatus = useCallback(async () => {
     try {
@@ -279,17 +303,20 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       const json: BootstrapData = await res.json();
       setData(json);
       setLastSyncedAt(stamp);
+      if (json.siteConfig?.version && json.siteConfig.version !== initialData.siteConfig.version) {
+        setPendingWebUpdate(json.siteConfig.version);
+      }
     } catch {
       // keep existing state when offline
     }
-  }, []);
+  }, [initialData.siteConfig.version]);
 
   // Apply global CSS accent variable whenever siteConfig.accentColor changes
   useEffect(() => {
     document.documentElement.setAttribute("data-accent", sc.accentColor || "teal");
   }, [sc.accentColor]);
 
-  // Initial client hydration & Welcome Tour
+  // Initial client hydration, 30-min session timeout check & Welcome Tour
   useEffect(() => {
     try {
       setDarkMode(document.documentElement.classList.contains("dark"));
@@ -298,7 +325,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_8_0") !== "1") {
+      if (localStorage.getItem("biohq_seen_3_9_0") !== "1") {
         setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
@@ -331,16 +358,56 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       const savedAuth = localStorage.getItem("biohq_group_auth_v2") === "1";
       const savedPlayer = localStorage.getItem("biohq_player");
       const hasValidSavedPlayer = Boolean(savedPlayer && initialData.players.includes(savedPlayer));
+      const timeoutMsInit = Math.max(5, initialData.sessionTimeoutMinutes || 30) * 60_000;
 
-      // Even if pinEnabled is false, require explicit name selection when no saved player exists
       if (hasValidSavedPlayer && (!initialData.pinEnabled || savedAuth)) {
-        setLoggedIn(true);
-        setPlayer(savedPlayer!);
-        if (savedPlayer !== initialData.player) void fetchBootstrap(savedPlayer!);
-        if (localStorage.getItem(`biohq_tour_seen_v3_4_9_${savedPlayer}`) !== "1") {
-          setTourInitialStep(0);
-          setTourOpen(true);
-          localStorage.setItem(`biohq_tour_seen_v3_4_9_${savedPlayer}`, "1");
+        const target = savedPlayer!;
+        const hasPersonalPin = Boolean(initialData.hasPinByPlayer?.[target]);
+        const lastActiveRaw = Number(localStorage.getItem(`biohq_last_active_at_${target}`) || "0");
+        const isLocallyExpired = !lastActiveRaw || Date.now() - lastActiveRaw > timeoutMsInit;
+
+        setPlayer(target);
+        if (hasPersonalPin && isLocallyExpired) {
+          // Require fresh PIN entry after >30 min away even on the same device!
+          setLoggedIn(false);
+          setPinModal({
+            mode: "verify",
+            targetPlayer: target,
+            fromLogin: true,
+            allowCancel: true,
+            reasonMessage: isEnglishPlayer(target)
+              ? `For your security, please re-enter your PIN (more than ${Math.round(timeoutMsInit / 60_000)} min since your last session).`
+              : `לשמירה על הפרטיות והאבטחה, נא להזין שוב את הקוד האישי (עברו מעל ${Math.round(timeoutMsInit / 60_000)} דק׳ מאז הפעם האחרונה).`,
+          });
+        } else {
+          setLoggedIn(true);
+          markUserActive(target);
+          if (target !== initialData.player) void fetchBootstrap(target);
+          if (localStorage.getItem(`biohq_tour_seen_v3_9_0_${target}`) !== "1") {
+            setTourInitialStep(0);
+            setTourOpen(true);
+            localStorage.setItem(`biohq_tour_seen_v3_9_0_${target}`, "1");
+          }
+          // Verify signed HttpOnly cookie with server when online (catches force-logout epoch)
+          if (hasPersonalPin && navigator.onLine) {
+            void fetch("/api/user-pin?action=session", { cache: "no-store" })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((sess) => {
+                if (sess && (!sess.authenticated || (sess.playerName && sess.playerName !== target))) {
+                  setLoggedIn(false);
+                  setPinModal({
+                    mode: "verify",
+                    targetPlayer: target,
+                    fromLogin: true,
+                    allowCancel: true,
+                    reasonMessage: isEnglishPlayer(target)
+                      ? "Your secure session expired. Please re-enter your personal PIN."
+                      : "תוקף ההתחברות המאובטחת פג — נא להזין שוב את הקוד האישי.",
+                  });
+                }
+              })
+              .catch(() => undefined);
+          }
         }
       } else {
         setLoggedIn(false);
@@ -352,7 +419,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       setAuthChecked(true);
     }
     void refreshAiStatus();
-  }, [fetchBootstrap, initialData.pinEnabled, initialData.player, initialData.players, refreshAiStatus]);
+  }, [fetchBootstrap, initialData.hasPinByPlayer, initialData.pinEnabled, initialData.player, initialData.players, initialData.sessionTimeoutMinutes, markUserActive, refreshAiStatus]);
 
   // Keep global AI status dot in sync when user connects via any PuterConnectBanner
   useEffect(() => {
@@ -606,12 +673,16 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   const completeSwitchPlayer = async (name: string, promptSetupIfMissing: boolean) => {
     setPlayer(name);
+    markUserActive(name);
     welcomeEggShownForRef.current = "";
     try {
       localStorage.setItem("biohq_player", name);
     } catch {}
     await fetchBootstrap(name);
-    toast(`הוחלף משתמש ל-${name}`, "success");
+    toast(
+      isEnglishPlayer(name) ? `Switched profile to ${name}` : `הוחלף משתמש ל-${name}`,
+      "success"
+    );
     if (promptSetupIfMissing) {
       setPinModal({ mode: "setup", targetPlayer: name });
     }
@@ -662,10 +733,11 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     try {
       localStorage.setItem("biohq_group_auth_v2", "1");
       localStorage.setItem("biohq_player", chosenPlayer);
-      if (localStorage.getItem(`biohq_tour_seen_v3_4_9_${chosenPlayer}`) !== "1") {
+      markUserActive(chosenPlayer);
+      if (localStorage.getItem(`biohq_tour_seen_v3_9_0_${chosenPlayer}`) !== "1") {
         setTourInitialStep(0);
         setTourOpen(true);
-        localStorage.setItem(`biohq_tour_seen_v3_4_9_${chosenPlayer}`, "1");
+        localStorage.setItem(`biohq_tour_seen_v3_9_0_${chosenPlayer}`, "1");
       }
     } catch {}
     setLoggedIn(true);
@@ -674,7 +746,12 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     if (stageSelection?.stageText) {
       try {
         await savePlayerStage(chosenPlayer, stageSelection.stageText, stageSelection.syncSubchapters);
-        toast(`ברוך הבא ${chosenPlayer}! השלב שלך (${stageSelection.stageText}) נשמר לתמיד.`, "success");
+        toast(
+          isEnglishPlayer(chosenPlayer)
+            ? `Welcome ${chosenPlayer}! Your stage (${stageSelection.stageText}) is saved.`
+            : `ברוך הבא ${chosenPlayer}! השלב שלך (${stageSelection.stageText}) נשמר לתמיד.`,
+          "success"
+        );
       } catch {
         await fetchBootstrap(chosenPlayer);
       }
@@ -697,32 +774,38 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   const handleReturnToLogin = () => {
     setProfileMenuOpen(false);
+    try {
+      localStorage.removeItem(`biohq_last_active_at_${player}`);
+    } catch {
+      // ignore
+    }
+    void fetch("/api/user-pin", { method: "DELETE" }).catch(() => undefined);
     setLoggedIn(false);
   };
 
-  // Shared PC Mode: auto-lock profile & admin after 15 minutes of inactivity (preserving all drafts & active practice)
+  // Enforce 30-min (or admin-configured) session timeout even on the same device + 5-min sliding cookie heartbeat
   useEffect(() => {
     if (!loggedIn || !player) return;
-    let enabled = false;
+    const hasPersonalPin = Boolean(effectiveData.hasPinByPlayer?.[player]);
+    let sharedPcEnabled = false;
     try {
-      enabled = localStorage.getItem(`biohq_shared_pc_${player}`) === "1";
+      sharedPcEnabled = localStorage.getItem(`biohq_shared_pc_${player}`) === "1";
     } catch {
-      enabled = false;
+      sharedPcEnabled = false;
     }
 
     const syncFromEvent = (ev: Event) => {
       const detail = (ev as CustomEvent<{ player?: string; sharedPcMode?: boolean }>).detail;
       if (detail?.player === player && typeof detail.sharedPcMode === "boolean") {
-        enabled = detail.sharedPcMode;
-        resetTimer();
+        sharedPcEnabled = detail.sharedPcMode;
       }
     };
 
-    const IDLE_MS = 15 * 60 * 1000;
-    let timer: number | undefined;
+    const effectiveTimeoutMs = sharedPcEnabled ? Math.min(sessionTimeoutMs, 15 * 60_000) : sessionTimeoutMs;
+    const lastHeartbeatRef = { current: Date.now() };
+    let idleTimer: number | undefined;
 
-    const performLock = async () => {
-      if (!enabled) return;
+    const lockNow = async (reasonHe: string, reasonEn: string) => {
       try {
         const { flushAllCloudSaves } = await import("@/lib/cloud-sync");
         await flushAllCloudSaves();
@@ -735,32 +818,98 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         // ignore
       }
       void fetch("/api/admin/login", { method: "DELETE" }).catch(() => undefined);
-      void fetch("/api/user-pin", { method: "DELETE" }).catch(() => undefined);
       setAdminOpen(false);
       setSettingsOpen(false);
       setProfileMenuOpen(false);
       setLoggedIn(false);
-      toast("הפרופיל ננעל אוטומטית (מצב מחשב משותף — כל הטיוטות והתרגול נשמרו!).", "info");
+      if (hasPersonalPin) {
+        setPinModal({
+          mode: "verify",
+          targetPlayer: player,
+          fromLogin: true,
+          allowCancel: true,
+          reasonMessage: isEnglishPlayer(player) ? reasonEn : reasonHe,
+        });
+      }
+      toast(isEnglishPlayer(player) ? reasonEn : reasonHe, "info");
     };
 
-    const resetTimer = () => {
-      if (timer) window.clearTimeout(timer);
-      if (enabled) {
-        timer = window.setTimeout(() => void performLock(), IDLE_MS);
+    const recordActivity = () => {
+      markUserActive(player);
+      if (idleTimer) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        if (hasPersonalPin || sharedPcEnabled) {
+          void lockNow(
+            `הפרופיל ננעל אוטומטית לאחר ${Math.round(effectiveTimeoutMs / 60_000)} דקות ללא פעילות (כל הטיוטות נשמרו).`,
+            `Profile auto-locked after ${Math.round(effectiveTimeoutMs / 60_000)} min of inactivity (all drafts saved).`
+          );
+        }
+      }, effectiveTimeoutMs);
+
+      // Gentle sliding refresh of signed HttpOnly cookie every 5 minutes while actively studying
+      if (hasPersonalPin && navigator.onLine && Date.now() - lastHeartbeatRef.current > 5 * 60_000) {
+        lastHeartbeatRef.current = Date.now();
+        void fetch("/api/user-pin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "touch_session" }),
+        })
+          .then((r) => {
+            if (r.status === 401) {
+              void lockNow(
+                "תוקף ההתחברות המאובטחת פג — נא להזין שוב את הסיסמה האישית.",
+                "Your secure session expired — please re-enter your personal PIN."
+              );
+            }
+          })
+          .catch(() => undefined);
       }
     };
 
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "hidden") {
+        markUserActive(player);
+        return;
+      }
+      const lastActive = Number(localStorage.getItem(`biohq_last_active_at_${player}`) || "0");
+      if ((hasPersonalPin || sharedPcEnabled) && lastActive && Date.now() - lastActive > effectiveTimeoutMs) {
+        void lockNow(
+          `עברו מעל ${Math.round(effectiveTimeoutMs / 60_000)} דקות מאז היציאה — יש להזין שוב את הסיסמה האישית.`,
+          `More than ${Math.round(effectiveTimeoutMs / 60_000)} min have passed since you left — please re-enter your PIN.`
+        );
+      } else {
+        recordActivity();
+      }
+    };
+
+    const onPageExit = () => markUserActive(player);
+
     const events = ["pointerdown", "keydown", "scroll"];
-    for (const ev of events) window.addEventListener(ev, resetTimer, { passive: true });
+    for (const ev of events) window.addEventListener(ev, recordActivity, { passive: true });
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+    window.addEventListener("pagehide", onPageExit);
+    window.addEventListener("beforeunload", onPageExit);
     window.addEventListener("biohq-privacy-changed", syncFromEvent);
-    resetTimer();
+    recordActivity();
 
     return () => {
-      if (timer) window.clearTimeout(timer);
-      for (const ev of events) window.removeEventListener(ev, resetTimer);
+      if (idleTimer) window.clearTimeout(idleTimer);
+      for (const ev of events) window.removeEventListener(ev, recordActivity);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      window.removeEventListener("pagehide", onPageExit);
+      window.removeEventListener("beforeunload", onPageExit);
       window.removeEventListener("biohq-privacy-changed", syncFromEvent);
     };
-  }, [loggedIn, player, toast]);
+  }, [effectiveData.hasPinByPlayer, loggedIn, markUserActive, player, sessionTimeoutMs, toast]);
+
+  // Gentle periodic web version check every 15 minutes (never interrupts mid-answer)
+  useEffect(() => {
+    if (!loggedIn) return;
+    const t = window.setInterval(() => {
+      if (navigator.onLine) void fetchBootstrap(player);
+    }, 15 * 60_000);
+    return () => window.clearInterval(t);
+  }, [fetchBootstrap, loggedIn, player]);
 
   const handleJoinLiveRoom = (room: LiveRoom) => {
     setPracticeLaunch({
@@ -806,6 +955,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           open={Boolean(pinModal)}
           mode={pinModal?.mode || "verify"}
           playerName={pinModal?.targetPlayer || player}
+          reasonMessage={pinModal?.reasonMessage}
           onCancel={() => setPinModal(null)}
           onSuccess={async () => {
             const modal = pinModal;
@@ -815,7 +965,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               await finalizeLogin(modal.targetPlayer, modal.stageSelection, false);
             } else {
               await fetchBootstrap(modal.targetPlayer);
-              toast("הקוד האישי נשמר בענן!", "success");
+              toast(t("הקוד האישי נשמר בענן!", "Your personal PIN is saved to the cloud!"), "success");
             }
           }}
         />
@@ -839,13 +989,41 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     aiStatus === "ready" ? "bg-emerald-500" : aiStatus === "amber" ? "bg-amber-500" : "bg-rose-500";
   const aiDotLabel =
     aiStatus === "ready"
-      ? "מנוע AI מחובר"
+      ? t("מנוע AI מחובר", "AI engine connected")
       : aiStatus === "amber"
-        ? "מנוע AI חינמי מוכן להפעלה"
-        : "נדרש מפתח API";
+        ? t("מנוע AI חינמי מוכן להפעלה", "Free AI ready to connect")
+        : t("נדרש מפתח API", "API key required");
 
   return (
-    <div className="app-canvas flex min-h-screen text-slate-900 dark:text-slate-100">
+    <div dir={en ? "ltr" : "rtl"} className="app-canvas flex min-h-screen text-slate-900 dark:text-slate-100">
+      {pendingWebUpdate && (
+        <div
+          dir={en ? "ltr" : "rtl"}
+          className="no-print fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-emerald-400 bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xl"
+        >
+          <span>
+            {en
+              ? `New version available (v${pendingWebUpdate})!`
+              : `גרסה חדשה זמינה (v${pendingWebUpdate})!`}
+          </span>
+          <button
+            type="button"
+            onClick={() => void refreshWebAppSafely(false)}
+            className="rounded-xl bg-emerald-500 px-3 py-1 text-[11px] font-black text-emerald-950 hover:bg-emerald-400 cursor-pointer"
+          >
+            {en ? "Update now" : "עדכן עכשיו"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPendingWebUpdate(null)}
+            className="text-slate-400 hover:text-white cursor-pointer"
+            aria-label={en ? "Dismiss update notice" : "סגור הודעת עדכון"}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {zenMode && (
         <button
           type="button"
@@ -853,7 +1031,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           className="no-print fixed top-4 left-4 z-40 inline-flex items-center gap-1.5 rounded-full border border-brand bg-white/95 px-4 py-2 text-xs font-extrabold text-brand shadow-lg backdrop-blur-md dark:bg-slate-900/95 cursor-pointer"
         >
           <Minimize2 className="h-3.5 w-3.5" />
-          <span>יציאה ממצב מיקוד (F)</span>
+          <span>{t("יציאה ממצב מיקוד (F)", "Exit focus mode (F)")}</span>
         </button>
       )}
 
@@ -871,7 +1049,13 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                   if (n >= 7) {
                     sessionStorage.setItem(k, "0");
                     launchSubtleConfetti();
-                    toast("התא עבר מיטוזה! הכפיל את המוטיבציה, לא את החומר לבגרות 🧬", "success");
+                    toast(
+                      t(
+                        "התא עבר מיטוזה! הכפיל את המוטיבציה, לא את החומר לבגרות 🧬",
+                        "Mitosis complete! Motivation doubled (syllabus stays the same) 🧬"
+                      ),
+                      "success"
+                    );
                   }
                 } catch {}
               }}
@@ -883,20 +1067,30 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             </button>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[15px] leading-tight font-black tracking-tight">{sc.title}</span>
+                <span className="text-[15px] leading-tight font-black tracking-tight">
+                  {en ? "Biology HQ PRO" : sc.title}
+                </span>
                 <button
                   type="button"
                   onClick={() => setChangelogOpen(true)}
                   onDoubleClick={() => {
-                    toast("נבנה באהבה, קפאין ורצון עז לעבור את 043381 בשלום ☕🧬", "info");
+                    toast(
+                      t(
+                        "נבנה באהבה, קפאין ורצון עז לעבור את 043381 בשלום ☕🧬",
+                        "Built with love, caffeine & pure Bagrut 043381 determination ☕🧬"
+                      ),
+                      "info"
+                    );
                   }}
-                  title="מה חדש ב-v3.8.1 וקיצורי מקלדת (?)"
+                  title={t("מה חדש ב-v3.9.0 וקיצורי מקלדת (?)", "What's new in v3.9.0 & shortcuts (?)")}
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
                 </button>
               </div>
-              <div className="mt-0.5 text-[11px] font-semibold text-brand">{sc.subtitle}</div>
+              <div className="mt-0.5 text-[11px] font-semibold text-brand">
+                {en ? "Nehora Yeshiva • 5-Unit Biology" : sc.subtitle}
+              </div>
             </div>
           </div>
 
@@ -955,18 +1149,18 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             <button
               type="button"
               onClick={() => openGuideAt(1)}
-              title="לחץ לעדכון השלב האישי שלך (נשמר בענן)"
+              title={t("לחץ לעדכון השלב האישי שלך (נשמר בענן)", "Click to update your saved cloud stage")}
               className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <MapPin className="h-4 w-4 shrink-0 text-brand" />
                 <span className="truncate">
                   {effectiveData.playerStage?.stageText
-                    ? `השלב שלי: ${effectiveData.playerStage.stageText}`
-                    : "הגדר שלב אישי (3.4)"}
+                    ? t(`השלב שלי: ${effectiveData.playerStage.stageText}`, `My stage: ${effectiveData.playerStage.stageText}`)
+                    : t("הגדר שלב אישי (3.4)", "Set my stage (3.4)")}
                 </span>
               </span>
-              <span className="shrink-0 text-[10px] font-extrabold text-brand">ערוך</span>
+              <span className="shrink-0 text-[10px] font-extrabold text-brand">{t("ערוך", "Edit")}</span>
             </button>
 
             <button
@@ -976,9 +1170,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             >
               <span className="flex items-center gap-2">
                 <Compass className="h-4 w-4" />
-                <span>מדריך התחלה ו-AI</span>
+                <span>{t("מדריך מלא (8 שלבים)", "Full Guide (8 steps)")}</span>
               </span>
-              <span className="text-[10px] opacity-80">התמצאות</span>
+              <span className="text-[10px] opacity-80">{t("התמצאות", "Tour")}</span>
             </button>
 
             <button
@@ -988,9 +1182,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             >
               <span className="flex items-center gap-2">
                 <BookMarked className="h-4 w-4 text-brand" />
-                <span>מילון מושגי בגרות</span>
+                <span>{t("מילון מושגי בגרות", "Bagrut Glossary")}</span>
               </span>
-              <span className="text-[10px] text-slate-400">חיפוש מהיר</span>
+              <span className="text-[10px] text-slate-400">{t("חיפוש מהיר", "Lookup")}</span>
             </button>
 
             <button
@@ -1001,7 +1195,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             >
               <span className="flex items-center gap-2">
                 <Settings className="h-4 w-4 text-brand" />
-                <span>הגדרות כלליות ו-AI</span>
+                <span>{t("הגדרות כלליות ו-AI", "Settings & AI")}</span>
               </span>
               <span className={`h-2.5 w-2.5 rounded-full ${aiDotColor}`} title={aiDotLabel} />
             </button>
@@ -1021,7 +1215,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               </div>
               <ActiveIcon className="hidden h-4 w-4 shrink-0 text-brand lg:inline" />
               <span className="whitespace-nowrap text-xs font-black text-slate-800 sm:text-sm dark:text-white">
-                {activeNav?.shortLabel || sc.title}
+                {activeNav?.shortLabel || (en ? "Biology HQ PRO" : sc.title)}
               </span>
               <span className="mx-0.5 hidden h-5 w-px shrink-0 bg-slate-200 xl:block dark:bg-slate-700" aria-hidden="true" />
               <div className="hidden shrink-0 whitespace-nowrap sm:block">
@@ -1033,12 +1227,14 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              title="חיפוש מהיר (Ctrl+K)"
+              title={t("חיפוש מהיר (Ctrl+K)", "Quick search (Ctrl+K)")}
               className="hidden min-w-0 max-w-sm flex-1 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-brand md:inline-flex dark:border-slate-700 dark:bg-[#172338] dark:text-slate-300 cursor-pointer"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <Search className="h-3.5 w-3.5 shrink-0 text-brand" />
-                <span className="truncate">חיפוש ב-4 הקורסים ו-80 תתי-הפרקים...</span>
+                <span className="truncate">
+                  {t("חיפוש ב-4 הקורסים ו-80 תתי-הפרקים...", "Search 4 courses & 80 subchapters...")}
+                </span>
               </span>
               <kbd className="hidden shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs xl:inline dark:bg-slate-800 dark:text-slate-300" dir="ltr">
                 Ctrl+K
@@ -1199,7 +1395,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         }}
                         className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
                       >
-                        <span>מדריך המפקדה (6 שלבים)</span>
+                        <span>{t("מדריך המפקדה (8 שלבים)", "Complete Guide (8 steps)")}</span>
                         <Compass className="h-3.5 w-3.5 text-brand" />
                       </button>
 
@@ -1211,7 +1407,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         }}
                         className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
                       >
-                        <span>קיצורי מקלדת ומה חדש (?)</span>
+                        <span>{t("קיצורי מקלדת ומה חדש (?)", "Shortcuts & What's New (?)")}</span>
                         <HelpCircle className="h-3.5 w-3.5 text-slate-500" />
                       </button>
 
@@ -1223,7 +1419,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         }}
                         className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 lg:hidden dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
                       >
-                        <span>מילון מושגים</span>
+                        <span>{t("מילון מושגים", "Glossary")}</span>
                         <BookMarked className="h-3.5 w-3.5 text-teal-600" />
                       </button>
 
@@ -1232,7 +1428,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         onClick={() => void handleShareToFriends()}
                         className="flex w-full items-center justify-between rounded-xl bg-brand-soft px-3 py-1.5 text-xs font-extrabold text-brand hover:opacity-90 cursor-pointer"
                       >
-                        <span>שתף לחברים (WhatsApp)</span>
+                        <span>{t("שתף לחברים (WhatsApp)", "Share with friends")}</span>
                         <Share2 className="h-3.5 w-3.5" />
                       </button>
 
@@ -1254,7 +1450,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                         }}
                         className="flex w-full items-center justify-between rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-1.5 text-xs font-extrabold text-teal-800 hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/35 dark:text-teal-200 cursor-pointer"
                       >
-                        <span>בדוק ועדכן גרסה</span>
+                        <span>{t("בדוק ועדכן גרסה", "Check for updates")}</span>
                         <Download className="h-3.5 w-3.5" />
                       </button>
                     </div>
@@ -1576,14 +1772,24 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           units={effectiveData.units}
           playerStage={effectiveData.playerStage}
           aiStatus={aiStatus}
+          sessionTimeoutMinutes={effectiveData.sessionTimeoutMinutes || 30}
           onOpenSettings={() => setSettingsOpen(true)}
           onAiConnected={async () => {
             await refreshAiStatus();
-            toast("מנוע ה-AI החינמי מחובר ומוכן לשימוש!", "success");
+            toast(
+              t("מנוע ה-AI החינמי מחובר ומוכן לשימוש!", "Free AI engine connected and ready!"),
+              "success"
+            );
           }}
           onStageSaved={async (stageText, syncSubchapters) => {
             await savePlayerStage(player, stageText, syncSubchapters);
-            toast(`השלב שלך (${stageText}) נשמר בענן בפרופיל!`, "success");
+            toast(
+              t(
+                `השלב שלך (${stageText}) נשמר בענן בפרופיל!`,
+                `Your stage (${stageText}) is saved to the cloud!`
+              ),
+              "success"
+            );
           }}
         />
       )}
@@ -1604,7 +1810,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           onClose={() => {
             setWhatsNew349Open(false);
             try {
-              localStorage.setItem("biohq_seen_3_8_0", "1");
+              localStorage.setItem("biohq_seen_3_9_0", "1");
             } catch {
               // ignore
             }
@@ -1616,6 +1822,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           open={Boolean(pinModal)}
           mode={pinModal.mode}
           playerName={pinModal.targetPlayer}
+          reasonMessage={pinModal.reasonMessage}
+          allowCancel={pinModal.allowCancel !== false}
           onCancel={() => setPinModal(null)}
           onSuccess={async () => {
             const modal = pinModal;
@@ -1626,7 +1834,13 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             } else {
               await fetchBootstrap(modal.targetPlayer);
               emitProgressChanged({ player: modal.targetPlayer, reason: "bootstrap_refresh" });
-              toast("הקוד האישי נשמר ומאובטח בענן (PBKDF2 + Salt)!", "success");
+              toast(
+                t(
+                  "הקוד האישי נשמר ומאובטח באחסון החיצוני (PBKDF2)!",
+                  "Your personal PIN is securely saved in cloud storage (PBKDF2)!"
+                ),
+                "success"
+              );
             }
           }}
         />

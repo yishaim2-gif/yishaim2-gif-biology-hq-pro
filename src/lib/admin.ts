@@ -12,7 +12,7 @@ import {
 
 // Default legacy SHA-256 hex of the developer mode password (auto-upgraded to PBKDF2 on login).
 const DEFAULT_ADMIN_PW_HASH = "23a295c8389a93948d4bafd43e8d7854a6ab13c7d15f86a6f972869fc246daa0";
-const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes (hardened session policy)
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 export const ADMIN_COOKIE_NAME = "biohq_admin_session";

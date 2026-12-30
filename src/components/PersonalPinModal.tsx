@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { KeyRound, Loader2, Lock, ShieldCheck, X } from "lucide-react";
 
 import { friendlyErrorHe } from "@/lib/friendly-errors";
+import { isEnglishPlayer } from "@/lib/i18n";
 
 interface PersonalPinModalProps {
   open: boolean;
@@ -12,6 +13,7 @@ interface PersonalPinModalProps {
   onSuccess: () => Promise<void> | void;
   onCancel?: () => void;
   allowCancel?: boolean;
+  reasonMessage?: string;
 }
 
 export default function PersonalPinModal({
@@ -21,7 +23,9 @@ export default function PersonalPinModal({
   onSuccess,
   onCancel,
   allowCancel = true,
+  reasonMessage,
 }: PersonalPinModalProps) {
+  const en = isEnglishPlayer(playerName);
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
   const [error, setError] = useState("");
@@ -44,13 +48,13 @@ export default function PersonalPinModal({
     setError("");
     const clean = pin.trim();
     if (!/^\d{4,6}$/.test(clean)) {
-      setError("יש להזין 4 עד 6 ספרות בלבד.");
+      setError(en ? "Please enter 4 to 6 digits only." : "יש להזין 4 עד 6 ספרות בלבד.");
       return;
     }
 
     if (mode === "setup") {
       if (clean !== confirmPin.trim()) {
-        setError("שני הקודים אינם תואמים — נסה להקליד שוב.");
+        setError(en ? "The two PIN codes don't match — please re-enter." : "שני הקודים אינם תואמים — נסה להקליד שוב.");
         return;
       }
       setBusy(true);
@@ -62,12 +66,20 @@ export default function PersonalPinModal({
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
-          setError(friendlyErrorHe(json.error, "שמירת קוד הכניסה האישי נכשלה. נסה שוב בעוד רגע."));
+          setError(
+            en
+              ? json.error || "Failed saving your personal PIN. Please try again."
+              : friendlyErrorHe(json.error, "שמירת קוד הכניסה האישי נכשלה. נסה שוב בעוד רגע.")
+          );
           return;
         }
         await onSuccess();
       } catch (err) {
-        setError(friendlyErrorHe(err, "אין כרגע חיבור לאינטרנט. נסה שוב בעוד רגע."));
+        setError(
+          en
+            ? "No internet connection right now. Please try again shortly."
+            : friendlyErrorHe(err, "אין כרגע חיבור לאינטרנט. נסה שוב בעוד רגע.")
+        );
       } finally {
         setBusy(false);
       }
@@ -83,12 +95,20 @@ export default function PersonalPinModal({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
-        setError(friendlyErrorHe(json.error, "הקוד שהוקלד לא מתאים. אפשר לנסות שוב או ללחוץ ״שכחתי קוד?״."));
+        setError(
+          en
+            ? json.error || "Incorrect PIN. Try again or tap 'Forgot PIN?'."
+            : friendlyErrorHe(json.error, "הקוד שהוקלד לא מתאים. אפשר לנסות שוב או ללחוץ ״שכחתי קוד?״.")
+        );
         return;
       }
       await onSuccess();
     } catch (err) {
-      setError(friendlyErrorHe(err, "אין כרגע חיבור לאינטרנט. נסה שוב בעוד רגע."));
+      setError(
+        en
+          ? "No internet connection right now. Please try again shortly."
+          : friendlyErrorHe(err, "אין כרגע חיבור לאינטרנט. נסה שוב בעוד רגע.")
+      );
     } finally {
       setBusy(false);
     }
@@ -98,7 +118,16 @@ export default function PersonalPinModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={mode === "setup" ? "בחירת קוד כניסה אישי" : "אימות קוד כניסה אישי"}
+      dir={en ? "ltr" : "rtl"}
+      aria-label={
+        mode === "setup"
+          ? en
+            ? "Set personal PIN"
+            : "בחירת קוד כניסה אישי"
+          : en
+            ? "Verify personal PIN"
+            : "אימות קוד כניסה אישי"
+      }
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (allowCancel && e.target === e.currentTarget) onCancel?.();
@@ -115,7 +144,13 @@ export default function PersonalPinModal({
             </div>
             <div>
               <h2 className="text-base font-black text-slate-900 dark:text-white">
-                {mode === "setup" ? "בחר קוד כניסה אישי" : "הזן קוד כניסה אישי"}
+                {mode === "setup"
+                  ? en
+                    ? "Choose a Personal PIN"
+                    : "בחר קוד כניסה אישי"
+                  : en
+                    ? "Enter Your Personal PIN"
+                    : "הזן קוד כניסה אישי"}
               </h2>
               <p className="text-xs font-bold text-brand">{playerName}</p>
             </div>
@@ -124,7 +159,7 @@ export default function PersonalPinModal({
             <button
               type="button"
               onClick={onCancel}
-              aria-label="ביטול"
+              aria-label={en ? "Cancel" : "ביטול"}
               className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               <X className="h-4 w-4" />
@@ -132,15 +167,31 @@ export default function PersonalPinModal({
           )}
         </div>
 
+        {reasonMessage && (
+          <div className="rounded-xl border border-amber-300/80 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
+            {reasonMessage}
+          </div>
+        )}
+
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           {mode === "setup"
-            ? "כדי לשמור על ההתקדמות והשיחות שלך רק אצלך, בחר קוד פשוט של 4 עד 6 ספרות שיהיה לך קל לזכור."
-            : `הפרופיל של ${playerName} מוגן בקוד כניסה אישי. הקלד את הקוד כדי להיכנס.`}
+            ? en
+              ? "Protect your progress and chats with a simple 4–6 digit PIN saved securely in the cloud (PBKDF2)."
+              : "כדי לשמור על ההתקדמות והשיחות שלך רק אצלך, בחר קוד פשוט של 4 עד 6 ספרות שיהיה לך קל לזכור."
+            : en
+              ? `${playerName}'s profile is protected with a personal PIN. Enter it to continue.`
+              : `הפרופיל של ${playerName} מוגן בקוד כניסה אישי. הקלד את הקוד כדי להיכנס.`}
         </p>
 
         <div className="space-y-2.5">
           <label className="block text-xs font-bold">
-            {mode === "setup" ? "קוד כניסה אישי חדש (4–6 ספרות):" : "קוד כניסה אישי:"}
+            {mode === "setup"
+              ? en
+                ? "New personal PIN (4–6 digits):"
+                : "קוד כניסה אישי חדש (4–6 ספרות):"
+              : en
+                ? "Personal PIN:"
+                : "קוד כניסה אישי:"}
             <input
               type="password"
               inputMode="numeric"
@@ -156,7 +207,7 @@ export default function PersonalPinModal({
 
           {mode === "setup" && (
             <label className="block text-xs font-bold">
-              הקלד שוב לאישור:
+              {en ? "Confirm PIN:" : "הקלד שוב לאישור:"}
               <input
                 type="password"
                 inputMode="numeric"
@@ -178,11 +229,13 @@ export default function PersonalPinModal({
               onClick={() => setForgotOpen((v) => !v)}
               className="text-[11px] font-bold text-brand hover:underline cursor-pointer"
             >
-              שכחתי קוד כניסה?
+              {en ? "Forgot PIN?" : "שכחתי קוד כניסה?"}
             </button>
             {forgotOpen && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] leading-relaxed text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200">
-                אין בעיה! פנה לישי (מנהל המגמה) שיפתח את פאנל הניהול ויאפס לך את הקוד בשנייה — כל ההתקדמות והסיכומים שלך יישמרו שלמים לגמרי.
+                {en
+                  ? "No worries! Ask Yishai (Admin) to update or reset your PIN from the Admin Panel — all your progress and summaries stay completely intact."
+                  : "אין בעיה! פנה לישי (מנהל המגמה) שיפתח את פאנל הניהול ויעדכן או יאפס לך את הקוד בשנייה — כל ההתקדמות והסיכומים שלך יישמרו שלמים לגמרי."}
               </div>
             )}
           </div>
@@ -201,7 +254,7 @@ export default function PersonalPinModal({
               onClick={onCancel}
               className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
             >
-              ביטול
+              {en ? "Cancel" : "ביטול"}
             </button>
           )}
           <button
@@ -210,7 +263,15 @@ export default function PersonalPinModal({
             className="btn-brand inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-black disabled:opacity-50 cursor-pointer"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-            <span>{mode === "setup" ? "שמור קוד והמשך" : "כנס לפרופיל"}</span>
+            <span>
+              {mode === "setup"
+                ? en
+                  ? "Save PIN & Continue"
+                  : "שמור קוד והמשך"
+                : en
+                  ? "Unlock Profile"
+                  : "כנס לפרופיל"}
+            </span>
           </button>
         </div>
       </form>

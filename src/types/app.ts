@@ -121,6 +121,7 @@ export interface BootstrapData {
   aiConfigured: boolean;
   pinEnabled: boolean;
   hasPinByPlayer?: Record<string, boolean>;
+  sessionTimeoutMinutes?: number;
   weeklyGoalTarget?: number;
   storageMode: "supabase" | "local";
   siteConfig: SiteConfig;
