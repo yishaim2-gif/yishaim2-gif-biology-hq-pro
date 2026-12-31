@@ -41,6 +41,7 @@ import GroupLoginScreen, { LoginStageSelection } from "./GroupLoginScreen";
 import InteractiveTourOverlay, { isInteractiveTourDismissed } from "./InteractiveTourOverlay";
 import HomeTab from "./HomeTab";
 import HeaderDateBadge from "./HeaderDateBadge";
+import HeaderFocusTimerPill from "./HeaderFocusTimerPill";
 import ErrorBoundary from "./ErrorBoundary";
 import FloatingToolbox from "./FloatingToolbox";
 import { ModalLoadingSkeleton, TabLoadingSkeleton } from "./TabSkeleton";
@@ -337,7 +338,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_9_5") !== "1") {
+      if (localStorage.getItem("biohq_seen_4_0_0") !== "1") {
         setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
@@ -399,10 +400,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
             if (!isInteractiveTourDismissed(target)) {
               setInteractiveTourOpen(true);
             }
-          } else if (localStorage.getItem(`biohq_tour_seen_v3_9_5_${target}`) !== "1") {
+          } else if (localStorage.getItem(`biohq_tour_seen_v4_0_0_${target}`) !== "1") {
             setTourInitialStep(0);
             setTourOpen(true);
-            localStorage.setItem(`biohq_tour_seen_v3_9_5_${target}`, "1");
+            localStorage.setItem(`biohq_tour_seen_v4_0_0_${target}`, "1");
           }
           // Verify signed HttpOnly cookie with server when online (catches force-logout epoch)
           if (hasPersonalPin && navigator.onLine) {
@@ -436,6 +437,26 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     }
     void refreshAiStatus();
   }, [fetchBootstrap, initialData.hasPinByPlayer, initialData.pinEnabled, initialData.player, initialData.players, initialData.sessionTimeoutMinutes, markUserActive, refreshAiStatus]);
+
+  // One-time celebration toast when app auto-updates to a newer version
+  useEffect(() => {
+    try {
+      const prevVer = localStorage.getItem("biohq_last_seen_ver");
+      if (prevVer !== sc.version) {
+        localStorage.setItem("biohq_last_seen_ver", sc.version);
+        if (prevVer) {
+          toast(
+            en
+              ? `Auto-updated to v${sc.version}! New: Focus Timer (25/45/5) in the top bar.`
+              : `העדכון האוטומטי הצליח — אתה ב-v${sc.version}! 🎉 נוסף טיימר מיקוד קבוע (25/45/5) בסרגל העליון.`,
+            "success"
+          );
+        }
+      }
+    } catch {
+      // ignore storage error
+    }
+  }, [sc.version, en, toast]);
 
   // Keep global AI status dot in sync when user connects via any PuterConnectBanner
   useEffect(() => {
@@ -757,10 +778,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         if (!isInteractiveTourDismissed(chosenPlayer)) {
           setInteractiveTourOpen(true);
         }
-      } else if (localStorage.getItem(`biohq_tour_seen_v3_9_5_${chosenPlayer}`) !== "1") {
+      } else if (localStorage.getItem(`biohq_tour_seen_v4_0_0_${chosenPlayer}`) !== "1") {
         setTourInitialStep(0);
         setTourOpen(true);
-        localStorage.setItem(`biohq_tour_seen_v3_9_5_${chosenPlayer}`, "1");
+        localStorage.setItem(`biohq_tour_seen_v4_0_0_${chosenPlayer}`, "1");
       }
     } catch {}
     setLoggedIn(true);
@@ -1252,7 +1273,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                       "info"
                     );
                   }}
-                  title={t("מה חדש ב-v3.9.5 וקיצורי מקלדת (?)", "What's new in v3.9.5 & shortcuts (?)")}
+                  title={t("מה חדש ב-v4.0.0 וקיצורי מקלדת (?)", "What's new in v4.0.0 & shortcuts (?)")}
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -1420,8 +1441,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               </kbd>
             </button>
 
-            {/* Items 3 & 4: Profile Switcher (consolidated tools) + Tiny Cloud Sync Dot */}
+            {/* Items 3 & 4: Focus Timer + Profile Switcher (consolidated tools) + Tiny Cloud Sync Dot */}
             <div className="flex shrink-0 items-center gap-2">
+              <HeaderFocusTimerPill en={en} />
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
@@ -1991,7 +2013,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           onClose={() => {
             setWhatsNew349Open(false);
             try {
-              localStorage.setItem("biohq_seen_3_9_5", "1");
+              localStorage.setItem("biohq_seen_4_0_0", "1");
             } catch {
               // ignore
             }

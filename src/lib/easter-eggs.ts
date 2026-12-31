@@ -1,5 +1,5 @@
 /**
- * Subtle, respectful biology & Yeshiva Easter eggs (v3.9.5).
+ * Subtle, respectful biology & Yeshiva Easter eggs (v4.0.0).
  * Never interrupts active Bagrut simulators or blocks studying.
  */
 

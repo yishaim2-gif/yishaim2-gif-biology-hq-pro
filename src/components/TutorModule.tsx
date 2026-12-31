@@ -151,11 +151,11 @@ export default function TutorModule({
       role: "assistant",
       text: compactBrowserMode
         ? isEn
-          ? "Connected live to Campus IL (v3.9.5) 🟢\nI'll keep answers short & natural by default — highlight text on the page or ask below!"
-          : "מחובר חי לקמפוס IL (v3.9.5) 🟢\nברירת מחדל: תשובות קצרות, טבעיות ולעניין (בלי תבניות חופרות). סמן טקסט בדף או שאל כאן למטה!"
+          ? "Connected live to Campus IL (v4.0.0) 🟢\nI'll keep answers short & natural by default — highlight text on the page or ask below!"
+          : "מחובר חי לקמפוס IL (v4.0.0) 🟢\nברירת מחדל: תשובות קצרות, טבעיות ולעניין (בלי תבניות חופרות). סמן טקסט בדף או שאל כאן למטה!"
         : isEn
-          ? `Hi ${player}! I'm the Biology HQ PRO (v3.9.5) AI Tutor — concise natural answers by default, live Campus IL reading, smart offline MiniSearch RAG, and 1-click '+ FSRS' cards.${stageWelcomeHint}\nChoose a mode above:\n🧬 Biology Tutor (043381, graphs & screenshots)\n🎯 Bagrut Strategist & Schedule\n🛠️ Simple Tech Help`
-          : `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.9.5) — תשובות קצרות וטבעיות מבוססות סיכומים, קריאה חיה של קמפוס IL, מצב אופליין חכם וכפתורי ״+ כרטיסיית FSRS״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים\n🛠️ עזרה פשוטה וידידותית`,
+          ? `Hi ${player}! I'm the Biology HQ PRO (v4.0.0) AI Tutor — concise natural answers by default, live Campus IL reading, smart offline MiniSearch RAG, and 1-click '+ FSRS' cards.${stageWelcomeHint}\nChoose a mode above:\n🧬 Biology Tutor (043381, graphs & screenshots)\n🎯 Bagrut Strategist & Schedule\n🛠️ Simple Tech Help`
+          : `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v4.0.0) — תשובות קצרות וטבעיות מבוססות סיכומים, קריאה חיה של קמפוס IL, מצב אופליין חכם וכפתורי ״+ כרטיסיית FSRS״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים\n🛠️ עזרה פשוטה וידידותית`,
     },
   ]);
   const [inputText, setInputText] = useState("");

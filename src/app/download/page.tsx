@@ -174,7 +174,7 @@ export default function DownloadProjectPage() {
           <div className="p-8 pt-6">
           <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-3 py-1 text-xs font-extrabold text-teal-800 dark:text-teal-300">
             <Sparkles className="h-3.5 w-3.5" />
-            <span>התקנה פשוטה ב-3 שלבים • גרסה 3.9.5</span>
+            <span>התקנה פשוטה ב-3 שלבים • גרסה 4.0.0</span>
           </span>
           <h1 className="mt-3 text-2xl font-black sm:text-3xl">הורדת מפקדת הביולוגיה PRO למחשב</h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">

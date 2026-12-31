@@ -18,7 +18,7 @@ try {
   autoUpdater = null;
 }
 
-const APP_VERSION = "3.9.5";
+const APP_VERSION = "4.0.0";
 const ACCEPT_LANG_HE = "he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7";
 const SESSION_PARTITION = "persist:biohq";
 const CAMPUS_PARTITION = "persist:campusil";

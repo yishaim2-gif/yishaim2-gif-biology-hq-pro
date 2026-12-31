@@ -1,5 +1,5 @@
-const APP_VERSION = "3.9.5";
-const CACHE_NAME = "biohq-pro-v3.9.5";
+const APP_VERSION = "4.0.0";
+const CACHE_NAME = "biohq-pro-v4.0.0";
 // Critical: never reload automatically when connectivity returns mid-answer!
 const RELOAD_ON_ONLINE = false;
 const STATIC_ASSETS = [

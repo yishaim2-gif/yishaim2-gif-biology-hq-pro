@@ -11,6 +11,10 @@ interface WhatsNewModal349Props {
 
 const HIGHLIGHTS_390 = [
   {
+    title: "חדש ב-v4.0.0: טיימר מיקוד קבוע (25/45/5) בסרגל העליון + תיקון התקנה אוטומטית",
+    desc: "נוסף טיימר פומודורו קומפקטי בבר העליון שנשאר חי בכל לשונית (כולל קמפוס IL) עם התראת צליל עדינה. בנוסף תוקנה הסתרת חלונות/תפריט מנהל מאחורי הדפדפן החי ושופרה ההתקנה האוטומטית ב-Windows.",
+  },
+  {
     title: "שמירת שיחות AI מלאה גם בקורא AI + בידוד בענן (ai_chats:<player>)",
     desc: "כל שיחה בקמפוס IL / קורא AI נשמרת אוטומטית בשורה נפרדת בענן ובמכשיר (כולל תשובות אופליין וזיהוי תמונה כפולה), נפתחת בדיוק מאיפה שעצרת, וכוללת כפתור היסטוריה נוח גם בחלונית הצרה (340px).",
   },
@@ -32,7 +36,7 @@ const HIGHLIGHTS_390 = [
   },
 ];
 
-/** One-time "What's New in v3.9.5" modal (controlled by localStorage key biohq_seen_3_9_5). */
+/** One-time "What's New in v4.0.0" modal (controlled by localStorage key biohq_seen_4_0_0). */
 export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNewModal349Props) {
   if (!open) return null;
 
@@ -40,7 +44,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="מה חדש בגרסה 3.9.5"
+      aria-label="מה חדש בגרסה 4.0.0"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -51,7 +55,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-black text-brand">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>מהדורת אבטחה v3.9.5</span>
+              <span>מהדורת אבטחה v4.0.0</span>
             </span>
             <h2 className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               מה חדש במפקדת הביולוגיה PRO?
