@@ -18,7 +18,7 @@ try {
   autoUpdater = null;
 }
 
-const APP_VERSION = "3.9.0";
+const APP_VERSION = "3.9.5";
 const ACCEPT_LANG_HE = "he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7";
 const SESSION_PARTITION = "persist:biohq";
 const CAMPUS_PARTITION = "persist:campusil";
@@ -491,9 +491,26 @@ function injectUpdateBannerIfNeeded() {
   mainWindow.webContents.executeJavaScript(script, true).catch(() => undefined);
 }
 
+let autoInstallTimer = null;
+let autoInstallPostponed = false;
+let lastFocusUpdateCheckAt = 0;
+
+function cancelAutoInstall() {
+  autoInstallPostponed = true;
+  if (autoInstallTimer) {
+    clearTimeout(autoInstallTimer);
+    autoInstallTimer = null;
+  }
+}
+
 function injectUpdateDownloadedBanner(version) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const safeTag = String(version || "").replace(/[^0-9A-Za-z._-]/g, "");
+  autoInstallPostponed = false;
+  if (autoInstallTimer) {
+    clearTimeout(autoInstallTimer);
+    autoInstallTimer = null;
+  }
   const script = `(() => {
     try {
       const old = document.getElementById("biohq-update-banner");
@@ -502,32 +519,51 @@ function injectUpdateDownloadedBanner(version) {
       bar.id = "biohq-update-banner";
       bar.dir = "rtl";
       bar.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:10px;background:#0f172a;color:#fff;border:1.5px solid #10b981;border-radius:16px;padding:9px 14px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:700;box-shadow:0 14px 36px rgba(0,0,0,.42);";
+      let secs = 4;
       const label = document.createElement("span");
-      label.textContent = "העדכון האוטומטי ירד בהצלחה" + (${JSON.stringify(safeTag)} ? " (v" + ${JSON.stringify(safeTag)} + ")" : "") + "!";
+      const updateText = () => {
+        label.textContent = "העדכון האוטומטי ירד" + (${JSON.stringify(safeTag)} ? " (v" + ${JSON.stringify(safeTag)} + ")" : "") + " — מתקין ומפעיל מחדש אוטומטית בעוד " + secs + " שנ׳…";
+      };
+      updateText();
+      const timerId = window.setInterval(() => {
+        secs -= 1;
+        if (secs <= 0) {
+          window.clearInterval(timerId);
+          label.textContent = "מתקין עכשיו ומפעיל מחדש…";
+        } else {
+          updateText();
+        }
+      }, 1000);
       const installBtn = document.createElement("button");
       installBtn.type = "button";
-      installBtn.textContent = "התקן והפעל מחדש עכשיו";
-      installBtn.style.cssText = "background:#10b981;color:#052e16;border:none;border-radius:10px;padding:6px 12px;font-size:12px;font-weight:900;cursor:pointer;";
+      installBtn.textContent = "עכשיו";
+      installBtn.style.cssText = "background:#10b981;color:#052e16;border:none;border-radius:10px;padding:5px 10px;font-size:12px;font-weight:900;cursor:pointer;";
       installBtn.onclick = () => {
+        window.clearInterval(timerId);
         installBtn.disabled = true;
-        installBtn.textContent = "מתקין…";
+        label.textContent = "מתקין עכשיו ומפעיל מחדש…";
         if (window.bioDesktop && typeof window.bioDesktop.installUpdate === "function") {
           void window.bioDesktop.installUpdate();
         }
       };
-      const closeBtn = document.createElement("button");
-      closeBtn.type = "button";
-      closeBtn.textContent = "✕";
-      closeBtn.setAttribute("aria-label", "סגור הודעת עדכון");
-      closeBtn.style.cssText = "background:transparent;border:none;color:#94a3b8;font-size:13px;cursor:pointer;padding:0 4px;";
-      closeBtn.onclick = () => bar.remove();
       bar.appendChild(label);
       bar.appendChild(installBtn);
-      bar.appendChild(closeBtn);
       document.body.appendChild(bar);
     } catch {}
   })();`;
   mainWindow.webContents.executeJavaScript(script, true).catch(() => undefined);
+
+  // Zero-click silent update: install & relaunch automatically after 4 seconds
+  autoInstallTimer = setTimeout(() => {
+    if (autoInstallPostponed || !autoUpdater) return;
+    try {
+      logDesktop(`auto-installing downloaded update v${safeTag} silently`);
+      autoUpdater.quitAndInstall(true, true);
+    } catch (err) {
+      logDesktop(`automatic quitAndInstall failed: ${String(err)}`);
+    }
+  }, 4200);
+  autoInstallTimer.unref?.();
 }
 
 let periodicUpdateTimer = null;
@@ -566,13 +602,19 @@ async function runSingleBackgroundUpdateCheck() {
 function checkForUpdatesInBackground() {
   setTimeout(() => {
     void runSingleBackgroundUpdateCheck();
-  }, 2500).unref?.();
+  }, 2000).unref?.();
   if (!periodicUpdateTimer) {
     periodicUpdateTimer = setInterval(() => {
       void runSingleBackgroundUpdateCheck();
-    }, 20 * 60 * 1000);
+    }, 10 * 60 * 1000);
     periodicUpdateTimer.unref?.();
   }
+}
+
+function maybeCheckUpdateOnFocus() {
+  if (Date.now() - lastFocusUpdateCheckAt < 5 * 60 * 1000) return;
+  lastFocusUpdateCheckAt = Date.now();
+  void runSingleBackgroundUpdateCheck();
 }
 
 function createSplashWindow() {
@@ -671,6 +713,7 @@ function createWindow() {
   }, 4000);
 
   mainWindow.on("close", () => saveWindowState());
+  mainWindow.on("focus", () => maybeCheckUpdateOnFocus());
   mainWindow.on("resized", () => saveWindowState());
   mainWindow.on("moved", () => saveWindowState());
 
@@ -1593,7 +1636,8 @@ if (!gotSingleInstanceLock) {
         return { ok: false, fallbackUrl: DIRECT_EXE_FALLBACK_URL };
       }
       try {
-        autoUpdater.quitAndInstall(false, true);
+        cancelAutoInstall();
+        autoUpdater.quitAndInstall(true, true);
         return { ok: true };
       } catch (err) {
         logDesktop(`install-update failed: ${String(err)}`);

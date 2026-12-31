@@ -11,12 +11,16 @@ interface WhatsNewModal349Props {
 
 const HIGHLIGHTS_390 = [
   {
-    title: "שדרוג אבטחה ופרטיות מקסימלי (נעילה אוטומטית כל 30 דקות)",
-    desc: "גם באותו מכשיר: אם יצאת או לא היית פעיל מעל 30 דקות, תתבקש להזין שוב את הסיסמה האישית שלך. עוגיות HttpOnly חתומות + הצפנת PBKDF2 + אפשרות לניתוק כפוי של כל המכשירים מפאנל המנהל.",
+    title: "שמירת שיחות AI מלאה גם בקורא AI + בידוד בענן (ai_chats:<player>)",
+    desc: "כל שיחה בקמפוס IL / קורא AI נשמרת אוטומטית בשורה נפרדת בענן ובמכשיר (כולל תשובות אופליין וזיהוי תמונה כפולה), נפתחת בדיוק מאיפה שעצרת, וכוללת כפתור היסטוריה נוח גם בחלונית הצרה (340px).",
   },
   {
-    title: "אחסון חיצוני (Supabase) מבודד ו-100% אמין + תיקון שמירת סיסמאות",
-    desc: "תוקן הבאג שבו סיסמאות PBKDF2 של חברים לא זוהו כפעילות! כל סיסמאות המשתמשים נשמרות עכשיו בשורה נפרדת ומבודדת (auth_pins_v1) כך ששום כתיבה אחרת לא יכולה לדרוס אותן, עם ניסיונות חוזרים ובדיקת בריאות חיה למנהל.",
+    title: "עדכון אוטומטי שקט לגמרי (אפס לחיצות!)",
+    desc: "באפליקציית המחשב: בדיקה כל 10 דקות ובפוקוס על החלון, והתקנה אוטומטית שקטה אחרי ספירה לאחור של 4 שניות. באתר: בדיקה כל 5 דקות ושמירת טיוטות אוטומטית לפני רענון (לא באמצע הקלדה!).",
+  },
+  {
+    title: "נעילה מסונכרנת בין טאבים + אזהרת 2 דקות + קפיצת +0.5 אוטומטית",
+    desc: "נעילה/התנתקות בטאב אחד נועלת מיד את כל שאר הטאבים הפתוחים (BroadcastChannel), באנר עדין 2 דקות לפני נעילה עם ״המשך למידה״, וסקריפט bump-version.mjs לקפיצת +0.5 עקבית בכל שחרור.",
   },
   {
     title: "שליטה מוחלטת למנהל + עדכון אוטומטי אמיתי",
@@ -28,7 +32,7 @@ const HIGHLIGHTS_390 = [
   },
 ];
 
-/** One-time "What's New in v3.9.0" modal (controlled by localStorage key biohq_seen_3_9_0). */
+/** One-time "What's New in v3.9.5" modal (controlled by localStorage key biohq_seen_3_9_5). */
 export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNewModal349Props) {
   if (!open) return null;
 
@@ -36,7 +40,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="מה חדש בגרסה 3.9.0"
+      aria-label="מה חדש בגרסה 3.9.5"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -47,7 +51,7 @@ export default function WhatsNewModal349({ open, onClose, onOpenGuide }: WhatsNe
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-black text-brand">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>מהדורת אבטחה v3.9.0</span>
+              <span>מהדורת אבטחה v3.9.5</span>
             </span>
             <h2 className="mt-1.5 text-xl font-black text-slate-900 dark:text-white">
               מה חדש במפקדת הביולוגיה PRO?

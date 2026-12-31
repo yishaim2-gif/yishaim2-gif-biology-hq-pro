@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
           accentColor: ["teal", "indigo", "emerald", "sky", "rose"].includes(incoming.accentColor)
             ? incoming.accentColor
             : "teal",
-          version: typeof incoming.version === "string" && incoming.version.trim() ? incoming.version.trim().slice(0, 20) : "3.9.0",
+          version: typeof incoming.version === "string" && incoming.version.trim() ? incoming.version.trim().slice(0, 20) : "3.9.5",
           defaultAiEngine:
             incoming.defaultAiEngine === "groq" || incoming.defaultAiEngine === "gemini"
               ? incoming.defaultAiEngine

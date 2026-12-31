@@ -241,8 +241,8 @@ export default function WelcomeTourModal({
               <div>
                 <h2 className="text-lg font-black text-slate-900 dark:text-white">
                   {en
-                    ? "Welcome to Biology HQ PRO (v3.9.0)"
-                    : "ברוכים הבאים למפקדת הביולוגיה PRO (v3.9.0)"}
+                    ? "Welcome to Biology HQ PRO (v3.9.5)"
+                    : "ברוכים הבאים למפקדת הביולוגיה PRO (v3.9.5)"}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                   {en

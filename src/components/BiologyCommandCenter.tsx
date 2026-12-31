@@ -124,6 +124,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     allowCancel?: boolean;
   } | null>(null);
   const [pendingWebUpdate, setPendingWebUpdate] = useState<string | null>(null);
+  const [preLockWarning, setPreLockWarning] = useState(false);
+  const [autoUpdateSecs, setAutoUpdateSecs] = useState<number | null>(null);
   const [fxMuted, setFxMuted] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>("");
@@ -325,7 +327,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         setFontScale(savedScale);
         document.documentElement.setAttribute("data-font-scale", savedScale);
       }
-      if (localStorage.getItem("biohq_seen_3_9_0") !== "1") {
+      if (localStorage.getItem("biohq_seen_3_9_5") !== "1") {
         setWhatsNew349Open(true);
       }
       setFxMuted(isEffectsMuted());
@@ -383,10 +385,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           setLoggedIn(true);
           markUserActive(target);
           if (target !== initialData.player) void fetchBootstrap(target);
-          if (localStorage.getItem(`biohq_tour_seen_v3_9_0_${target}`) !== "1") {
+          if (localStorage.getItem(`biohq_tour_seen_v3_9_5_${target}`) !== "1") {
             setTourInitialStep(0);
             setTourOpen(true);
-            localStorage.setItem(`biohq_tour_seen_v3_9_0_${target}`, "1");
+            localStorage.setItem(`biohq_tour_seen_v3_9_5_${target}`, "1");
           }
           // Verify signed HttpOnly cookie with server when online (catches force-logout epoch)
           if (hasPersonalPin && navigator.onLine) {
@@ -734,10 +736,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       localStorage.setItem("biohq_group_auth_v2", "1");
       localStorage.setItem("biohq_player", chosenPlayer);
       markUserActive(chosenPlayer);
-      if (localStorage.getItem(`biohq_tour_seen_v3_9_0_${chosenPlayer}`) !== "1") {
+      if (localStorage.getItem(`biohq_tour_seen_v3_9_5_${chosenPlayer}`) !== "1") {
         setTourInitialStep(0);
         setTourOpen(true);
-        localStorage.setItem(`biohq_tour_seen_v3_9_0_${chosenPlayer}`, "1");
+        localStorage.setItem(`biohq_tour_seen_v3_9_5_${chosenPlayer}`, "1");
       }
     } catch {}
     setLoggedIn(true);
@@ -774,8 +776,17 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   const handleReturnToLogin = () => {
     setProfileMenuOpen(false);
+    setPreLockWarning(false);
     try {
       localStorage.removeItem(`biohq_last_active_at_${player}`);
+      const bc = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("biohq-auth") : null;
+      bc?.postMessage({
+        type: "lock",
+        player,
+        reasonHe: "התנתקת מהפרופיל — יש להזין סיסמה כדי להיכנס שוב.",
+        reasonEn: "You signed out — please re-enter your PIN to continue.",
+      });
+      bc?.close();
     } catch {
       // ignore
     }
@@ -783,7 +794,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     setLoggedIn(false);
   };
 
-  // Enforce 30-min (or admin-configured) session timeout even on the same device + 5-min sliding cookie heartbeat
+  // Enforce 30-min session timeout across ALL tabs via BroadcastChannel + 2-min warning + 5-min sliding cookie heartbeat
   useEffect(() => {
     if (!loggedIn || !player) return;
     const hasPersonalPin = Boolean(effectiveData.hasPinByPlayer?.[player]);
@@ -802,10 +813,14 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     };
 
     const effectiveTimeoutMs = sharedPcEnabled ? Math.min(sessionTimeoutMs, 15 * 60_000) : sessionTimeoutMs;
+    const warnBeforeMs = Math.min(2 * 60_000, Math.floor(effectiveTimeoutMs * 0.25));
     const lastHeartbeatRef = { current: Date.now() };
     let idleTimer: number | undefined;
+    let warnTimer: number | undefined;
+    let authChannel: BroadcastChannel | null = null;
 
-    const lockNow = async (reasonHe: string, reasonEn: string) => {
+    const lockNow = async (reasonHe: string, reasonEn: string, broadcast = true) => {
+      setPreLockWarning(false);
       try {
         const { flushAllCloudSaves } = await import("@/lib/cloud-sync");
         await flushAllCloudSaves();
@@ -816,6 +831,13 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         sessionStorage.removeItem("biohq_admin_token");
       } catch {
         // ignore
+      }
+      if (broadcast && authChannel) {
+        try {
+          authChannel.postMessage({ type: "lock", player, reasonHe, reasonEn });
+        } catch {
+          // ignore
+        }
       }
       void fetch("/api/admin/login", { method: "DELETE" }).catch(() => undefined);
       setAdminOpen(false);
@@ -834,17 +856,33 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       toast(isEnglishPlayer(player) ? reasonEn : reasonHe, "info");
     };
 
-    const recordActivity = () => {
-      markUserActive(player);
+    const scheduleTimers = () => {
       if (idleTimer) window.clearTimeout(idleTimer);
-      idleTimer = window.setTimeout(() => {
-        if (hasPersonalPin || sharedPcEnabled) {
+      if (warnTimer) window.clearTimeout(warnTimer);
+      if (hasPersonalPin || sharedPcEnabled) {
+        warnTimer = window.setTimeout(() => {
+          setPreLockWarning(true);
+        }, Math.max(5_000, effectiveTimeoutMs - warnBeforeMs));
+        idleTimer = window.setTimeout(() => {
           void lockNow(
             `הפרופיל ננעל אוטומטית לאחר ${Math.round(effectiveTimeoutMs / 60_000)} דקות ללא פעילות (כל הטיוטות נשמרו).`,
             `Profile auto-locked after ${Math.round(effectiveTimeoutMs / 60_000)} min of inactivity (all drafts saved).`
           );
+        }, effectiveTimeoutMs);
+      }
+    };
+
+    const recordActivity = (broadcast = true) => {
+      setPreLockWarning(false);
+      markUserActive(player);
+      scheduleTimers();
+      if (broadcast && authChannel) {
+        try {
+          authChannel.postMessage({ type: "active", player, at: Date.now() });
+        } catch {
+          // ignore
         }
-      }, effectiveTimeoutMs);
+      }
 
       // Gentle sliding refresh of signed HttpOnly cookie every 5 minutes while actively studying
       if (hasPersonalPin && navigator.onLine && Date.now() - lastHeartbeatRef.current > 5 * 60_000) {
@@ -866,6 +904,29 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       }
     };
 
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        authChannel = new BroadcastChannel("biohq-auth");
+        authChannel.onmessage = (ev: MessageEvent<{ type?: string; player?: string; reasonHe?: string; reasonEn?: string }>) => {
+          const msg = ev.data;
+          if (!msg || msg.player !== player) return;
+          if (msg.type === "lock") {
+            void lockNow(
+              msg.reasonHe || "הפרופיל ננעל מטאב אחר — נא להזין שוב את הקוד האישי.",
+              msg.reasonEn || "Profile locked from another tab — please re-enter your PIN.",
+              false
+            );
+          } else if (msg.type === "active") {
+            setPreLockWarning(false);
+            lastHeartbeatRef.current = Date.now();
+            scheduleTimers();
+          }
+        };
+      } catch {
+        authChannel = null;
+      }
+    }
+
     const onVisibilityOrFocus = () => {
       if (document.visibilityState === "hidden") {
         markUserActive(player);
@@ -878,38 +939,74 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           `More than ${Math.round(effectiveTimeoutMs / 60_000)} min have passed since you left — please re-enter your PIN.`
         );
       } else {
-        recordActivity();
+        recordActivity(true);
       }
+      // Also quietly check for a newer live web version on tab return
+      if (navigator.onLine) void fetchBootstrap(player);
     };
 
     const onPageExit = () => markUserActive(player);
+    const onPointer = () => recordActivity(true);
 
     const events = ["pointerdown", "keydown", "scroll"];
-    for (const ev of events) window.addEventListener(ev, recordActivity, { passive: true });
+    for (const ev of events) window.addEventListener(ev, onPointer, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityOrFocus);
     window.addEventListener("pagehide", onPageExit);
     window.addEventListener("beforeunload", onPageExit);
     window.addEventListener("biohq-privacy-changed", syncFromEvent);
-    recordActivity();
+    recordActivity(false);
 
     return () => {
       if (idleTimer) window.clearTimeout(idleTimer);
-      for (const ev of events) window.removeEventListener(ev, recordActivity);
+      if (warnTimer) window.clearTimeout(warnTimer);
+      if (authChannel) authChannel.close();
+      for (const ev of events) window.removeEventListener(ev, onPointer);
       document.removeEventListener("visibilitychange", onVisibilityOrFocus);
       window.removeEventListener("pagehide", onPageExit);
       window.removeEventListener("beforeunload", onPageExit);
       window.removeEventListener("biohq-privacy-changed", syncFromEvent);
     };
-  }, [effectiveData.hasPinByPlayer, loggedIn, markUserActive, player, sessionTimeoutMs, toast]);
+  }, [effectiveData.hasPinByPlayer, fetchBootstrap, loggedIn, markUserActive, player, sessionTimeoutMs, toast]);
 
-  // Gentle periodic web version check every 15 minutes (never interrupts mid-answer)
+  // Zero-click periodic web version check every 5 minutes
   useEffect(() => {
     if (!loggedIn) return;
     const t = window.setInterval(() => {
       if (navigator.onLine) void fetchBootstrap(player);
-    }, 15 * 60_000);
+    }, 5 * 60_000);
     return () => window.clearInterval(t);
   }, [fetchBootstrap, loggedIn, player]);
+
+  // Zero-click automatic web update once a newer version is detected (flushes saves first!)
+  useEffect(() => {
+    if (!pendingWebUpdate) {
+      setAutoUpdateSecs(null);
+      return;
+    }
+    let remaining = 4;
+    setAutoUpdateSecs(remaining);
+    const tick = window.setInterval(() => {
+      const active = document.activeElement as HTMLElement | null;
+      const isTyping =
+        active &&
+        (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable);
+      if (isTyping) return; // gently wait until student finishes typing sentence
+      remaining -= 1;
+      if (remaining <= 0) {
+        window.clearInterval(tick);
+        setAutoUpdateSecs(0);
+        void import("@/lib/cloud-sync")
+          .then((m) => m.flushAllCloudSaves())
+          .catch(() => undefined)
+          .finally(() => {
+            void refreshWebAppSafely(false);
+          });
+      } else {
+        setAutoUpdateSecs(remaining);
+      }
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, [pendingWebUpdate]);
 
   const handleJoinLiveRoom = (room: LiveRoom) => {
     setPracticeLaunch({
@@ -996,30 +1093,59 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
   return (
     <div dir={en ? "ltr" : "rtl"} className="app-canvas flex min-h-screen text-slate-900 dark:text-slate-100">
+      {preLockWarning && (
+        <div
+          dir={en ? "ltr" : "rtl"}
+          className="no-print fixed top-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-amber-400 bg-amber-950/95 px-4 py-2.5 text-xs font-bold text-amber-100 shadow-2xl"
+        >
+          <span>
+            {en
+              ? "Session will auto-lock in ~2 min due to inactivity."
+              : "הסשן יינעל אוטומטית בעוד כ-2 דקות מחוסר פעילות."}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              markUserActive(player);
+              setPreLockWarning(false);
+              void fetch("/api/user-pin", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "touch_session" }),
+              }).catch(() => undefined);
+            }}
+            className="rounded-xl bg-amber-400 px-3 py-1 text-[11px] font-black text-amber-950 hover:bg-amber-300 cursor-pointer"
+          >
+            {en ? "Stay signed in" : "המשך למידה"}
+          </button>
+        </div>
+      )}
+
       {pendingWebUpdate && (
         <div
           dir={en ? "ltr" : "rtl"}
           className="no-print fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-emerald-400 bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xl"
         >
           <span>
-            {en
-              ? `New version available (v${pendingWebUpdate})!`
-              : `גרסה חדשה זמינה (v${pendingWebUpdate})!`}
+            {autoUpdateSecs !== null && autoUpdateSecs > 0
+              ? en
+                ? `Updating automatically to v${pendingWebUpdate} in ${autoUpdateSecs}s (saves preserved)…`
+                : `מעדכן אוטומטית לגרסה v${pendingWebUpdate} בעוד ${autoUpdateSecs} שנ׳ (הטיוטות נשמרות)…`
+              : en
+                ? `Updating now to v${pendingWebUpdate}…`
+                : `מעדכן עכשיו לגרסה v${pendingWebUpdate}…`}
           </span>
           <button
             type="button"
-            onClick={() => void refreshWebAppSafely(false)}
+            onClick={() => {
+              void import("@/lib/cloud-sync")
+                .then((m) => m.flushAllCloudSaves())
+                .catch(() => undefined)
+                .finally(() => void refreshWebAppSafely(false));
+            }}
             className="rounded-xl bg-emerald-500 px-3 py-1 text-[11px] font-black text-emerald-950 hover:bg-emerald-400 cursor-pointer"
           >
-            {en ? "Update now" : "עדכן עכשיו"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPendingWebUpdate(null)}
-            className="text-slate-400 hover:text-white cursor-pointer"
-            aria-label={en ? "Dismiss update notice" : "סגור הודעת עדכון"}
-          >
-            ✕
+            {en ? "Now" : "עכשיו"}
           </button>
         </div>
       )}
@@ -1082,7 +1208,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                       "info"
                     );
                   }}
-                  title={t("מה חדש ב-v3.9.0 וקיצורי מקלדת (?)", "What's new in v3.9.0 & shortcuts (?)")}
+                  title={t("מה חדש ב-v3.9.5 וקיצורי מקלדת (?)", "What's new in v3.9.5 & shortcuts (?)")}
                   className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10px] font-extrabold text-brand hover:opacity-80 tabular-nums cursor-pointer"
                 >
                   v{sc.version}
@@ -1810,7 +1936,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           onClose={() => {
             setWhatsNew349Open(false);
             try {
-              localStorage.setItem("biohq_seen_3_9_0", "1");
+              localStorage.setItem("biohq_seen_3_9_5", "1");
             } catch {
               // ignore
             }

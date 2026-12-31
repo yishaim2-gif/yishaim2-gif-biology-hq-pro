@@ -151,11 +151,11 @@ export default function TutorModule({
       role: "assistant",
       text: compactBrowserMode
         ? isEn
-          ? "Connected live to Campus IL (v3.9.0) 🟢\nI'll keep answers short & natural by default — highlight text on the page or ask below!"
-          : "מחובר חי לקמפוס IL (v3.9.0) 🟢\nברירת מחדל: תשובות קצרות, טבעיות ולעניין (בלי תבניות חופרות). סמן טקסט בדף או שאל כאן למטה!"
+          ? "Connected live to Campus IL (v3.9.5) 🟢\nI'll keep answers short & natural by default — highlight text on the page or ask below!"
+          : "מחובר חי לקמפוס IL (v3.9.5) 🟢\nברירת מחדל: תשובות קצרות, טבעיות ולעניין (בלי תבניות חופרות). סמן טקסט בדף או שאל כאן למטה!"
         : isEn
-          ? `Hi ${player}! I'm the Biology HQ PRO (v3.9.0) AI Tutor — concise natural answers by default, live Campus IL reading, smart offline MiniSearch RAG, and 1-click '+ FSRS' cards.${stageWelcomeHint}\nChoose a mode above:\n🧬 Biology Tutor (043381, graphs & screenshots)\n🎯 Bagrut Strategist & Schedule\n🛠️ Simple Tech Help`
-          : `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.9.0) — תשובות קצרות וטבעיות מבוססות סיכומים, קריאה חיה של קמפוס IL, מצב אופליין חכם וכפתורי ״+ כרטיסיית FSRS״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים\n🛠️ עזרה פשוטה וידידותית`,
+          ? `Hi ${player}! I'm the Biology HQ PRO (v3.9.5) AI Tutor — concise natural answers by default, live Campus IL reading, smart offline MiniSearch RAG, and 1-click '+ FSRS' cards.${stageWelcomeHint}\nChoose a mode above:\n🧬 Biology Tutor (043381, graphs & screenshots)\n🎯 Bagrut Strategist & Schedule\n🛠️ Simple Tech Help`
+          : `שלום! אני העוזר החכם של מפקדת הביולוגיה PRO (v3.9.5) — תשובות קצרות וטבעיות מבוססות סיכומים, קריאה חיה של קמפוס IL, מצב אופליין חכם וכפתורי ״+ כרטיסיית FSRS״.${stageWelcomeHint}\nאפשר לבחור למעלה בין 3 כובעים:\n🧬 מורה ביולוגיה (פתרונות 043381, גרפים וצילומי מסך)\n🎯 אסטרטג בגרות ולוח זמנים\n🛠️ עזרה פשוטה וידידותית`,
     },
   ]);
   const [inputText, setInputText] = useState("");
@@ -197,18 +197,84 @@ export default function TutorModule({
   const [selectedExamId, setSelectedExamId] = useState<string>("");
   const [selectedQuestionRef, setSelectedQuestionRef] = useState<string>("");
 
-  // Cloud AI conversation memory (biohq_state)
+  // Cloud + local AI conversation memory (works reliably in BOTH Tutor and AI Reader / Campus IL!)
   const [threads, setThreads] = useState<SavedAiThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [loadingThreads, setLoadingThreads] = useState(false);
+  const threadsLocalKey = `biohq_ai_threads_${player}`;
+  const activeThreadLocalKey = `biohq_ai_active_thread_${player}_${compactBrowserMode ? "browser" : "tutor"}`;
+  const lastScreenshotSigRef = useRef<string>("");
+
+  const readLocalThreads = (): SavedAiThread[] => {
+    try {
+      const raw = localStorage.getItem(threadsLocalKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? (parsed as SavedAiThread[]) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const writeLocalThreads = (list: SavedAiThread[]) => {
+    try {
+      localStorage.setItem(threadsLocalKey, JSON.stringify(list.slice(0, 50)));
+    } catch {
+      // ignore quota
+    }
+  };
+
+  const setActiveThreadPersisted = (id: string | null) => {
+    setActiveThreadId(id);
+    try {
+      if (id) localStorage.setItem(activeThreadLocalKey, id);
+      else localStorage.removeItem(activeThreadLocalKey);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     let alive = true;
+    const localList = readLocalThreads();
+    if (localList.length > 0) setThreads(localList);
+
+    const restoreSavedActive = (list: SavedAiThread[]) => {
+      try {
+        const savedId = localStorage.getItem(activeThreadLocalKey);
+        if (!savedId) return;
+        const found = list.find((t) => t.id === savedId);
+        if (!found || found.messages.length === 0) return;
+        setActiveThreadId(found.id);
+        setTutorMode(found.tutorMode);
+        setMessages(
+          found.messages.map((m) => ({
+            id: m.id,
+            role: m.role,
+            text: m.hadImage ? `[תמונה צורפה]\n${m.text}` : m.text,
+            modelUsed: m.modelUsed,
+            savedToUnit: m.savedToUnit,
+          }))
+        );
+      } catch {
+        // ignore
+      }
+    };
+
+    if (localList.length > 0) restoreSavedActive(localList);
+
     setLoadingThreads(true);
     fetch(`/api/ai-history?player=${encodeURIComponent(player)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (alive && json && Array.isArray(json.threads)) setThreads(json.threads);
+        if (!alive) return;
+        if (json && Array.isArray(json.threads)) {
+          const cloudList = json.threads as SavedAiThread[];
+          setThreads(cloudList);
+          writeLocalThreads(cloudList);
+          if (localList.length === 0 && cloudList.length > 0) {
+            restoreSavedActive(cloudList);
+          }
+        }
       })
       .catch(() => undefined)
       .finally(() => {
@@ -217,11 +283,49 @@ export default function TutorModule({
     return () => {
       alive = false;
     };
-  }, [player]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [player, activeThreadLocalKey]);
 
-  const persistThread = async (threadId: string, nextMessages: ChatMessage[], modeOverride?: TutorMode) => {
+  const persistThread = async (
+    threadId: string,
+    nextMessages: ChatMessage[],
+    modeOverride?: TutorMode,
+    meta?: { titleHint?: string; unitId?: number; subchapterId?: string }
+  ) => {
     const clean = nextMessages.filter((m) => m.id !== "welcome");
     if (clean.length === 0) return;
+
+    const firstUser = clean.find((m) => m.role === "user")?.text || "";
+    const autoTitle =
+      (meta?.titleHint && meta.titleHint.trim().slice(0, 60)) ||
+      firstUser.replace(/\s+/g, " ").trim().slice(0, 48) ||
+      (isEn ? "New Chat" : "שיחה חדשה");
+
+    const localSaved: SavedAiThread = {
+      id: threadId,
+      title: autoTitle,
+      tutorMode: modeOverride || tutorMode,
+      unitId: meta?.unitId ?? playerStage?.unitId,
+      subchapterId: meta?.subchapterId ?? playerStage?.subchapterId,
+      messages: clean.slice(-60).map((m) => ({
+        id: m.id,
+        role: m.role,
+        text: m.text.slice(0, 4000),
+        modelUsed: m.modelUsed,
+        savedToUnit: m.savedToUnit,
+        hadImage: Boolean(m.imageDataUrl),
+      })),
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Immediate local mirror so reopening AI Reader never loses even a single message
+    setThreads((prev) => {
+      const merged = [localSaved, ...prev.filter((t) => t.id !== threadId)].slice(0, 50);
+      writeLocalThreads(merged);
+      return merged;
+    });
+    setActiveThreadPersisted(threadId);
+
     try {
       const res = await fetch("/api/ai-history", {
         method: "POST",
@@ -231,24 +335,28 @@ export default function TutorModule({
           playerName: player,
           thread: {
             id: threadId,
+            title: autoTitle,
             tutorMode: modeOverride || tutorMode,
-            unitId: playerStage?.unitId,
-            subchapterId: playerStage?.subchapterId,
+            unitId: meta?.unitId ?? playerStage?.unitId,
+            subchapterId: meta?.subchapterId ?? playerStage?.subchapterId,
             messages: clean,
           },
         }),
       });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json.threads)) setThreads(json.threads);
+        if (Array.isArray(json.threads)) {
+          setThreads(json.threads);
+          writeLocalThreads(json.threads);
+        }
       }
     } catch {
-      // non-fatal
+      // already mirrored locally above
     }
   };
 
   const handleSelectThread = (thread: SavedAiThread) => {
-    setActiveThreadId(thread.id);
+    setActiveThreadPersisted(thread.id);
     setTutorMode(thread.tutorMode);
     setMessages(
       thread.messages.length > 0
@@ -263,7 +371,7 @@ export default function TutorModule({
             {
               id: "welcome",
               role: "assistant",
-              text: "שיחה זו ריקה — אפשר להמשיך לשאול כאן.",
+              text: isEn ? "This chat is empty — ask away!" : "שיחה זו ריקה — אפשר להמשיך לשאול כאן.",
             },
           ]
     );
@@ -271,14 +379,18 @@ export default function TutorModule({
   };
 
   const handleDeleteThread = async (threadId: string) => {
-    setThreads((prev) => prev.filter((t) => t.id !== threadId));
+    setThreads((prev) => {
+      const next = prev.filter((t) => t.id !== threadId);
+      writeLocalThreads(next);
+      return next;
+    });
     if (activeThreadId === threadId) {
-      setActiveThreadId(null);
+      setActiveThreadPersisted(null);
       setMessages([
         {
           id: "welcome",
           role: "assistant",
-          text: "השיחה נמחקה. שיחה חדשה מוכנה!",
+          text: isEn ? "Chat deleted. Ready for a new conversation!" : "השיחה נמחקה. שיחה חדשה מוכנה!",
         },
       ]);
     }
@@ -420,7 +532,12 @@ export default function TutorModule({
         isOfflineRag: true,
         offlineQuestionToQueue: displayUserText,
       };
-      setMessages((prev) => [...prev, userMsg, assistantMsg]);
+      const offThreadId = activeThreadId || `ai-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      setMessages((prev) => {
+        const next = [...prev, userMsg, assistantMsg];
+        void persistThread(offThreadId, next, tutorMode);
+        return next;
+      });
       setInputText("");
       setPendingImage(null);
       setIsOfflineNow(true);
@@ -469,7 +586,18 @@ export default function TutorModule({
       }
     }
 
-    const imgToSend = manualImg || snapshot?.imageDataUrl || null;
+    // Smart screenshot dedup (#4): avoid re-sending the exact same heavy image on follow-up questions
+    let autoImage = snapshot?.imageDataUrl || null;
+    if (!manualImg && autoImage) {
+      const sig = `${autoImage.length}:${autoImage.slice(64, 128)}:${autoImage.slice(-64)}`;
+      if (lastScreenshotSigRef.current === sig && messages.some((m) => m.imageDataUrl)) {
+        autoImage = null;
+      } else {
+        lastScreenshotSigRef.current = sig;
+      }
+    }
+
+    const imgToSend = manualImg || autoImage || null;
     const browserCtxToSend = snapshot?.browserContext || undefined;
     const browserBadge =
       snapshot?.pageLabel ||
@@ -553,10 +681,10 @@ export default function TutorModule({
         browserSnapshotRef: snapshot,
       };
       const threadId = activeThreadId || `ai-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-      if (!activeThreadId) setActiveThreadId(threadId);
+      const titleHint = snapshot?.pageLabel ? `${snapshot.pageLabel} — ${displayUserText}`.slice(0, 56) : undefined;
       setMessages((prev) => {
         const next = [...prev, assistantMsg];
-        void persistThread(threadId, next);
+        void persistThread(threadId, next, tutorMode, { titleHint });
         return next;
       });
     } catch (err) {
@@ -675,14 +803,19 @@ export default function TutorModule({
   };
 
   const handleResetChat = () => {
-    setActiveThreadId(null);
+    setActiveThreadPersisted(null);
+    lastScreenshotSigRef.current = "";
     setMessages([
       {
         id: "welcome",
         role: "assistant",
         text: compactBrowserMode
-          ? "שיחה חדשה נפתחה! שאל כל שאלה על העמוד הפתוח בקמפוס IL — ה-AI קורא אוטומטית את התוכן והתמונה מהדפדפן 🟢"
-          : "שיחה חדשה נפתחה! בחר כובע למעלה (ביולוגיה / אסטרטגיה / עזרה טכנית) ושאל כל שאלה או הדבק צילום מסך.",
+          ? isEn
+            ? "New chat started! Ask anything about the open Campus IL page — AI reads it automatically 🟢"
+            : "שיחה חדשה נפתחה! שאל כל שאלה על העמוד הפתוח בקמפוס IL — ה-AI קורא אוטומטית את התוכן והתמונה מהדפדפן 🟢"
+          : isEn
+            ? "New chat started! Pick a mode above and ask anything or paste a screenshot."
+            : "שיחה חדשה נפתחה! בחר כובע למעלה (ביולוגיה / אסטרטגיה / עזרה טכנית) ושאל כל שאלה או הדבק צילום מסך.",
       },
     ]);
     setPendingImage(null);
@@ -690,12 +823,19 @@ export default function TutorModule({
   };
 
   return (
-    <div className={compactBrowserMode ? "flex h-full min-h-0 flex-col gap-2 lg:flex-row" : "flex flex-col gap-3 lg:flex-row"}>
-      {sidebarOpen && (
+    <div
+      className={
+        compactBrowserMode || slimPanel
+          ? "flex h-full min-h-0 flex-col gap-2"
+          : "flex flex-col gap-3 lg:flex-row"
+      }
+    >
+      {sidebarOpen && !(compactBrowserMode || slimPanel) && (
         <TutorChatsSidebar
           threads={threads}
           activeThreadId={activeThreadId}
           loading={loadingThreads}
+          isEn={isEn}
           onNewChat={handleResetChat}
           onSelectThread={handleSelectThread}
           onDeleteThread={(id) => void handleDeleteThread(id)}
@@ -706,13 +846,17 @@ export default function TutorModule({
           compactBrowserMode ? "h-full min-h-0" : "h-[calc(100vh-8.5rem)] min-h-[580px]"
         }`}
       >
-      {/* Compact Top Control Header (super clean in browser/slim panel mode) */}
+      {/* Compact Top Control Header (History ALWAYS accessible, including in AI Reader / slimPanel!) */}
       <div className={`space-y-1.5 border-b border-slate-200 dark:border-slate-800 ${slimPanel ? "px-3 py-2" : "px-4 py-2.5"}`}>
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <h1 className="truncate text-sm font-black text-slate-900 dark:text-white">
               {compactBrowserMode ? (
-                <span>{slimPanel ? "AI • קצר ולעניין" : "עוזר AI לדפדפן"}</span>
+                <span>{slimPanel ? (isEn ? "AI • Concise" : "AI • קצר ולעניין") : isEn ? "Browser AI Reader" : "עוזר AI לדפדפן"}</span>
+              ) : isEn ? (
+                <>
+                  Smart AI Tutor (<span dir="ltr" className="inline-block tabular-nums">043381</span>)
+                </>
               ) : (
                 <>
                   מורה AI חכם (<span dir="ltr" className="inline-block tabular-nums">043381</span>)
@@ -721,40 +865,47 @@ export default function TutorModule({
             </h1>
             {isOfflineNow && (
               <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-200">
-                אופליין • RAG
+                {isEn ? "Offline • RAG" : "אופליין • RAG"}
               </span>
             )}
             {queuedAiQuestions.length > 0 && (
               <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-black text-sky-800 dark:text-sky-200">
-                {queuedAiQuestions.length} ממתינות
+                {isEn ? `${queuedAiQuestions.length} queued` : `${queuedAiQuestions.length} ממתינות`}
               </span>
             )}
             {!slimPanel && activeModelLabel && (
               <span
                 dir="ltr"
                 className="inline-block rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-200"
-                title="המודל הפעיל כרגע"
+                title={isEn ? "Active model" : "המודל הפעיל כרגע"}
               >
                 {activeModelLabel}
               </span>
             )}
-            {!slimPanel && (
-              <button
-                type="button"
-                onClick={() => setSidebarOpen((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
-              >
-                <History className="h-3.5 w-3.5" />
-                <span>{sidebarOpen ? "הסתר היסטוריה" : "היסטוריה"}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+              title={isEn ? "Saved conversations" : "שיחות שמורות"}
+            >
+              <History className="h-3.5 w-3.5" />
+              <span>
+                {sidebarOpen
+                  ? isEn
+                    ? "Hide"
+                    : "הסתר"
+                  : isEn
+                    ? `History (${threads.length})`
+                    : `היסטוריה (${threads.length})`}
+              </span>
+            </button>
             {!compactBrowserMode && (
               <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900">
               {(
                 [
-                  { id: "biology" as const, label: "🧬 ביולוגיה", activeCls: "btn-brand" },
-                  { id: "strategy" as const, label: "🎯 אסטרטגיה", activeCls: "bg-indigo-600 text-white" },
-                  { id: "tech" as const, label: "🛠️ טכני", activeCls: "bg-amber-600 text-white" },
+                  { id: "biology" as const, label: isEn ? "🧬 Biology" : "🧬 ביולוגיה", activeCls: "btn-brand" },
+                  { id: "strategy" as const, label: isEn ? "🎯 Strategy" : "🎯 אסטרטגיה", activeCls: "bg-indigo-600 text-white" },
+                  { id: "tech" as const, label: isEn ? "🛠️ Tech" : "🛠️ טכני", activeCls: "bg-amber-600 text-white" },
                 ]
               ).map((t) => (
                 <button
@@ -891,6 +1042,21 @@ export default function TutorModule({
       </div>
 
       {/* Messages Stream */}
+      {sidebarOpen && (compactBrowserMode || slimPanel) && (
+        <div className="border-b border-slate-200 bg-slate-50/70 p-2 dark:border-slate-800 dark:bg-slate-900/60">
+          <TutorChatsSidebar
+            compact
+            isEn={isEn}
+            threads={threads}
+            activeThreadId={activeThreadId}
+            loading={loadingThreads}
+            onClose={() => setSidebarOpen(false)}
+            onNewChat={handleResetChat}
+            onSelectThread={handleSelectThread}
+            onDeleteThread={(id) => void handleDeleteThread(id)}
+          />
+        </div>
+      )}
       <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
         {messages.map((msg) => (
           <div
