@@ -39,6 +39,7 @@ import { DEEPENING_COMPARISON } from "@/lib/bagrut-knowledge";
 import { formatHebrewDate } from "@/lib/hebrew-date";
 import { computeStudentProgress, emitProgressChanged } from "@/lib/progress";
 import { formatShortPlayerName } from "@/lib/curriculum";
+import { isEnglishPlayer, isSimpleModePlayer } from "@/lib/i18n";
 import { aiFetch } from "@/lib/ai-client";
 import { buildWeeklySlotIcsEvents, downloadScheduleIcs, printScheduleHtml } from "@/lib/ics-export";
 import dynamic from "next/dynamic";
@@ -593,9 +594,157 @@ export default function HomeTab({
   };
 
   const activeCourseObj = data.courses.find((c) => c.id === (data.curriculumConfig?.activeCourseId || "cell"));
+  const en = isEnglishPlayer(player);
+  const simpleMode = isSimpleModePlayer(player);
+  const weakUnit = useMemo(() => {
+    const practiced = data.units.filter((u) => u.answeredCount > 0);
+    if (practiced.length === 0) return data.units.find((u) => u.id === (data.playerStage?.unitId || 1)) || data.units[0];
+    return [...practiced].sort((a, b) => a.mastery - b.mastery)[0];
+  }, [data.playerStage?.unitId, data.units]);
+
+  if (simpleMode && !showDetails) {
+    return (
+      <div dir={en ? "ltr" : "rtl"} className="space-y-4">
+        <PwaInstallBanner />
+
+        {/* Clean Hero Welcome Card */}
+        <div className="overflow-hidden rounded-3xl border border-teal-500/30 bg-[#071320] text-white shadow-lg">
+          <div className="grid items-center gap-4 md:grid-cols-[1.1fr_1fr]">
+            <div className="relative h-36 w-full overflow-hidden sm:h-44">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand-banner.webp"
+                alt="Biology HQ PRO — ביולוגיה נהורא"
+                className="h-full w-full object-cover object-center"
+              />
+            </div>
+            <div className="space-y-2.5 px-5 pb-5 pt-1 md:py-5">
+              <div className="text-[11px] font-extrabold text-teal-300">
+                {en ? "Nehora Yeshiva • Biology HQ PRO" : "ישיבת נהורא • מפקדת הביולוגיה PRO"}
+              </div>
+              <h1 className="text-2xl font-black tracking-tight">
+                {en ? `Hi ${player}!` : `שלום ${player}!`}
+              </h1>
+              <p className="text-xs leading-relaxed text-slate-200">
+                {data.playerStage?.stageText
+                  ? en
+                    ? `Your saved stage: ${data.playerStage.stageText} • Pick one clear action below.`
+                    : `השלב השמור שלך: ${data.playerStage.stageText} • בחר פעולה אחת פשוטה להתחלה:`
+                  : en
+                    ? "Simple, focused view — pick one button below to start studying."
+                    : "תצוגה פשוטה ונקייה — לחץ על כפתור אחד למטה כדי להתחיל ללמוד."}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Today's 5-Min Focus (#13) */}
+        <div className="rounded-3xl border border-amber-300/70 bg-amber-50/70 p-4 dark:border-amber-800/60 dark:bg-amber-950/25">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 text-xs font-black text-amber-900 dark:text-amber-200">
+                <Zap className="h-4 w-4 text-amber-600" />
+                <span>{en ? "Today's 5-Min Focus" : "מיקוד 5 דקות להיום"}</span>
+              </div>
+              <p className="text-xs text-slate-700 dark:text-slate-300">
+                {weakUnit
+                  ? en
+                    ? `Quick warm-up on: ${weakUnit.shortTitle}`
+                    : `חימום קצר וממוקד על: ${weakUnit.shortTitle}`
+                  : en
+                    ? "5 quick questions to keep your streak alive!"
+                    : "5 שאלות מהירות לשמירה על הרצף!"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => (weakUnit ? onStartUnit(weakUnit.id) : onStartSprint())}
+              className="btn-brand inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-black cursor-pointer"
+            >
+              <Play className="h-4 w-4" />
+              <span>{en ? "Start 5-Min Focus" : "התחל 5 דקות"}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 3 Big Clear Core Buttons */}
+        <div className="grid gap-3 sm:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => onNavigateTab("browser")}
+            className="flex flex-col items-start gap-2 rounded-3xl border border-teal-200 bg-white p-5 text-start shadow-xs transition hover:border-teal-500 hover:shadow-md dark:border-teal-900/60 dark:bg-[#111b2e] cursor-pointer"
+          >
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-teal-500/15 text-teal-700 dark:text-teal-300">
+              <Globe className="h-6 w-6" />
+            </span>
+            <div className="text-base font-black text-slate-900 dark:text-white">
+              {en ? "Campus IL + AI" : "קמפוס IL + AI"}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {en ? "Open the course with live AI & saved chats." : "פתח את הקורס עם מורה AI שקורא ושומר שיחות."}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab("practice")}
+            className="flex flex-col items-start gap-2 rounded-3xl border border-indigo-200 bg-white p-5 text-start shadow-xs transition hover:border-indigo-500 hover:shadow-md dark:border-indigo-900/60 dark:bg-[#111b2e] cursor-pointer"
+          >
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
+              <Brain className="h-6 w-6" />
+            </span>
+            <div className="text-base font-black text-slate-900 dark:text-white">
+              {en ? "Practice & Bagrut" : "תרגול ובגרויות"}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {en ? "Quizzes, 043381 exams & smart flashcards." : "שאלות, בגרות 043381 וכרטיסיות חכמות."}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab("summaries")}
+            className="flex flex-col items-start gap-2 rounded-3xl border border-emerald-200 bg-white p-5 text-start shadow-xs transition hover:border-emerald-500 hover:shadow-md dark:border-emerald-900/60 dark:bg-[#111b2e] cursor-pointer"
+          >
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+              <BookOpen className="h-6 w-6" />
+            </span>
+            <div className="text-base font-black text-slate-900 dark:text-white">
+              {en ? "Summaries & Labs" : "סיכומים ומעבדות"}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {en ? "80 crisp lessons, 6 labs & 8 tables." : "80 סיכומים, 6 ניסויים ו-8 טבלאות השוואה."}
+            </p>
+          </button>
+        </div>
+
+        {/* Subtle escape hatch to see full dashboard anytime */}
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            onClick={() => setShowDetails(true)}
+            className="rounded-xl border border-slate-200 bg-white/80 px-4 py-2 text-xs font-bold text-slate-500 hover:border-brand hover:text-brand dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-400 cursor-pointer"
+          >
+            {en ? "Show all advanced tools & schedule" : "הצג את כל הכלים המתקדמים והלו״ז"}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-5">
+    <div dir={en ? "ltr" : "rtl"} className="space-y-5">
+      {simpleMode && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowDetails(false)}
+            className="rounded-xl border border-brand/40 bg-brand-soft px-3 py-1.5 text-xs font-extrabold text-brand cursor-pointer"
+          >
+            {en ? "← Back to Simple View" : "← חזרה לתצוגה הפשוטה"}
+          </button>
+        </div>
+      )}
       <PwaInstallBanner />
 
       {/* Flagship Biology HQ PRO — ביולוגיה נהורא Visual Banner */}

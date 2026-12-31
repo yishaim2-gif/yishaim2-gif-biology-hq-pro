@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CAMPUS_IL_UNITS, resolveStageMatch } from "@/lib/curriculum";
 import { getCurriculumUnits, updatePlayerStateAsync } from "@/lib/db";
+import { verifyPlayerSessionOrAllow } from "@/lib/session-guard";
 import type { PlayerStageEntry } from "@/types/app";
 
 export const runtime = "nodejs";
@@ -14,6 +15,11 @@ export async function POST(req: NextRequest) {
 
     if (!rawStage) {
       return NextResponse.json({ error: "נא להזין שלב או תת-פרק (לדוג׳ 3.4)." }, { status: 400 });
+    }
+
+    const auth = await verifyPlayerSessionOrAllow(req, String(body?.playerName || ""));
+    if (!auth.allowed) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status || 401 });
     }
 
     const saved = await updatePlayerStateAsync(body?.playerName, (db, playerName) => {

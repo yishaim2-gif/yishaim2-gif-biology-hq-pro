@@ -35,9 +35,10 @@ import { BootstrapData, LiveRoom, NavTab, PlayerStageEntry } from "@/types/app";
 import { getAiEngine, hasPersonalApiKey, isPuterSignedIn } from "@/lib/ai-client";
 import { isEffectsMuted, launchSubtleConfetti, setEffectsMuted } from "@/lib/confetti";
 import { getWelcomeEasterEgg, isDavidLalu } from "@/lib/easter-eggs";
-import { getDir, getLocale, getNavLabels, isEnglishPlayer, tr } from "@/lib/i18n";
+import { getDir, getLocale, getNavLabels, isEnglishPlayer, isSimpleModePlayer, tr } from "@/lib/i18n";
 import { checkAndRunAppUpdate, refreshWebAppSafely } from "@/lib/app-updater";
 import GroupLoginScreen, { LoginStageSelection } from "./GroupLoginScreen";
+import InteractiveTourOverlay, { isInteractiveTourDismissed } from "./InteractiveTourOverlay";
 import HomeTab from "./HomeTab";
 import HeaderDateBadge from "./HeaderDateBadge";
 import ErrorBoundary from "./ErrorBoundary";
@@ -142,7 +143,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   const [adminOpen, setAdminOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [interactiveTourOpen, setInteractiveTourOpen] = useState(false);
   const [tourInitialStep, setTourInitialStep] = useState(0);
+  const [, setLocaleTick] = useState(0);
   const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -156,7 +159,14 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
   const [localStages, setLocalStages] = useState<Record<string, PlayerStageEntry>>({});
   const restoredStageToServerRef = useRef<Set<string>>(new Set());
 
+  useEffect(() => {
+    const onLocaleChanged = () => setLocaleTick((v) => v + 1);
+    window.addEventListener("biohq-locale-changed", onLocaleChanged);
+    return () => window.removeEventListener("biohq-locale-changed", onLocaleChanged);
+  }, []);
+
   const en = isEnglishPlayer(player);
+  const simpleMode = isSimpleModePlayer(player);
   const t = useCallback((he: string, enText: string) => tr(player, he, enText), [player]);
   const sessionTimeoutMs = Math.max(5, data.sessionTimeoutMinutes || 30) * 60_000;
 
@@ -385,7 +395,11 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           setLoggedIn(true);
           markUserActive(target);
           if (target !== initialData.player) void fetchBootstrap(target);
-          if (localStorage.getItem(`biohq_tour_seen_v3_9_5_${target}`) !== "1") {
+          if (isSimpleModePlayer(target)) {
+            if (!isInteractiveTourDismissed(target)) {
+              setInteractiveTourOpen(true);
+            }
+          } else if (localStorage.getItem(`biohq_tour_seen_v3_9_5_${target}`) !== "1") {
             setTourInitialStep(0);
             setTourOpen(true);
             localStorage.setItem(`biohq_tour_seen_v3_9_5_${target}`, "1");
@@ -551,6 +565,9 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       } else if ((e.ctrlKey || e.metaKey) && (e.key === "m" || e.key === "M" || e.key === "צ")) {
         e.preventDefault();
         setAdminOpen((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === "l" || e.key === "L" || e.key === "ך")) {
+        e.preventDefault();
+        handleReturnToLogin();
       } else if (e.altKey && (e.key === "z" || e.key === "Z" || e.key === "ז")) {
         e.preventDefault();
         setZenMode((v) => !v);
@@ -736,7 +753,11 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       localStorage.setItem("biohq_group_auth_v2", "1");
       localStorage.setItem("biohq_player", chosenPlayer);
       markUserActive(chosenPlayer);
-      if (localStorage.getItem(`biohq_tour_seen_v3_9_5_${chosenPlayer}`) !== "1") {
+      if (isSimpleModePlayer(chosenPlayer)) {
+        if (!isInteractiveTourDismissed(chosenPlayer)) {
+          setInteractiveTourOpen(true);
+        }
+      } else if (localStorage.getItem(`biohq_tour_seen_v3_9_5_${chosenPlayer}`) !== "1") {
         setTourInitialStep(0);
         setTourOpen(true);
         localStorage.setItem(`biohq_tour_seen_v3_9_5_${chosenPlayer}`, "1");
@@ -1252,7 +1273,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                       {item.badge}
                     </span>
                   )}
-                  {item.id === "practice" && data.stats.wrongBankCount > 0 && (
+                  {!simpleMode && item.id === "practice" && data.stats.wrongBankCount > 0 && (
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
                         active ? "bg-white/20 text-white" : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
@@ -1272,46 +1293,54 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           </nav>
 
           <div className="space-y-2 border-t border-slate-200/80 p-3 dark:border-white/10">
-            <button
-              type="button"
-              onClick={() => openGuideAt(1)}
-              title={t("לחץ לעדכון השלב האישי שלך (נשמר בענן)", "Click to update your saved cloud stage")}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <MapPin className="h-4 w-4 shrink-0 text-brand" />
-                <span className="truncate">
-                  {effectiveData.playerStage?.stageText
-                    ? t(`השלב שלי: ${effectiveData.playerStage.stageText}`, `My stage: ${effectiveData.playerStage.stageText}`)
-                    : t("הגדר שלב אישי (3.4)", "Set my stage (3.4)")}
+            {!simpleMode && (
+              <button
+                type="button"
+                onClick={() => openGuideAt(1)}
+                title={t("לחץ לעדכון השלב האישי שלך (נשמר בענן)", "Click to update your saved cloud stage")}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <MapPin className="h-4 w-4 shrink-0 text-brand" />
+                  <span className="truncate">
+                    {effectiveData.playerStage?.stageText
+                      ? t(`השלב שלי: ${effectiveData.playerStage.stageText}`, `My stage: ${effectiveData.playerStage.stageText}`)
+                      : t("הגדר שלב אישי (3.4)", "Set my stage (3.4)")}
+                  </span>
                 </span>
-              </span>
-              <span className="shrink-0 text-[10px] font-extrabold text-brand">{t("ערוך", "Edit")}</span>
-            </button>
+                <span className="shrink-0 text-[10px] font-extrabold text-brand">{t("ערוך", "Edit")}</span>
+              </button>
+            )}
 
             <button
               type="button"
-              onClick={() => openGuideAt(0)}
+              onClick={() => (simpleMode ? setInteractiveTourOpen(true) : openGuideAt(0))}
               className="flex w-full items-center justify-between rounded-xl border border-brand/40 bg-brand-soft px-3.5 py-2 text-xs font-extrabold text-brand transition hover:opacity-90 cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <Compass className="h-4 w-4" />
-                <span>{t("מדריך מלא (8 שלבים)", "Full Guide (8 steps)")}</span>
+                <span>
+                  {simpleMode
+                    ? t("סיור מודרך", "Quick Guide")
+                    : t("מדריך מלא (8 שלבים)", "Full Guide (8 steps)")}
+                </span>
               </span>
               <span className="text-[10px] opacity-80">{t("התמצאות", "Tour")}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setGlossaryOpen(true)}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
-            >
-              <span className="flex items-center gap-2">
-                <BookMarked className="h-4 w-4 text-brand" />
-                <span>{t("מילון מושגי בגרות", "Bagrut Glossary")}</span>
-              </span>
-              <span className="text-[10px] text-slate-400">{t("חיפוש מהיר", "Lookup")}</span>
-            </button>
+            {!simpleMode && (
+              <button
+                type="button"
+                onClick={() => setGlossaryOpen(true)}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-200 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <BookMarked className="h-4 w-4 text-brand" />
+                  <span>{t("מילון מושגי בגרות", "Bagrut Glossary")}</span>
+                </span>
+                <span className="text-[10px] text-slate-400">{t("חיפוש מהיר", "Lookup")}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1351,6 +1380,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
 
             {/* Item 2: Compact Command Search (Ctrl+K) */}
             <button
+              id="header-search-btn"
               type="button"
               onClick={() => setSearchOpen(true)}
               title={t("חיפוש מהיר (Ctrl+K)", "Quick search (Ctrl+K)")}
@@ -1381,6 +1411,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
               {/* Item 3: Profile Avatar Pill + Consolidated Controls */}
               <div className="relative" ref={profileRef}>
                 <button
+                  id="header-profile-btn"
                   type="button"
                   onClick={() => setProfileMenuOpen((v) => !v)}
                   className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pr-1 pl-2.5 text-xs font-bold text-slate-800 transition hover:border-brand dark:border-slate-700 dark:bg-[#172338] dark:text-slate-100 cursor-pointer"
@@ -1608,10 +1639,10 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                       <button
                         type="button"
                         onClick={handleReturnToLogin}
-                        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-500 hover:border-brand hover:text-brand dark:border-slate-700 dark:text-slate-400 cursor-pointer"
+                        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-[11px] font-extrabold text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-300 cursor-pointer"
                       >
                         <LogOut className="h-3.5 w-3.5" />
-                        <span>חזרה למסך הכניסה ובחירת שלב</span>
+                        <span>{t("נעל פרופיל עכשיו (Ctrl+L)", "Lock profile now (Ctrl+L)")}</span>
                       </button>
                     </div>
                   </div>
@@ -1836,8 +1867,8 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
         </nav>
       )}
 
-      {/* Floating Toolbox & Back to Top (hidden in browser tab fullscreen so AI bubbles are never covered) */}
-      {!zenMode && !browserFullscreen && <FloatingToolbox player={player} />}
+      {/* Floating Toolbox & Back to Top (hidden in browser fullscreen and simplified mode) */}
+      {!zenMode && !browserFullscreen && !simpleMode && <FloatingToolbox player={player} />}
       {showScrollTop && !browserFullscreen && activeTab !== "browser" && (
         <button
           type="button"
@@ -1971,6 +2002,11 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
           }}
         />
       )}
+      <InteractiveTourOverlay
+        open={interactiveTourOpen}
+        player={player}
+        onClose={() => setInteractiveTourOpen(false)}
+      />
     </div>
   );
 }

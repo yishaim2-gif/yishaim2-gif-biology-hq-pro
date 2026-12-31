@@ -616,6 +616,90 @@ export default function SettingsModal({ open, onClose, onSettingsChanged, onOpen
             </div>
           </div>
 
+          {/* Manual Language Preference Override (#19) */}
+          {player && (
+            <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/40">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">שפת ממשק / Language</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    דוד לאלו מוגדר אוטומטית לאנגלית (LTR). אפשר לשנות ידנית בכל רגע:
+                  </p>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const { setSavedLocaleOverride } = await import("@/lib/i18n");
+                      setSavedLocaleOverride(player, "he");
+                      setTestResult({ ok: true, diagnostic: "השפה הוחלפה לעברית (RTL)." });
+                    }}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-800 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 cursor-pointer"
+                  >
+                    עברית
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const { setSavedLocaleOverride } = await import("@/lib/i18n");
+                      setSavedLocaleOverride(player, "en");
+                      setTestResult({ ok: true, diagnostic: "Language switched to English (LTR)." });
+                    }}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-800 hover:border-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 cursor-pointer"
+                  >
+                    English
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Rimon Network Compatibility Diagnostic Card (#22) */}
+          <div className="space-y-2 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-black text-indigo-950 dark:text-indigo-200">
+                  בדיקת תאימות סינון אינטרנט רימון
+                </h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  בודק אם חיבורי הענן, השרת וה-AI פתוחים וזמינים ברשת שלך.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const checks: Array<{ name: string; url: string }> = [
+                    { name: "שרת האפליקציה", url: "/api/settings" },
+                    { name: "אחסון חיצוני (Supabase)", url: "/api/health/supabase" },
+                    { name: "סטטיסטיקת AI", url: "/api/ai/stats" },
+                  ];
+                  const results: string[] = [];
+                  let allOk = true;
+                  for (const c of checks) {
+                    try {
+                      const r = await fetch(c.url, { cache: "no-store" });
+                      if (r.ok) results.push(`✅ ${c.name}`);
+                      else {
+                        allOk = false;
+                        results.push(`⚠️ ${c.name} (${r.status})`);
+                      }
+                    } catch {
+                      allOk = false;
+                      results.push(`❌ ${c.name} (נחסם / אין רשת)`);
+                    }
+                  }
+                  setTestResult({
+                    ok: allOk,
+                    diagnostic: `${results.join("  •  ")}${allOk ? "" : " — אם רכיב נחסם, ודא שהכתובת פתוחה בהגדרות רימון."}`,
+                  });
+                }}
+                className="rounded-xl border border-indigo-300 bg-white px-3.5 py-1.5 text-xs font-extrabold text-indigo-900 hover:bg-indigo-100/60 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-200 cursor-pointer"
+              >
+                בדוק רשת ורימון
+              </button>
+            </div>
+          </div>
+
           <OfflineSettingsSection />
 
           {/* Progressive Disclosure: Advanced Settings (Privacy, Encryption, Backups, Technical) */}

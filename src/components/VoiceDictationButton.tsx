@@ -18,10 +18,16 @@ interface VoiceDictationButtonProps {
   onTranscript: (text: string) => void;
   className?: string;
   label?: string;
+  lang?: "he-IL" | "en-US";
 }
 
-/** Optional Hebrew (he-IL) voice dictation button via Web Speech API. Hides cleanly if unsupported. */
-export default function VoiceDictationButton({ onTranscript, className = "", label }: VoiceDictationButtonProps) {
+/** Optional bilingual (he-IL / en-US) voice dictation button via Web Speech API. Hides cleanly if unsupported. */
+export default function VoiceDictationButton({
+  onTranscript,
+  className = "",
+  label,
+  lang = "he-IL",
+}: VoiceDictationButtonProps) {
   const [supported, setSupported] = useState(false);
   const [listening, setListening] = useState(false);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
@@ -64,7 +70,7 @@ export default function VoiceDictationButton({ onTranscript, className = "", lab
 
     try {
       const rec = new Ctor();
-      rec.lang = "he-IL";
+      rec.lang = lang;
       rec.continuous = false;
       rec.interimResults = false;
       rec.onresult = (e) => {

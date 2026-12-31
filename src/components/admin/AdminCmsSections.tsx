@@ -200,6 +200,50 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
   const [savingPinFor, setSavingPinFor] = useState<string>("");
   const [revokingAll, setRevokingAll] = useState(false);
   const [storageCheck, setStorageCheck] = useState<{ busy: boolean; ok?: boolean; text?: string }>({ busy: false });
+  const [storageRows, setStorageRows] = useState<Array<{ id: string; updatedAt: string; sizeBytes: number }>>([]);
+  const [loadingRows, setLoadingRows] = useState(false);
+
+  const loadStorageMonitor = async () => {
+    setLoadingRows(true);
+    try {
+      const res = await adminFetch("/api/admin/cms?action=storage_monitor");
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(json.rows)) {
+        setStorageRows(json.rows);
+        notify(true, `נטענו ${json.rows.length} שורות מ-Supabase!`);
+      } else {
+        notify(false, json.error || "שגיאה בטעינת ניטור השורות.");
+      }
+    } finally {
+      setLoadingRows(false);
+    }
+  };
+
+  const copyWhatsAppReport = async () => {
+    const withPin = cms.players.filter((p) => cms.hasPinByPlayer?.[p]).length;
+    const recentLogins = cms.players
+      .map((p) => {
+        const dt = cms.lastLoginAt?.[p];
+        return `• ${p}: ${dt ? new Date(dt).toLocaleDateString("he-IL") : "טרם התחבר"}${cms.hasPinByPlayer?.[p] ? " (PIN ✓)" : ""}`;
+      })
+      .join("\n");
+    const report = [
+      `📊 *דוח מגמת ביולוגיה PRO — v${cms.siteConfig.version}*`,
+      `👥 תלמידים פעילים: ${cms.players.length} (${withPin} עם PIN מאובטח)`,
+      `☁️ אחסון: ${cms.storageStatus === "supabase" ? "Supabase מבודד ✓" : "מקומי"}`,
+      `⏱️ נעילת אבטחה: ${cms.sessionTimeoutMinutes || 30} דק׳ | דור סשנים: #${cms.sessionEpoch || 1}`,
+      `🎯 יעד שבועי: ${cms.weeklyGoalTarget || 21} תרגולים`,
+      "",
+      "*סטטוס התחברות אחרונה:*",
+      recentLogins,
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(report);
+      notify(true, "דוח שבועי ל-WhatsApp הועתק! אפשר להדביק בקבוצת המגמה.");
+    } catch {
+      notify(false, "לא ניתן להעתיק אוטומטית בדפדפן זה.");
+    }
+  };
 
   const addPlayer = async () => {
     const trimmed = newPlayer.trim();
@@ -511,6 +555,21 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
             </button>
             <button
               type="button"
+              disabled={loadingRows}
+              onClick={() => void loadStorageMonitor()}
+              className="rounded-xl border border-sky-400 bg-white px-3 py-1.5 text-xs font-extrabold text-sky-800 hover:bg-sky-50 dark:border-sky-700 dark:bg-slate-900 dark:text-sky-200 cursor-pointer"
+            >
+              {loadingRows ? "טוען שורות..." : "ניטור שורות Supabase"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void copyWhatsAppReport()}
+              className="rounded-xl bg-teal-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-teal-700 cursor-pointer"
+            >
+              דוח ל-WhatsApp
+            </button>
+            <button
+              type="button"
               disabled={revokingAll}
               onClick={() => void revokeAllSessions()}
               className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
@@ -528,6 +587,41 @@ export function CommunityAndSecuritySection({ cms, setCms, adminFetch, notify, o
             }`}
           >
             {storageCheck.text}
+          </div>
+        )}
+        {storageRows.length > 0 && (
+          <div className="mt-3 max-h-48 overflow-y-auto rounded-xl border border-emerald-200/70 bg-white/90 p-2 dark:border-emerald-900/50 dark:bg-slate-900/70">
+            <table className="w-full text-right text-[11px]">
+              <thead className="border-b border-slate-200 text-slate-500 dark:border-slate-700">
+                <tr>
+                  <th className="py-1 font-bold">שורה (id)</th>
+                  <th className="py-1 font-bold">גודל</th>
+                  <th className="py-1 font-bold">עודכן לאחרונה</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {storageRows.map((r) => (
+                  <tr key={r.id}>
+                    <td className="py-1 font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
+                      {r.id}
+                    </td>
+                    <td className="py-1 tabular-nums text-slate-600 dark:text-slate-400">
+                      {(r.sizeBytes / 1024).toFixed(1)} KB
+                    </td>
+                    <td className="py-1 tabular-nums text-slate-500" dir="ltr">
+                      {r.updatedAt
+                        ? new Date(r.updatedAt).toLocaleString("he-IL", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : "-"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

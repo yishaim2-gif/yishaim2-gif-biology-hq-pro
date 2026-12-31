@@ -8,7 +8,7 @@ import {
   mutateAuthStoreAsync,
   readAuthStoreAsync,
 } from "@/lib/auth-store";
-import { isSupabaseConfigured } from "@/lib/supabase";
+import { isSupabaseConfigured, listAllStateRowsMeta } from "@/lib/supabase";
 import {
   DEFAULT_FEATURE_FLAGS,
   DEFAULT_SITE_CONFIG,
@@ -29,13 +29,23 @@ function unauthorized() {
 
 export async function GET(req: NextRequest) {
   if (!(await requireAdmin(req))) return unauthorized();
+  const action = req.nextUrl.searchParams.get("action");
+
+  if (action === "storage_monitor") {
+    const rows = isSupabaseConfigured() ? await listAllStateRowsMeta() : [];
+    return NextResponse.json({
+      configured: isSupabaseConfigured(),
+      rows,
+    });
+  }
+
   const [db, authStore] = await Promise.all([readDbAsync(), readAuthStoreAsync()]);
 
-  if (req.nextUrl.searchParams.get("action") === "audit_log") {
+  if (action === "audit_log") {
     return NextResponse.json({ auditLog: getAuditLog(db) });
   }
 
-  if (req.nextUrl.searchParams.get("action") === "export_all") {
+  if (action === "export_all") {
     await updateDbAsync((d) => {
       appendAuditLog(d, { action: "export_backup", summary: "ייצוא גיבוי JSON מלא מהענן" });
     }).catch(() => undefined);

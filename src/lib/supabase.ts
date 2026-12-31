@@ -168,6 +168,34 @@ export async function listStateRows<T>(prefix: string): Promise<Array<{ id: stri
   }
 }
 
+export interface StateRowMeta {
+  id: string;
+  updatedAt: string;
+  sizeBytes: number;
+}
+
+/** List metadata (id, updated_at, approximate payload size) for all biohq_state rows for admin health monitor. */
+export async function listAllStateRowsMeta(): Promise<StateRowMeta[]> {
+  const client = getSupabaseServer();
+  if (!client) return [];
+  try {
+    const { data, error } = await client
+      .from("biohq_state")
+      .select("id,updated_at,payload")
+      .order("updated_at", { ascending: false })
+      .limit(200);
+    if (error || !Array.isArray(data)) return [];
+    return data.map((r) => ({
+      id: String(r.id || ""),
+      updatedAt: String(r.updated_at || ""),
+      sizeBytes: r.payload ? JSON.stringify(r.payload).length : 0,
+    }));
+  } catch (err) {
+    logSupabaseError("listAllStateRowsMeta (exception)", err);
+    return [];
+  }
+}
+
 export async function syncStateToSupabase(payload: unknown): Promise<void> {
   await upsertStateRow("main", payload);
 }

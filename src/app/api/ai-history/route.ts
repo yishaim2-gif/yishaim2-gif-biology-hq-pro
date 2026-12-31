@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPlayersList, readDbAsync } from "@/lib/db";
 import { normalizePlayer } from "@/lib/curriculum";
+import { verifyPlayerSessionOrAllow } from "@/lib/session-guard";
 import { isSupabaseConfigured, loadStateRowWithStatus, upsertStateRow } from "@/lib/supabase";
 import { aiHistoryPostSchema, formatZodError, sanitizeTextInput } from "@/lib/validation";
 
@@ -101,6 +102,10 @@ async function savePlayerThreads(player: string, threads: SavedAiThread[]): Prom
 export async function GET(req: NextRequest) {
   const db = await readDbAsync();
   const player = normalizePlayer(req.nextUrl.searchParams.get("player"), getPlayersList(db));
+  const auth = await verifyPlayerSessionOrAllow(req, player);
+  if (!auth.allowed) {
+    return NextResponse.json({ error: auth.error, threads: [] }, { status: auth.status || 401 });
+  }
   const threads = await readPlayerThreads(player);
   return NextResponse.json({ threads });
 }
@@ -116,6 +121,10 @@ export async function POST(req: NextRequest) {
 
     const db = await readDbAsync();
     const player = normalizePlayer(playerName, getPlayersList(db));
+    const auth = await verifyPlayerSessionOrAllow(req, player);
+    if (!auth.allowed) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status || 401 });
+    }
     const list = await readPlayerThreads(player);
     let outThreads: SavedAiThread[] = list;
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updatePlayerStateAsync } from "@/lib/db";
+import { verifyPlayerSessionOrAllow } from "@/lib/session-guard";
 
 export const runtime = "nodejs";
 
@@ -10,6 +11,10 @@ export async function POST(req: NextRequest) {
     const completed = Boolean(body?.completed);
     if (!subchapterId) {
       return NextResponse.json({ error: "חסר מזהה תת-פרק." }, { status: 400 });
+    }
+    const auth = await verifyPlayerSessionOrAllow(req, String(body?.playerName || ""));
+    if (!auth.allowed) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status || 401 });
     }
 
     const doneBy = await updatePlayerStateAsync(body?.playerName, (db, playerName) => {

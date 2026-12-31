@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updatePlayerStateAsync } from "@/lib/db";
+import { verifyPlayerSessionOrAllow } from "@/lib/session-guard";
 
 export const runtime = "nodejs";
 
@@ -21,6 +22,11 @@ export async function POST(req: NextRequest) {
 
     if (answers.length === 0) {
       return NextResponse.json({ error: "אין תשובות לשמירה." }, { status: 400 });
+    }
+
+    const auth = await verifyPlayerSessionOrAllow(req, String(body.playerName || ""));
+    if (!auth.allowed) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status || 401 });
     }
 
     const now = new Date().toISOString();

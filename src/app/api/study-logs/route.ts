@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getValidUnitIds } from "@/lib/curriculum";
 import { readDbAsync, updateDbAsync, updatePlayerStateAsync } from "@/lib/db";
+import { verifyPlayerSessionOrAllow } from "@/lib/session-guard";
 import type { CourseId, DailyStudyLog } from "@/types/app";
 
 export const runtime = "nodejs";
@@ -20,6 +21,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const auth = await verifyPlayerSessionOrAllow(req, String(body?.playerName || ""));
+    if (!auth.allowed) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status || 401 });
+    }
     const validSet = new Set(getValidUnitIds());
 
     const created = await updatePlayerStateAsync(body?.playerName, (db, playerName) => {
