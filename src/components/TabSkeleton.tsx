@@ -21,7 +21,12 @@ export function TabLoadingSkeleton({ label = "טוען..." }: { label?: string }
 
 export function ModalLoadingSkeleton({ label = "טוען חלון..." }: { label?: string }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      data-overlay-open="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+    >
       <div className="w-full max-w-md space-y-3 rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-2xl dark:border-slate-700 dark:bg-[#111b2e]">
         <div className="mx-auto h-8 w-8 animate-spin rounded-full border-3 border-brand/30 border-t-brand" />
         <p className="text-xs font-bold text-slate-600 dark:text-slate-300">{label}</p>

@@ -131,6 +131,9 @@ export function UiFeedbackProvider({ children }: { children: React.ReactNode }) 
       {/* Styled RTL Confirmation Modal */}
       {confirmState && (
         <div
+          role="dialog"
+          aria-modal="true"
+          data-overlay-open="true"
           className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
           onKeyDown={(e) => {
             if (e.key === "Escape") handleConfirmChoice(false);

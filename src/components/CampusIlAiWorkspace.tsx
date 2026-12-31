@@ -69,6 +69,7 @@ interface CampusIlAiWorkspaceProps {
   onJumpToContent?: (tab: NavTab, unitId?: number, subchapterId?: string) => void;
   onStageSync?: (stageText: string) => Promise<void>;
   onFullscreenChange?: (isFullscreen: boolean) => void;
+  suspended?: boolean;
 }
 
 function detectSubchapterFromText(text: string): string | null {
@@ -100,6 +101,7 @@ export default function CampusIlAiWorkspace({
   onJumpToContent,
   onStageSync,
   onFullscreenChange,
+  suspended = false,
 }: CampusIlAiWorkspaceProps) {
   const { toast } = useUiFeedback();
   const paneRef = useRef<HTMLDivElement>(null);
@@ -332,24 +334,35 @@ export default function CampusIlAiWorkspace({
     let rafId = 0;
     let lastKey = "";
     const hasBlockingOverlay = () =>
-      Boolean(cropSrc || document.querySelector('[role="dialog"], [data-overlay-open="true"]'));
+      Boolean(
+        suspended ||
+          cropSrc ||
+          document.getElementById("biohq-update-banner") ||
+          document.querySelector('[role="dialog"], [aria-modal="true"], [data-overlay-open="true"]')
+      );
+
+    const hideNow = () => {
+      if (lastKey !== "hidden") {
+        lastKey = "hidden";
+      }
+      void api.hide().catch(() => undefined);
+    };
 
     const pushBounds = (forceShow = false) => {
+      if (hasBlockingOverlay()) {
+        cancelAnimationFrame(rafId);
+        hideNow();
+        return;
+      }
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         if (hasBlockingOverlay()) {
-          if (lastKey !== "hidden") {
-            lastKey = "hidden";
-            void api.hide().catch(() => undefined);
-          }
+          hideNow();
           return;
         }
         const bounds = syncBounds();
         if (!bounds) {
-          if (lastKey !== "hidden") {
-            lastKey = "hidden";
-            void api.hide().catch(() => undefined);
-          }
+          hideNow();
           return;
         }
         const key = `${bounds.x},${bounds.y},${bounds.width},${bounds.height},${bounds.viewportWidth},${bounds.viewportHeight}`;
@@ -363,7 +376,12 @@ export default function CampusIlAiWorkspace({
       });
     };
 
-    pushBounds(true);
+    if (hasBlockingOverlay()) {
+      hideNow();
+    } else {
+      pushBounds(true);
+    }
+
     const el = paneRef.current;
     const ro = el && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => pushBounds(false)) : null;
     if (el && ro) ro.observe(el);
@@ -374,10 +392,9 @@ export default function CampusIlAiWorkspace({
 
     const mo = new MutationObserver(() => {
       const blocked = hasBlockingOverlay();
-      if (blocked && lastKey !== "hidden") {
-        lastKey = "hidden";
-        void api.hide().catch(() => undefined);
-      } else if (!blocked && lastKey === "hidden") {
+      if (blocked) {
+        hideNow();
+      } else if (lastKey === "hidden") {
         pushBounds(true);
       }
     });
@@ -385,7 +402,7 @@ export default function CampusIlAiWorkspace({
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-overlay-open", "role"],
+      attributeFilter: ["data-overlay-open", "role", "aria-modal", "id"],
     });
 
     return () => {
@@ -396,7 +413,7 @@ export default function CampusIlAiWorkspace({
       window.removeEventListener("scroll", onScrollOrResize);
       void api.hide().catch(() => undefined);
     };
-  }, [hasElectronCampus, isFullscreen, floatingAiOpen, splitAiOpen, inspectorOpen, notesOpen, cropSrc, syncBounds]);
+  }, [hasElectronCampus, isFullscreen, floatingAiOpen, splitAiOpen, inspectorOpen, notesOpen, cropSrc, suspended, syncBounds]);
 
   // Lightweight DOM-only inspection whenever a Campus IL page finishes loading (0 Vision tokens!)
   useEffect(() => {

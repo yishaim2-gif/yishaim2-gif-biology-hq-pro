@@ -260,6 +260,9 @@ export function GlossaryDrawerModal({ open, onClose }: { open: boolean; onClose:
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      data-overlay-open="true"
       className="fixed inset-0 z-50 flex justify-start bg-slate-950/60 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -390,6 +393,9 @@ export function ChangelogAndHelpModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      data-overlay-open="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();

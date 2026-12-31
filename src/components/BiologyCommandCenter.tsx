@@ -1029,6 +1029,27 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
     return () => window.clearInterval(tick);
   }, [pendingWebUpdate]);
 
+  const anyOverlayOpen = Boolean(
+    settingsOpen ||
+      adminOpen ||
+      searchOpen ||
+      tourOpen ||
+      interactiveTourOpen ||
+      glossaryOpen ||
+      changelogOpen ||
+      whatsNew349Open ||
+      pinModal ||
+      profileMenuOpen ||
+      preLockWarning ||
+      pendingWebUpdate
+  );
+
+  useEffect(() => {
+    if (anyOverlayOpen) {
+      void window.bioDesktop?.campus?.hide().catch(() => undefined);
+    }
+  }, [anyOverlayOpen]);
+
   const handleJoinLiveRoom = (room: LiveRoom) => {
     setPracticeLaunch({
       section: "smart",
@@ -1117,6 +1138,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       {preLockWarning && (
         <div
           dir={en ? "ltr" : "rtl"}
+          data-overlay-open="true"
           className="no-print fixed top-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-amber-400 bg-amber-950/95 px-4 py-2.5 text-xs font-bold text-amber-100 shadow-2xl"
         >
           <span>
@@ -1145,6 +1167,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
       {pendingWebUpdate && (
         <div
           dir={en ? "ltr" : "rtl"}
+          data-overlay-open="true"
           className="no-print fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-emerald-400 bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-2xl"
         >
           <span>
@@ -1781,6 +1804,7 @@ export default function BiologyCommandCenter({ initialData }: BiologyCommandCent
                 player={player}
                 units={effectiveData.units}
                 playerStage={effectiveData.playerStage}
+                suspended={anyOverlayOpen}
                 onStageSync={(stageText) => savePlayerStage(player, stageText, false)}
                 onFullscreenChange={setBrowserFullscreen}
                 onJumpToContent={(tab, unitId, subchapterId) => {

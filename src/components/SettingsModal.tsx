@@ -272,6 +272,9 @@ export default function SettingsModal({ open, onClose, onSettingsChanged, onOpen
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      data-overlay-open="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();

@@ -454,6 +454,7 @@ const GITHUB_RELEASE_API = "https://api.github.com/repos/yishaim2-gif/yishaim2-g
 
 function injectUpdateBannerIfNeeded() {
   if (!pendingUpdateInfo || !mainWindow || mainWindow.isDestroyed()) return;
+  hideCampusView();
   const safeTag = String(pendingUpdateInfo.version || "").replace(/[^0-9A-Za-z._-]/g, "");
   const safeUrl = isSafeExternalUrl(pendingUpdateInfo.url)
     ? pendingUpdateInfo.url
@@ -469,6 +470,7 @@ function injectUpdateBannerIfNeeded() {
       if (document.getElementById("biohq-update-banner")) return;
       const bar = document.createElement("div");
       bar.id = "biohq-update-banner";
+      bar.setAttribute("data-overlay-open", "true");
       bar.dir = "rtl";
       bar.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:10px;background:#0f172a;color:#fff;border:1px solid #14b8a6;border-radius:14px;padding:8px 14px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:700;box-shadow:0 12px 30px rgba(0,0,0,.35);";
       const link = document.createElement("a");
@@ -493,20 +495,59 @@ function injectUpdateBannerIfNeeded() {
 
 let autoInstallTimer = null;
 let autoInstallPostponed = false;
+let autoInstallInProgress = false;
 let lastFocusUpdateCheckAt = 0;
 
-function cancelAutoInstall() {
-  autoInstallPostponed = true;
+function performQuitAndInstall(reason) {
+  if (!autoUpdater) {
+    openExternalSafe(DIRECT_EXE_FALLBACK_URL);
+    return false;
+  }
+  if (autoInstallInProgress) return true;
+  autoInstallInProgress = true;
   if (autoInstallTimer) {
     clearTimeout(autoInstallTimer);
     autoInstallTimer = null;
   }
+  autoInstallPostponed = true;
+  isQuitting = true;
+  try {
+    saveWindowState();
+  } catch {
+    // ignore
+  }
+  try {
+    destroyCampusView();
+  } catch {
+    // ignore
+  }
+  try {
+    destroySplash();
+  } catch {
+    // ignore
+  }
+  logDesktop(`performing quitAndInstall (reason=${reason})`);
+  setImmediate(() => {
+    try {
+      // isSilent=false shows brief one-click NSIS progress bar so Windows users see the update
+      // and avoids silent failures on unsigned builds; isForceRunAfter=true relaunches automatically.
+      autoUpdater.quitAndInstall(false, true);
+    } catch (err) {
+      autoInstallInProgress = false;
+      isQuitting = false;
+      logDesktop(`quitAndInstall failed (${reason}): ${String(err)}`);
+      openExternalSafe(DIRECT_EXE_FALLBACK_URL);
+    }
+  });
+  return true;
 }
 
 function injectUpdateDownloadedBanner(version) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  hideCampusView();
   const safeTag = String(version || "").replace(/[^0-9A-Za-z._-]/g, "");
   autoInstallPostponed = false;
+  autoInstallInProgress = false;
   if (autoInstallTimer) {
     clearTimeout(autoInstallTimer);
     autoInstallTimer = null;
@@ -517,6 +558,7 @@ function injectUpdateDownloadedBanner(version) {
       if (old) old.remove();
       const bar = document.createElement("div");
       bar.id = "biohq-update-banner";
+      bar.setAttribute("data-overlay-open", "true");
       bar.dir = "rtl";
       bar.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:10px;background:#0f172a;color:#fff;border:1.5px solid #10b981;border-radius:16px;padding:9px 14px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:700;box-shadow:0 14px 36px rgba(0,0,0,.42);";
       let secs = 4;
@@ -553,15 +595,10 @@ function injectUpdateDownloadedBanner(version) {
   })();`;
   mainWindow.webContents.executeJavaScript(script, true).catch(() => undefined);
 
-  // Zero-click silent update: install & relaunch automatically after 4 seconds
+  // Zero-click update: cleanly close campusView/splash and launch NSIS one-click installer
   autoInstallTimer = setTimeout(() => {
     if (autoInstallPostponed || !autoUpdater) return;
-    try {
-      logDesktop(`auto-installing downloaded update v${safeTag} silently`);
-      autoUpdater.quitAndInstall(true, true);
-    } catch (err) {
-      logDesktop(`automatic quitAndInstall failed: ${String(err)}`);
-    }
+    performQuitAndInstall(`auto-timer-v${safeTag}`);
   }, 4200);
   autoInstallTimer.unref?.();
 }
@@ -1635,24 +1672,21 @@ if (!gotSingleInstanceLock) {
         openExternalSafe(DIRECT_EXE_FALLBACK_URL);
         return { ok: false, fallbackUrl: DIRECT_EXE_FALLBACK_URL };
       }
-      try {
-        cancelAutoInstall();
-        autoUpdater.quitAndInstall(true, true);
-        return { ok: true };
-      } catch (err) {
-        logDesktop(`install-update failed: ${String(err)}`);
-        openExternalSafe(DIRECT_EXE_FALLBACK_URL);
+      const started = performQuitAndInstall("ipc-manual-or-banner");
+      if (!started) {
         return {
           ok: false,
           fallbackUrl: DIRECT_EXE_FALLBACK_URL,
           reasonHe: "ההתקנה האוטומטית נכשלה — הורדה ישירה נפתחה בדפדפן.",
         };
       }
+      return { ok: true };
     });
 
     // Campus IL WebContentsView IPC controls
     ipcMain.handle("bio:campus-show", (event, bounds, initialUrl) => {
       if (!isTrustedIpcSender(event) || !mainWindow || mainWindow.isDestroyed()) return { ok: false };
+      if (autoInstallTimer || autoInstallInProgress) return { ok: false };
       const view = ensureCampusView(initialUrl);
       const clamped = clampCampusBounds(bounds);
       if (clamped) view.setBounds(clamped);
@@ -1669,7 +1703,7 @@ if (!gotSingleInstanceLock) {
     });
 
     ipcMain.handle("bio:campus-bounds", (event, bounds) => {
-      if (!isTrustedIpcSender(event) || !campusView) return { ok: false };
+      if (!isTrustedIpcSender(event) || !campusView || !campusVisible) return { ok: false };
       const clamped = clampCampusBounds(bounds);
       if (clamped) campusView.setBounds(clamped);
       return { ok: true };

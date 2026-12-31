@@ -244,6 +244,9 @@ export default function ConceptWebModal({ open, onClose, onPracticeUnits }: Conc
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
+      data-overlay-open="true"
       className="no-print fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-xs sm:p-6"
       dir="rtl"
       onClick={onClose}
